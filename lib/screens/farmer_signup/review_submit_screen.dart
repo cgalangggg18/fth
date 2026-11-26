@@ -5,6 +5,7 @@ import '../../providers/farmer_registration_provider.dart';
 import '../../services/registration_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/api_constants.dart';
+import '../authentication_screen.dart';
 import 'mailbox_verification_screen.dart';
 
 class ReviewSubmitScreen extends StatefulWidget {
@@ -74,14 +75,33 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
           );
         } else {
           String errorMsg = RegistrationService.lastError ?? l10n.translate('registration_failed');
+          bool isDuplicate = errorMsg.contains('already exists') || errorMsg.contains('already registered') || errorMsg.contains('already taken');
+
           showDialog(
             context: context,
             builder: (context) => AlertDialog(
-              title: Text(l10n.translate('registration_failed')),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: Text(isDuplicate ? 'Account Already Exists' : l10n.translate('registration_failed')),
               content: SingleChildScrollView(
                 child: Text(errorMsg),
               ),
               actions: [
+                if (isDuplicate)
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF4CAF50),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(builder: (context) => const AuthenticationScreen()),
+                        (route) => route.isFirst,
+                      );
+                    },
+                    child: const Text('Go to Log In', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  ),
                 TextButton(
                   onPressed: () => Navigator.pop(context),
                   child: const Text('OK'),

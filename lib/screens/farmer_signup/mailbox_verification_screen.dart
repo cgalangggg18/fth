@@ -3,11 +3,8 @@ import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/user_provider.dart';
 import '../../services/registration_service.dart';
-import '../../services/api_constants.dart';
 import '../../services/auth_service.dart';
 import 'approval_success_screen.dart';
-import 'user_details_screen.dart';
-import '../logistics_signup/drivers_details_screen.dart';
 
 class MailboxVerificationScreen extends StatefulWidget {
   final bool isLogistics;
@@ -144,9 +141,10 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
                 GestureDetector(
                   onTap: () async {
                     if (widget.phoneNumber != null) {
+                      final messenger = ScaffoldMessenger.of(context);
                       await AuthService().sendOTP(widget.phoneNumber!);
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           const SnackBar(content: Text('OTP Resent via SMS')),
                         );
                       }

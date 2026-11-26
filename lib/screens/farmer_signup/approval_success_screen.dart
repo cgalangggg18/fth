@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/user_provider.dart';
+import '../authentication_screen.dart';
 
 class ApprovalSuccessScreen extends StatelessWidget {
   const ApprovalSuccessScreen({super.key});
@@ -78,17 +79,23 @@ class ApprovalSuccessScreen extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 32.0),
                 child: ElevatedButton(
                   onPressed: () {
-                    // Navigate to dashboard or home
-                    Navigator.of(context).popUntil((route) => route.isFirst);
+                    // Verification complete -> Navigate to Log In screen
+                    Navigator.pushAndRemoveUntil(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const AuthenticationScreen(),
+                      ),
+                      (route) => false,
+                    );
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: primaryColor,
                     minimumSize: const Size(double.infinity, 56),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: Text(
-                    l10n.translate('done'),
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                  child: const Text(
+                    'Proceed to Log In',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
                   ),
                 ),
               ),

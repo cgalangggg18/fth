@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:farmm/localization/app_localizations.dart';
-import 'package:farmm/providers/user_provider.dart';
-import 'package:farmm/screens/farmer_signup/account_details_screen.dart';
-import 'package:farmm/screens/logistics_signup/logistics_account_details_screen.dart';
-import 'package:farmm/screens/bulk_buyer_signup/buyer_account_details_screen.dart';
-import 'package:farmm/services/auth_service.dart';
+import '../localization/app_localizations.dart';
+import '../providers/user_provider.dart';
+import '../providers/farmer_registration_provider.dart';
+import 'farmer_signup/account_details_screen.dart';
+import 'logistics_signup/logistics_account_details_screen.dart';
+import 'bulk_buyer_signup/buyer_account_details_screen.dart';
+import 'farmer_dashboard/farmer_dashboard_screen.dart';
+import '../services/auth_service.dart';
 
 class AuthenticationScreen extends StatefulWidget {
   const AuthenticationScreen({super.key});
@@ -31,8 +33,12 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
   Future<void> _handleLogin() async {
     final scaffoldMessenger = ScaffoldMessenger.of(context);
     final l10n = AppLocalizations.of(context)!;
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
     
-    if (_identifierController.text.isEmpty || _passwordController.text.isEmpty) {
+    final identifier = _identifierController.text.trim();
+    final password = _passwordController.text.trim();
+
+    if (identifier.isEmpty || password.isEmpty) {
       scaffoldMessenger.showSnackBar(
         SnackBar(content: Text(l10n.translate('enter_credentials_error'))),
       );
@@ -40,22 +46,58 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     }
 
     setState(() => _isLoading = true);
-    bool success = await _authService.login(
-      _identifierController.text,
-      _passwordController.text,
-    );
+    final LoginResult result = await _authService.login(identifier, password);
     
     if (!mounted) return;
     setState(() => _isLoading = false);
 
-    if (success) {
+    if (result.success) {
       scaffoldMessenger.showSnackBar(
         SnackBar(content: Text(l10n.translate('login_success'))),
       );
-      // Navigate to home/dashboard
+
+      final farmerProvider = Provider.of<FarmerRegistrationProvider>(context, listen: false);
+      if (result.userData != null) {
+        final uData = result.userData!;
+        farmerProvider.updateAccountDetails(
+          username: uData['username']?.toString() ?? identifier,
+          email: uData['email']?.toString() ?? (identifier.contains('@') ? identifier : null),
+          phoneNumber: uData['phone_number']?.toString() ?? uData['phonenumber']?.toString() ?? (!identifier.contains('@') ? identifier : null),
+        );
+        farmerProvider.updateUserDetails(
+          firstName: uData['first_name']?.toString() ?? uData['firstname']?.toString(),
+          lastName: uData['last_name']?.toString() ?? uData['lastname']?.toString(),
+          barangay: uData['baranggay']?.toString() ?? uData['barangay']?.toString(),
+          municipality: uData['municipality']?.toString(),
+          province: uData['province']?.toString(),
+        );
+        if (uData['farm_size'] != null) {
+          farmerProvider.updateFarmDetails(
+            farmSize: uData['farm_size'].toString(),
+          );
+        }
+      } else {
+        if (identifier.contains('@')) {
+          farmerProvider.updateAccountDetails(email: identifier, username: identifier);
+        } else {
+          farmerProvider.updateAccountDetails(phoneNumber: identifier, username: identifier);
+        }
+      }
+
+      userProvider.setRole(UserRole.farmer);
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const FarmerDashboardScreen()),
+        (route) => false,
+      );
     } else {
       scaffoldMessenger.showSnackBar(
-        const SnackBar(content: Text('Login failed. Please check your credentials.')),
+        SnackBar(
+          content: Text(result.errorMessage),
+          backgroundColor: Colors.red.shade700,
+          duration: const Duration(seconds: 4),
+        ),
       );
     }
   }

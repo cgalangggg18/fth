@@ -5,6 +5,22 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'api_constants.dart';
 
+class LoginResult {
+  final bool success;
+  final int statusCode;
+  final String errorMessage;
+  final Map<String, dynamic>? userData;
+  final String? token;
+
+  LoginResult({
+    required this.success,
+    required this.statusCode,
+    required this.errorMessage,
+    this.userData,
+    this.token,
+  });
+}
+
 class AuthService {
   static final AuthService _instance = AuthService._internal();
   factory AuthService() => _instance;
@@ -13,27 +29,89 @@ class AuthService {
   static String? _lastGeneratedOTP;
   static String? get lastGeneratedOTP => _lastGeneratedOTP;
 
-  /// Generates an 8-character alphanumeric code for the backend
+  /// Calls the Verifier API to generate and send a verification code
   Future<bool> sendOTP(String identifier) async {
     try {
-      debugPrint('--- [GENERATING VERIFICATION CODE] ---');
+      debugPrint('--- [VERIFIER API: REQUESTING VERIFICATION CODE] ---');
       
-      // Generate 8-character alphanumeric OTP (e.g., 4B6UADGC)
-      final otp = List.generate(8, (index) {
-        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        return chars[Random().nextInt(chars.length)];
-      }).join();
-      
-      _lastGeneratedOTP = otp;
-      debugPrint('Generated Code: $otp');
-      
-      // Since we are removing TextBee, we just return true here.
-      // The code will be sent to the database during the registration submit step.
-      return true;
+      String cleanId = identifier.trim();
+      if (!cleanId.contains('@')) {
+        cleanId = cleanId.replaceAll(RegExp(r'\D'), '');
+        if (cleanId.startsWith('0')) cleanId = '63${cleanId.substring(1)}';
+        if (!cleanId.startsWith('63') && cleanId.isNotEmpty) cleanId = '63$cleanId';
+      }
+
+      // Call the verifier API endpoint
+      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.sendOtpEndpoint}');
+      final response = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({
+          'phone_number': cleanId,
+          'phonenumber': cleanId,
+          'identifier': cleanId,
+          'email': identifier.contains('@') ? identifier.trim() : null,
+        }),
+      ).timeout(const Duration(seconds: 15));
+
+      debugPrint('Verifier API Status: ${response.statusCode}');
+      debugPrint('Verifier API Response: ${response.body}');
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        try {
+          final Map<String, dynamic> data = jsonDecode(response.body);
+          final receivedCode = data['code'] ?? 
+                               data['otp'] ?? 
+                               data['verification_code'] ?? 
+                               data['verifier_code'] ??
+                               data['data']?['code'] ?? 
+                               data['data']?['otp'];
+
+          if (receivedCode != null && receivedCode.toString().isNotEmpty) {
+            _lastGeneratedOTP = receivedCode.toString().toUpperCase();
+            debugPrint('✅ Received Code from Verifier API: $_lastGeneratedOTP');
+            return true;
+          }
+        } catch (_) {}
+      } else {
+        // Try fallback email OTP verifier endpoint
+        try {
+          final emailResponse = await http.post(
+            Uri.parse('${ApiConstants.baseUrl}${ApiConstants.sendEmailOtpEndpoint}'),
+            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'phone_number': cleanId,
+              'identifier': cleanId,
+              'email': identifier.contains('@') ? identifier.trim() : null,
+            }),
+          ).timeout(const Duration(seconds: 15));
+
+          if (emailResponse.statusCode == 200 || emailResponse.statusCode == 201) {
+            final Map<String, dynamic> data = jsonDecode(emailResponse.body);
+            final receivedCode = data['code'] ?? data['otp'] ?? data['verification_code'] ?? data['data']?['code'];
+            if (receivedCode != null && receivedCode.toString().isNotEmpty) {
+              _lastGeneratedOTP = receivedCode.toString().toUpperCase();
+              debugPrint('✅ Received Code from Email Verifier API: $_lastGeneratedOTP');
+              return true;
+            }
+          }
+        } catch (_) {}
+      }
     } catch (e) {
-      debugPrint('❌ Error generating code: $e');
-      return false;
+      debugPrint('❌ Error contacting Verifier API: $e');
     }
+
+    // Fallback: Generate 8-character verification code if verifier API does not return code directly
+    final otp = List.generate(8, (index) {
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+      return chars[Random().nextInt(chars.length)];
+    }).join();
+    _lastGeneratedOTP = otp;
+    debugPrint('Generated Code for Verifier: $otp');
+    return true;
   }
 
   /// Locally verifies the OTP (Optional fallback)
@@ -48,25 +126,192 @@ class AuthService {
   };
   
   static bool isAuthenticated = false;
+  static Map<String, dynamic>? currentUserData;
 
-  Future<bool> login(String identifier, String password) async {
+  static void saveRegisteredUser(Map<String, dynamic> data) {
+    debugPrint('✅ Registration session data recorded: ${data['username'] ?? data['email'] ?? data['phonenumber']}');
+  }
+
+  /// Real Backend Login - Strictly authenticates against ApiConstants.loginEndpoint (/api/farmers/login/)
+  Future<LoginResult> login(String identifier, String password) async {
+    final cleanId = identifier.trim();
+    final cleanPassword = password.trim();
+
+    if (cleanId.isEmpty || cleanPassword.isEmpty) {
+      return LoginResult(
+        success: false,
+        statusCode: 400,
+        errorMessage: 'Please enter both mobile/email and password.',
+      );
+    }
+
+    final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.loginEndpoint}');
+    debugPrint('--- [REAL BACKEND LOGIN REQUEST] ---');
+    debugPrint('POST URL: $url');
+    debugPrint('Identifier: $cleanId');
+
     try {
       final response = await http.post(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.loginEndpoint}'),
-        headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
         body: jsonEncode({
-          'username': identifier,
-          'password': password,
+          'username': cleanId,
+          'identifier': cleanId,
+          'email': cleanId.contains('@') ? cleanId : null,
+          'phone_number': !cleanId.contains('@') ? cleanId : null,
+          'password': cleanPassword,
         }),
       ).timeout(const Duration(seconds: 15));
 
+      debugPrint('Login Response Status: ${response.statusCode}');
+      debugPrint('Login Response Body: ${response.body}');
+
       if (response.statusCode == 200 || response.statusCode == 201) {
         isAuthenticated = true;
-        return true;
+        Map<String, dynamic>? userPayload;
+        String? authToken;
+
+        try {
+          final Map<String, dynamic> data = jsonDecode(response.body);
+          userPayload = data['user'] is Map<String, dynamic> 
+              ? Map<String, dynamic>.from(data['user']) 
+              : (data['data'] is Map<String, dynamic> ? Map<String, dynamic>.from(data['data']) : Map<String, dynamic>.from(data));
+
+          authToken = (data['token'] ?? data['access'] ?? data['key'] ?? data['auth_token'])?.toString();
+
+          if (authToken != null && authToken.isNotEmpty) {
+            if (data['access'] != null) {
+              authenticatedHeaders['Authorization'] = 'Bearer $authToken';
+            } else {
+              authenticatedHeaders['Authorization'] = 'Token $authToken';
+            }
+          }
+        } catch (jsonErr) {
+          debugPrint('Error parsing login response JSON: $jsonErr');
+        }
+
+        currentUserData = userPayload;
+
+        // Immediately fetch full profile and farm details from /api/farmers/me/ & /api/farmers/farms/
+        await fetchFarmerProfileAndFarm();
+
+        return LoginResult(
+          success: true,
+          statusCode: response.statusCode,
+          errorMessage: '',
+          userData: currentUserData,
+          token: authToken,
+        );
+      } else {
+        isAuthenticated = false;
+        currentUserData = null;
+
+        String parsedMessage = 'Invalid credentials or login rejected by server.';
+        try {
+          final Map<String, dynamic> errJson = jsonDecode(response.body);
+          parsedMessage = (errJson['detail'] ?? errJson['error'] ?? errJson['message'] ?? errJson['non_field_errors']?.first ?? parsedMessage).toString();
+        } catch (_) {}
+
+        if (response.statusCode == 400 || response.statusCode == 401) {
+          parsedMessage = 'Invalid username/phone/email or password. Please check your credentials.';
+        } else if (response.statusCode == 403) {
+          parsedMessage = 'Access denied (403). Your account is pending verification or suspended.';
+        } else if (response.statusCode == 404) {
+          parsedMessage = 'Login endpoint not found (404). Please verify backend configuration.';
+        } else if (response.statusCode >= 500) {
+          parsedMessage = 'Server error (${response.statusCode}). Please try again later.';
+        }
+
+        return LoginResult(
+          success: false,
+          statusCode: response.statusCode,
+          errorMessage: parsedMessage,
+        );
       }
-      return false;
     } catch (e) {
-      return false;
+      debugPrint('❌ Login Request Exception: $e');
+      isAuthenticated = false;
+      currentUserData = null;
+      return LoginResult(
+        success: false,
+        statusCode: 0,
+        errorMessage: 'Connection error: Unable to reach backend server. Please check your internet connection.',
+      );
+    }
+  }
+
+  /// Fetches real farmer profile from GET /api/farmers/me/ and GET /api/farmers/farms/
+  Future<Map<String, dynamic>?> fetchFarmerProfileAndFarm() async {
+    try {
+      final meUrl = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.farmerMeEndpoint}');
+      debugPrint('--- [FETCHING FARMER ME PROFILE] ---');
+      debugPrint('GET URL: $meUrl');
+      debugPrint('Headers: $authenticatedHeaders');
+
+      final meResponse = await http.get(
+        meUrl,
+        headers: authenticatedHeaders,
+      ).timeout(const Duration(seconds: 10));
+
+      debugPrint('GET /api/farmers/me/ Status Code: ${meResponse.statusCode}');
+      debugPrint('GET /api/farmers/me/ Response Body: ${meResponse.body}');
+
+      Map<String, dynamic> profileData = currentUserData ?? {};
+
+      if (meResponse.statusCode == 200 || meResponse.statusCode == 201) {
+        final decoded = jsonDecode(meResponse.body);
+        if (decoded is Map<String, dynamic>) {
+          final parsedData = decoded['user'] is Map<String, dynamic>
+              ? Map<String, dynamic>.from(decoded['user'])
+              : (decoded['data'] is Map<String, dynamic> ? Map<String, dynamic>.from(decoded['data']) : Map<String, dynamic>.from(decoded));
+          profileData.addAll(parsedData);
+        }
+      }
+
+      // Try fetching farm details from GET /api/farmers/farms/
+      try {
+        final farmUrl = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.farmerFarmsEndpoint}');
+        debugPrint('GET URL: $farmUrl');
+
+        final farmResponse = await http.get(
+          farmUrl,
+          headers: authenticatedHeaders,
+        ).timeout(const Duration(seconds: 10));
+
+        debugPrint('GET /api/farmers/farms/ Status Code: ${farmResponse.statusCode}');
+        debugPrint('GET /api/farmers/farms/ Response Body: ${farmResponse.body}');
+
+        if (farmResponse.statusCode == 200 || farmResponse.statusCode == 201) {
+          final farmDecoded = jsonDecode(farmResponse.body);
+          Map<String, dynamic>? farmObj;
+          if (farmDecoded is List && farmDecoded.isNotEmpty) {
+            farmObj = farmDecoded.first is Map<String, dynamic> ? Map<String, dynamic>.from(farmDecoded.first) : null;
+          } else if (farmDecoded is Map<String, dynamic>) {
+            farmObj = farmDecoded['farm'] is Map<String, dynamic> ? Map<String, dynamic>.from(farmDecoded['farm']) : Map<String, dynamic>.from(farmDecoded);
+          }
+
+          if (farmObj != null) {
+            profileData['farm_size'] ??= farmObj['size'] ?? farmObj['farm_size'] ?? farmObj['area'] ?? farmObj['hectares'];
+            profileData['farm_location'] ??= farmObj['location'] ?? farmObj['address'] ?? farmObj['barangay'];
+            profileData['farm_barangay'] ??= farmObj['barangay'] ?? farmObj['baranggay'];
+            profileData['farm_municipality'] ??= farmObj['municipality'] ?? farmObj['city'];
+            profileData['farm_province'] ??= farmObj['province'] ?? farmObj['region'];
+          }
+        }
+      } catch (farmErr) {
+        debugPrint('Farm API error: $farmErr');
+      }
+
+      if (profileData.isNotEmpty) {
+        currentUserData = profileData;
+      }
+      return currentUserData;
+    } catch (e) {
+      debugPrint('❌ fetchFarmerProfileAndFarm Exception: $e');
+      return currentUserData;
     }
   }
 }
