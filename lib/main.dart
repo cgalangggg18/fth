@@ -2,15 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
-import 'package:farmm/localization/app_localizations.dart';
-import 'package:farmm/providers/locale_provider.dart';
-import 'package:farmm/providers/user_provider.dart';
-import 'package:farmm/providers/farmer_registration_provider.dart';
-import 'package:farmm/providers/logistics_registration_provider.dart';
-import 'package:farmm/providers/bulk_buyer_registration_provider.dart';
-import 'package:farmm/screens/language_selection_screen.dart';
+import 'localization/app_localizations.dart';
+import 'providers/locale_provider.dart';
+import 'providers/user_provider.dart';
+import 'providers/farmer_registration_provider.dart';
+import 'providers/logistics_registration_provider.dart';
+import 'providers/bulk_buyer_registration_provider.dart';
+import 'providers/settings_provider.dart';
+import 'screens/language_selection_screen.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(
     MultiProvider(
       providers: [
@@ -19,6 +21,7 @@ void main() {
         ChangeNotifierProvider(create: (_) => FarmerRegistrationProvider()),
         ChangeNotifierProvider(create: (_) => LogisticsRegistrationProvider()),
         ChangeNotifierProvider(create: (_) => BulkBuyerRegistrationProvider()),
+        ChangeNotifierProvider(create: (_) => SettingsProvider()),
       ],
       child: const AgriGrowApp(),
     ),
@@ -55,6 +58,15 @@ class AgriGrowApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      builder: (context, child) {
+        final settingsProvider = Provider.of<SettingsProvider>(context);
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(settingsProvider.textScaleFactor),
+          ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const LanguageSelectionScreen(),
     );
   }

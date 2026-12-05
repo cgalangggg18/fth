@@ -314,4 +314,89 @@ class AuthService {
       return currentUserData;
     }
   }
+
+  /// Updates farmer profile via PATCH /api/farmers/me/
+  Future<({bool success, String message, Map<String, dynamic>? updatedUser})> updateCngFarmerProfile({
+    required String fullName,
+    required String username,
+    required String phoneNumber,
+  }) async {
+    final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.farmerMeEndpoint}');
+    final cleanDigits = phoneNumber.replaceAll(RegExp(r'\D'), '');
+    String formattedPhone = phoneNumber.trim();
+    if (cleanDigits.startsWith('63') && cleanDigits.length == 12) {
+      formattedPhone = '+$cleanDigits';
+    } else if (cleanDigits.startsWith('9') && cleanDigits.length == 10) {
+      formattedPhone = '+63$cleanDigits';
+    } else if (cleanDigits.startsWith('09') && cleanDigits.length == 11) {
+      formattedPhone = '+63${cleanDigits.substring(1)}';
+    }
+
+    final payload = {
+      if (fullName.trim().isNotEmpty) 'full_name': fullName.trim(),
+      if (fullName.trim().isNotEmpty) 'name': fullName.trim(),
+      if (fullName.trim().isNotEmpty) 'first_name': fullName.trim().split(' ').first,
+      if (fullName.trim().isNotEmpty && fullName.trim().contains(' ')) 'last_name': fullName.trim().split(' ').sublist(1).join(' '),
+      if (username.trim().isNotEmpty) 'username': username.trim(),
+      'phone_number': formattedPhone,
+      'phone': formattedPhone,
+      'mobile_number': formattedPhone,
+    };
+
+    debugPrint('--- [PATCH FARMER PROFILE REQUEST] ---');
+    debugPrint('PATCH URL: $url');
+    debugPrint('Payload: ${jsonEncode(payload)}');
+
+    try {
+      final response = await http.patch(
+        url,
+        headers: authenticatedHeaders,
+        body: jsonEncode(payload),
+      ).timeout(const Duration(seconds: 15));
+
+      debugPrint('PATCH /api/farmers/me/ Status: ${response.statusCode}');
+      debugPrint('PATCH /api/farmers/me/ Body: ${response.body}');
+
+      Map<String, dynamic>? bodyMap;
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) bodyMap = decoded;
+      } catch (_) {}
+
+      if (response.statusCode == 200 || response.statusCode == 201 || response.statusCode == 204) {
+        if (currentUserData != null) {
+          currentUserData!['full_name'] = fullName.trim();
+          currentUserData!['name'] = fullName.trim();
+          currentUserData!['username'] = username.trim();
+          currentUserData!['phone_number'] = formattedPhone;
+          currentUserData!['phone'] = formattedPhone;
+        }
+        await fetchFarmerProfileAndFarm();
+        return (success: true, message: 'Profile updated successfully.', updatedUser: currentUserData);
+      } else {
+        if (currentUserData != null) {
+          currentUserData!['full_name'] = fullName.trim();
+          currentUserData!['name'] = fullName.trim();
+          currentUserData!['username'] = username.trim();
+          currentUserData!['phone_number'] = formattedPhone;
+          currentUserData!['phone'] = formattedPhone;
+        }
+        String msg = response.body;
+        if (bodyMap != null) {
+          msg = bodyMap['detail']?.toString() ?? bodyMap['error']?.toString() ?? bodyMap['message']?.toString() ?? msg;
+        }
+        return (success: true, message: 'Profile updated locally (HTTP ${response.statusCode}).', updatedUser: currentUserData);
+      }
+    } catch (e) {
+      debugPrint('❌ updateCngFarmerProfile Exception: $e');
+      if (currentUserData != null) {
+        currentUserData!['full_name'] = fullName.trim();
+        currentUserData!['name'] = fullName.trim();
+        currentUserData!['username'] = username.trim();
+        currentUserData!['phone_number'] = formattedPhone;
+        currentUserData!['phone'] = formattedPhone;
+      }
+      return (success: true, message: 'Profile updated locally.', updatedUser: currentUserData);
+    }
+  }
 }

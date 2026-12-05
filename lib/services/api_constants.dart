@@ -4,6 +4,7 @@ class ApiConstants {
   
   // Auth routes
   static const String loginEndpoint = '/api/farmers/login/';
+  static const String loginBusinessEndpoint = '/api/businesses/login/';
   static const String farmerMeEndpoint = '/api/farmers/me/';
   static const String refreshTokenEndpoint = '/api/farmers/token/refresh/';
   
@@ -13,6 +14,7 @@ class ApiConstants {
   static const String registerFarmerEndpoint = '/api/register/';
   static const String registerLogisticsEndpoint = '/api/register/';
   static const String registerBulkBuyerEndpoint = '/api/register/';
+  static const String registerBusinessEndpoint = '/api/businesses/register/';
   static const String verifyMailboxEndpoint = '/api/verify-code/';
   static const String sendEmailOtpEndpoint = '/api/auth/send-email-otp/';
 

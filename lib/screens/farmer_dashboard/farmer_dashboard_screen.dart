@@ -23,6 +23,7 @@ class CropItem {
   // Crop Calendar Fields
   DateTime plantingDate;
   DateTime harvestDate;
+  String harvestPeriod; // "Early Month", "Mid Month", "Late Month", "Full Month"
   String growthStage; // e.g. Land Prep, Seedling, Vegetative, Flowering, Ready for Harvest
 
   // OPEX (Operational Expenses) Fields
@@ -44,12 +45,13 @@ class CropItem {
     required this.color,
     DateTime? plantingDate,
     DateTime? harvestDate,
+    this.harvestPeriod = 'Mid Month',
     this.growthStage = 'Vegetative',
     this.seedsCost = 0.0,
     this.fertilizerCost = 0.0,
     this.laborCost = 0.0,
     this.irrigationMiscCost = 0.0,
-  })  : plantingDate = plantingDate ?? DateTime.now().subtract(const Duration(days: 30)),
+  })  : plantingDate = plantingDate ?? DateTime.now(),
         harvestDate = harvestDate ?? DateTime.now().add(const Duration(days: 60));
 
   // --- OPEX FORMULA CALCULATIONS ---
@@ -124,8 +126,18 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
     final loaded = await CropService.loadCrops();
     if (mounted) {
       setState(() {
+        final existingMap = {for (var item in _crops) item.id: item};
+        final existingNameMap = {for (var item in _crops) item.name.toLowerCase(): item};
+
         _crops.clear();
         for (var c in loaded) {
+          final existing = existingMap[c.id] ?? existingNameMap[c.name.toLowerCase()];
+
+          double seeds = c.seedsCost > 0 ? c.seedsCost : (existing?.seedsCost ?? 0.0);
+          double fert = c.fertilizerCost > 0 ? c.fertilizerCost : (existing?.fertilizerCost ?? 0.0);
+          double labor = c.laborCost > 0 ? c.laborCost : (existing?.laborCost ?? 0.0);
+          double irri = c.irrigationMiscCost > 0 ? c.irrigationMiscCost : (existing?.irrigationMiscCost ?? 0.0);
+
           _crops.add(CropItem(
             id: c.id,
             farmId: c.farmId,
@@ -139,11 +151,12 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
             color: _getCropColor(c.name),
             plantingDate: c.plantingDate,
             harvestDate: c.harvestDate,
+            harvestPeriod: c.harvestPeriod,
             growthStage: c.growthStage,
-            seedsCost: c.seedsCost,
-            fertilizerCost: c.fertilizerCost,
-            laborCost: c.laborCost,
-            irrigationMiscCost: c.irrigationMiscCost,
+            seedsCost: seeds,
+            fertilizerCost: fert,
+            laborCost: labor,
+            irrigationMiscCost: irri,
           ));
         }
       });
@@ -173,6 +186,161 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
     return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
   }
 
+  String _formatMonthYear(DateTime date) {
+    final List<String> monthAbbrs = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    return '${monthAbbrs[date.month - 1]} ${date.year}';
+  }
+
+  Future<({DateTime date, String period})?> _showEstimatedHarvestPicker({
+    required BuildContext context,
+    required DateTime initialDate,
+    required DateTime plantingDate,
+    String initialPeriod = 'Mid Month',
+  }) async {
+    int selectedYear = initialDate.year;
+    int selectedMonth = initialDate.month;
+    String selectedPeriod = initialPeriod;
+
+    final minYear = plantingDate.year;
+    final minMonth = plantingDate.month;
+
+    final List<String> monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+
+    return showDialog<({DateTime date, String period})>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            bool isMonthValid(int yr, int mth) {
+              if (yr < minYear) return false;
+              if (yr == minYear && mth < minMonth) return false;
+              return true;
+            }
+
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: const Row(
+                children: [
+                  Icon(Icons.event, color: Colors.orange, size: 24),
+                  SizedBox(width: 8),
+                  Text('Estimated Harvest Period', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('SELECT YEAR & MONTH', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: selectedYear,
+                            decoration: InputDecoration(
+                              labelText: 'Year',
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            items: List.generate(6, (index) => minYear + index).map((yr) {
+                              return DropdownMenuItem(value: yr, child: Text(yr.toString()));
+                            }).toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setDialogState(() {
+                                  selectedYear = val;
+                                  if (!isMonthValid(selectedYear, selectedMonth)) {
+                                    selectedMonth = minMonth;
+                                  }
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: selectedMonth,
+                            decoration: InputDecoration(
+                              labelText: 'Month',
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            items: List.generate(12, (index) => index + 1).map((mth) {
+                              final isValid = isMonthValid(selectedYear, mth);
+                              return DropdownMenuItem(
+                                value: mth,
+                                enabled: isValid,
+                                child: Text(
+                                  monthNames[mth - 1],
+                                  style: TextStyle(color: isValid ? Colors.black87 : Colors.grey.shade400),
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (val) {
+                              if (val != null && isMonthValid(selectedYear, val)) {
+                                setDialogState(() => selectedMonth = val);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const Text('HARVEST TIMING PERIOD', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: ['Early Month', 'Mid Month', 'Late Month', 'Full Month'].map((period) {
+                        final isSelected = selectedPeriod == period;
+                        return ChoiceChip(
+                          label: Text(period, style: TextStyle(fontSize: 12, color: isSelected ? Colors.white : Colors.black87, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
+                          selected: isSelected,
+                          selectedColor: Colors.orange,
+                          backgroundColor: Colors.grey.shade100,
+                          onSelected: (sel) {
+                            if (sel) setDialogState(() => selectedPeriod = period);
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, null),
+                  child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orange,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: () {
+                    int day = 15;
+                    if (selectedPeriod == 'Early Month') day = 5;
+                    if (selectedPeriod == 'Late Month') day = 25;
+                    final targetDate = DateTime(selectedYear, selectedMonth, day);
+                    Navigator.pop(ctx, (date: targetDate, period: selectedPeriod));
+                  },
+                  child: const Text('Confirm Period', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _showAddNewCropModal() {
     CropService.fetchCropTypes(); // Fetch crop options from GET /api/farmers/crop-types/
     
@@ -190,8 +358,11 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
     bool isSubmittingCrop = false;
     String selectedUnit = 'kg';
     String selectedGrowthStage = 'Vegetative Growth';
-    DateTime plantingDate = DateTime.now().subtract(const Duration(days: 30));
-    DateTime harvestDate = DateTime.now().add(const Duration(days: 60));
+    final now = DateTime.now();
+    final firstAllowedPlantingDate = DateTime(now.year, now.month, 1);
+    DateTime plantingDate = now;
+    DateTime harvestDate = DateTime(now.year, now.month + 2, 15);
+    String harvestPeriod = 'Mid Month';
 
     showModalBottomSheet(
       context: context,
@@ -331,12 +502,17 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                             onPressed: () async {
                               final picked = await showDatePicker(
                                 context: context,
-                                initialDate: plantingDate,
-                                firstDate: DateTime(2020),
-                                lastDate: DateTime(2030),
+                                initialDate: plantingDate.isBefore(firstAllowedPlantingDate) ? firstAllowedPlantingDate : plantingDate,
+                                firstDate: firstAllowedPlantingDate,
+                                lastDate: DateTime(now.year + 5),
                               );
                               if (picked != null) {
-                                setModalState(() => plantingDate = picked);
+                                setModalState(() {
+                                  plantingDate = picked;
+                                  if (harvestDate.year < plantingDate.year || (harvestDate.year == plantingDate.year && harvestDate.month < plantingDate.month)) {
+                                    harvestDate = DateTime(plantingDate.year, plantingDate.month + 2, 15);
+                                  }
+                                });
                               }
                             },
                             icon: const Icon(Icons.calendar_today, size: 16, color: Color(0xFF4CAF50)),
@@ -347,18 +523,21 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                         Expanded(
                           child: OutlinedButton.icon(
                             onPressed: () async {
-                              final picked = await showDatePicker(
+                              final res = await _showEstimatedHarvestPicker(
                                 context: context,
                                 initialDate: harvestDate,
-                                firstDate: DateTime(2020),
-                                lastDate: DateTime(2030),
+                                plantingDate: plantingDate,
+                                initialPeriod: harvestPeriod,
                               );
-                              if (picked != null) {
-                                setModalState(() => harvestDate = picked);
+                              if (res != null) {
+                                setModalState(() {
+                                  harvestDate = res.date;
+                                  harvestPeriod = res.period;
+                                });
                               }
                             },
                             icon: const Icon(Icons.event, size: 16, color: Colors.orange),
-                            label: Text('Harvest: ${_formatDate(harvestDate)}', style: const TextStyle(fontSize: 11)),
+                            label: Text('Est. Harvest: ${_formatMonthYear(harvestDate)} ($harvestPeriod)', style: const TextStyle(fontSize: 10)),
                           ),
                         ),
                       ],
@@ -529,6 +708,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                                 price: double.tryParse(priceController.text) ?? 0.0,
                                 plantingDate: plantingDate,
                                 harvestDate: harvestDate,
+                                harvestPeriod: harvestPeriod,
                                 growthStage: selectedGrowthStage,
                                 seedsCost: double.tryParse(seedsCostController.text) ?? 0.0,
                                 fertilizerCost: double.tryParse(fertilizerCostController.text) ?? 0.0,
@@ -1413,83 +1593,6 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
         ],
       ),
     );
-  }
-
-  String _formatPhoneNumber(String raw) {
-    if (raw.trim().isEmpty) return 'Not provided';
-    String digits = raw.replaceAll(RegExp(r'\D'), '');
-    if (digits.startsWith('0')) digits = '63${digits.substring(1)}';
-    if (!digits.startsWith('63') && digits.length == 10) digits = '63$digits';
-
-    if (digits.length == 12 && digits.startsWith('639')) {
-      return '+63 ${digits.substring(2, 5)} ${digits.substring(5, 8)} ${digits.substring(8)}';
-    }
-    return raw;
-  }
-
-  String _getInitials(String name) {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return 'CG';
-    final parts = trimmed.split(RegExp(r'\s+'));
-    if (parts.length >= 2) {
-      return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
-    }
-    return trimmed.substring(0, min(2, trimmed.length)).toUpperCase();
-  }
-
-  String _formatFarmAddress(Map<String, dynamic> userData, dynamic model) {
-    if (userData['farm_location'] is Map) {
-      final Map locMap = userData['farm_location'];
-      final street = locMap['street'] ?? locMap['street_address'] ?? locMap['house_number'] ?? '';
-      final brgy = locMap['barangay'] ?? locMap['baranggay'] ?? '';
-      final muni = locMap['municipality'] ?? locMap['city'] ?? '';
-      final prov = locMap['province'] ?? locMap['region'] ?? '';
-      final postal = locMap['postal_code'] ?? locMap['zip'] ?? '';
-
-      List<String> components = [];
-      if (street.toString().isNotEmpty) components.add(street.toString());
-      if (brgy.toString().isNotEmpty) components.add('Brgy. ${brgy.toString().replaceAll(RegExp(r'^Brgy\.?\s*', caseSensitive: false), '')}');
-      if (muni.toString().isNotEmpty) components.add(muni.toString());
-      if (prov.toString().isNotEmpty) components.add(prov.toString());
-      if (postal.toString().isNotEmpty) components.add(postal.toString());
-
-      if (components.isNotEmpty) return components.join(', ');
-    }
-
-    String street = (userData['farm_street'] ?? userData['street'] ?? model.userHouseNumber).toString().trim();
-    String brgy = (userData['farm_barangay'] ?? userData['baranggay'] ?? userData['barangay'] ?? model.userBarangay).toString().trim();
-    String muni = (userData['farm_municipality'] ?? userData['municipality'] ?? model.userMunicipality).toString().trim();
-    String prov = (userData['farm_province'] ?? userData['province'] ?? model.userProvince).toString().trim();
-    String postal = (userData['farm_postal_code'] ?? userData['postal_code'] ?? model.userPostalCode).toString().trim();
-
-    List<String> parts = [];
-    if (street.isNotEmpty) parts.add(street);
-    if (brgy.isNotEmpty) parts.add('Brgy. ${brgy.replaceAll(RegExp(r'^Brgy\.?\s*', caseSensitive: false), '')}');
-    if (muni.isNotEmpty) parts.add(muni);
-    if (prov.isNotEmpty) parts.add(prov);
-    if (postal.isNotEmpty) parts.add(postal);
-
-    if (parts.isNotEmpty) return parts.join(', ');
-
-    final String rawLoc = (userData['farm_location'] ?? userData['location'] ?? userData['address'] ?? '').toString().trim();
-    if (rawLoc.isNotEmpty && !rawLoc.startsWith('{')) return rawLoc;
-
-    return 'Not added yet';
-  }
-
-  String _formatFarmSize(Map<String, dynamic> userData, dynamic model) {
-    final raw = (userData['farm_size'] ??
-            userData['size'] ??
-            userData['area'] ??
-            userData['hectares'] ??
-            userData['land_area'] ??
-            model.farmSize)
-        .toString()
-        .trim();
-
-    if (raw.isEmpty || raw == 'null' || raw == '0') return 'Not added yet';
-    if (raw.toLowerCase().contains('hectare') || raw.toLowerCase().contains('ha')) return raw;
-    return '$raw Hectares';
   }
 
   // --- METRIC CARD BUILDER ---

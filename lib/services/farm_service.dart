@@ -68,7 +68,7 @@ class FarmAddress {
 class FarmModel {
   final int id;
   final String name;
-  final double size;
+  final double size; // Decimal farm size in hectares
   final FarmAddress address;
   final String status;
   final int activeCropsCount;
@@ -82,11 +82,22 @@ class FarmModel {
     this.activeCropsCount = 0,
   });
 
+  static double parseDoubleSize(dynamic raw) {
+    if (raw == null) return 0.0;
+    if (raw is double) return raw;
+    if (raw is int) return raw.toDouble();
+    if (raw is String) {
+      final clean = raw.replaceAll(RegExp(r'[^\d\.]'), '').trim();
+      return double.tryParse(clean) ?? 0.0;
+    }
+    return double.tryParse(raw.toString().replaceAll(RegExp(r'[^\d\.]'), '').trim()) ?? 0.0;
+  }
+
   factory FarmModel.fromJson(Map<String, dynamic> json) {
     final rawId = json['farm_id'] ?? json['id'] ?? json['pk'] ?? 0;
     final parsedId = int.tryParse(rawId.toString()) ?? 0;
 
-    // Enhanced size parsing across all possible keys and numeric string formats (e.g. "12.30" or "12.30 ha")
+    // Enhanced size parsing safely evaluating double, int, or String (e.g. "12.30", "12.30 ha")
     double parsedSize = 0.0;
     final sizeKeys = [
       'size_hectares',
@@ -103,11 +114,8 @@ class FarmModel {
     for (final key in sizeKeys) {
       final val = json[key];
       if (val != null && val.toString().trim().isNotEmpty) {
-        String valStr = val.toString().trim();
-        // Strip trailing units like " ha" or " hectares"
-        valStr = valStr.replaceAll(RegExp(r'[^\d\.]'), '').trim();
-        final p = double.tryParse(valStr);
-        if (p != null && p > 0) {
+        final p = parseDoubleSize(val);
+        if (p > 0) {
           parsedSize = p;
           break;
         }
@@ -129,7 +137,7 @@ class FarmModel {
     );
   }
 
-  String get formattedSize => '${size.toStringAsFixed(size % 1 == 0 ? 0 : 2)} ha';
+  String get formattedSize => '${size.toStringAsFixed(2)} ha';
 }
 
 class FarmOperationResult {
@@ -318,7 +326,6 @@ class FarmService extends ChangeNotifier {
 
       debugPrint('PATCH $url -> ${response.statusCode}: ${response.body}');
 
-      // If HTTP 405 Method Not Allowed, automatically retry with PUT
       if (response.statusCode == 405) {
         debugPrint('HTTP 405 received on PATCH. Retrying with PUT $url...');
         response = await http
@@ -383,20 +390,21 @@ class FarmService extends ChangeNotifier {
     final addrMap = address.toJson();
     final String cleanName = farmName.trim();
     final String cleanGps = address.gpsCoordinates.trim();
+    final double decimalSize = double.parse(size.toStringAsFixed(2));
     final String formattedSizeStr = size.toStringAsFixed(2);
 
     final Map<String, dynamic> payload = {
       if (cleanName.isNotEmpty) 'name': cleanName,
       if (cleanName.isNotEmpty) 'farm_name': cleanName,
-      'size': size,
-      'farm_size': size,
-      'size_hectares': formattedSizeStr,
+      'size': decimalSize,
+      'farm_size': decimalSize,
+      'size_hectares': decimalSize,
       'size_ha': formattedSizeStr,
-      'farm_size_hectares': formattedSizeStr,
-      'area_hectares': formattedSizeStr,
-      'hectares': formattedSizeStr,
-      'area': size,
-      'land_area': size,
+      'farm_size_hectares': decimalSize,
+      'area_hectares': decimalSize,
+      'hectares': decimalSize,
+      'area': decimalSize,
+      'land_area': decimalSize,
       'status': status,
       'is_active': status.toLowerCase() == 'active',
       'address': addrMap,

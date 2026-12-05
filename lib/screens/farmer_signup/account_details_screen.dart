@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:farmm/localization/app_localizations.dart';
-import 'package:farmm/providers/farmer_registration_provider.dart';
-import 'package:farmm/screens/farmer_signup/user_details_screen.dart';
-import 'package:farmm/services/auth_service.dart';
-import 'package:farmm/screens/farmer_signup/mailbox_verification_screen.dart';
+import '../../localization/app_localizations.dart';
+import '../../providers/farmer_registration_provider.dart';
+import '../../utils/password_validator.dart';
+import '../../widgets/password_strength_indicator.dart';
+import 'user_details_screen.dart';
 
 class AccountDetailsScreen extends StatefulWidget {
   const AccountDetailsScreen({super.key});
@@ -21,7 +21,6 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  final _authService = AuthService();
   bool _isLoading = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
@@ -130,12 +129,23 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                           hint: l10n.translate('enter_password_hint'),
                           controller: _passwordController,
                           obscureText: _obscurePassword,
+                          onChanged: (_) => setState(() {}),
                           suffixIcon: IconButton(
                             icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
                             onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                           ),
-                          validator: (value) => value == null || value.length < 6 ? l10n.translate('password_min_length') : null,
+                          validator: (value) => PasswordValidator.validatePasswordString(
+                            value,
+                            email: _emailController.text,
+                            name: _usernameController.text,
+                          ),
                         ),
+                        PasswordStrengthIndicator(
+                          password: _passwordController.text,
+                          email: _emailController.text,
+                          name: _usernameController.text,
+                        ),
+                        const SizedBox(height: 16),
                         _buildTextField(
                           label: l10n.translate('re_enter_password_caps'),
                           hint: l10n.translate('re_enter_password_caps'),
@@ -208,6 +218,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
     Widget? suffixIcon,
     int? maxLength,
     List<TextInputFormatter>? inputFormatters,
+    ValueChanged<String>? onChanged,
     String? Function(String?)? validator,
   }) {
     return Padding(
@@ -226,6 +237,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
             obscureText: obscureText,
             maxLength: maxLength,
             inputFormatters: inputFormatters,
+            onChanged: onChanged,
             decoration: InputDecoration(
               hintText: hint,
               suffixIcon: suffixIcon,

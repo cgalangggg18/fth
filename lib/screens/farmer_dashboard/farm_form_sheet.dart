@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../services/farm_service.dart';
 
 Future<bool> showFarmFormSheet({
@@ -10,7 +11,9 @@ Future<bool> showFarmFormSheet({
 
   final nameCtrl = TextEditingController(text: existingFarm?.name ?? '');
   final sizeCtrl = TextEditingController(
-    text: existingFarm != null ? existingFarm.size.toString() : '',
+    text: existingFarm != null && existingFarm.size > 0
+        ? existingFarm.size.toStringAsFixed(2)
+        : '',
   );
   final streetCtrl = TextEditingController(text: addr.streetAddress);
   final barangayCtrl = TextEditingController(text: addr.barangay);
@@ -91,9 +94,12 @@ Future<bool> showFarmFormSheet({
                         child: TextField(
                           controller: sizeCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                          ],
                           decoration: InputDecoration(
                             labelText: 'Farm Size (Hectares)',
-                            hintText: 'e.g. 2.5',
+                            hintText: 'e.g. 12.30',
                             prefixIcon: const Icon(Icons.square_foot, color: primaryGreen),
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
@@ -136,7 +142,7 @@ Future<bool> showFarmFormSheet({
                     controller: streetCtrl,
                     decoration: InputDecoration(
                       labelText: 'Street Address / Lot',
-                      hintText: 'e.g. 31 312aa',
+                      hintText: 'e.g. Blk 70 Lot 7 Purok 4',
                       border: inputBorder(),
                       focusedBorder: inputBorder(color: darkGreen),
                     ),
@@ -177,6 +183,7 @@ Future<bool> showFarmFormSheet({
                           controller: provinceCtrl,
                           decoration: InputDecoration(
                             labelText: 'Province',
+                            hintText: 'e.g. Pampanga',
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
                           ),
@@ -205,6 +212,7 @@ Future<bool> showFarmFormSheet({
                           controller: countryCtrl,
                           decoration: InputDecoration(
                             labelText: 'Country',
+                            hintText: 'Philippines',
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
                           ),
@@ -263,7 +271,7 @@ Future<bool> showFarmFormSheet({
                               final parsedSize = double.tryParse(sizeCtrl.text.trim());
                               if (parsedSize == null || parsedSize <= 0) {
                                 setModalState(() {
-                                  errorMessage = 'Please enter a valid farm size in hectares.';
+                                  errorMessage = 'Farm size must be greater than 0 ha (e.g. 12.30 ha).';
                                 });
                                 return;
                               }

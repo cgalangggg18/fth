@@ -5,7 +5,7 @@ import '../providers/user_provider.dart';
 import '../providers/farmer_registration_provider.dart';
 import 'farmer_signup/account_details_screen.dart';
 import 'logistics_signup/logistics_account_details_screen.dart';
-import 'bulk_buyer_signup/buyer_account_details_screen.dart';
+import 'buyer_register_screen.dart';
 import 'farmer_dashboard/farmer_dashboard_screen.dart';
 import '../services/auth_service.dart';
 
@@ -239,7 +239,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                                 } else if (userProvider.selectedRole == UserRole.bulkBuyer) {
                                   Navigator.push(
                                     context,
-                                    MaterialPageRoute(builder: (context) => const BuyerAccountDetailsScreen()),
+                                    MaterialPageRoute(builder: (context) => const BuyerRegisterScreen()),
                                   );
                                 }
                               },

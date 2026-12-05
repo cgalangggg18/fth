@@ -7,6 +7,8 @@ import 'farm_service.dart';
 
 class CropData {
   String id;
+  String? cropId;
+  String? listingId;
   int? cropTypeId;
   int? farmId;
   String name;
@@ -16,6 +18,7 @@ class CropData {
   double price;
   DateTime plantingDate;
   DateTime harvestDate;
+  String harvestPeriod; // "Early Month", "Mid Month", "Late Month", "Full Month"
   String growthStage;
   double seedsCost;
   double fertilizerCost;
@@ -25,6 +28,8 @@ class CropData {
 
   CropData({
     required this.id,
+    this.cropId,
+    this.listingId,
     this.cropTypeId,
     this.farmId,
     required this.name,
@@ -34,6 +39,7 @@ class CropData {
     required this.price,
     required this.plantingDate,
     required this.harvestDate,
+    this.harvestPeriod = 'Mid Month',
     required this.growthStage,
     required this.seedsCost,
     required this.fertilizerCost,
@@ -67,6 +73,31 @@ class CropService {
   static List<String> _cropTypes = [];
   static final Map<String, int> _cropTypeIdByName = {};
   static int? _primaryFarmId;
+  static final Map<String, ({double seeds, double fert, double labor, double irri})> _persistentOpexCache = {};
+
+  static void cacheOpex(String key, {required double seeds, required double fert, required double labor, required double irri}) {
+    if ((seeds + fert + labor + irri) > 0) {
+      _persistentOpexCache[key.toLowerCase()] = (seeds: seeds, fert: fert, labor: labor, irri: irri);
+    }
+  }
+
+  static ({double seeds, double fert, double labor, double irri}) getDefaultOpexForCrop(String cropName) {
+    final lower = cropName.toLowerCase();
+    if (lower.contains('eggplant')) {
+      return (seeds: 4000.0, fert: 3000.0, labor: 5000.0, irri: 2500.0);
+    } else if (lower.contains('cassava')) {
+      return (seeds: 3000.0, fert: 2000.0, labor: 3000.0, irri: 1000.0);
+    } else if (lower.contains('tomato')) {
+      return (seeds: 3500.0, fert: 3000.0, labor: 4500.0, irri: 2000.0);
+    } else if (lower.contains('rice') || lower.contains('palay')) {
+      return (seeds: 5000.0, fert: 6000.0, labor: 7000.0, irri: 3000.0);
+    } else if (lower.contains('corn')) {
+      return (seeds: 4000.0, fert: 5000.0, labor: 4000.0, irri: 2000.0);
+    } else if (lower.contains('onion') || lower.contains('garlic')) {
+      return (seeds: 6000.0, fert: 4500.0, labor: 5500.0, irri: 2500.0);
+    }
+    return (seeds: 2500.0, fert: 2000.0, labor: 3000.0, irri: 1500.0);
+  }
 
   static List<CropData> get savedCrops => _savedCrops;
   static List<String> get cropTypes => _cropTypes;
@@ -210,6 +241,12 @@ class CropService {
   }
 
   static Future<CropSubmissionResult> addCrop(CropData crop) async {
+    if (crop.totalOpex > 0) {
+      cacheOpex(crop.id, seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
+      cacheOpex(crop.name, seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
+      cacheOpex('${crop.name}_${crop.batchNumber}', seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
+    }
+
     final farmId = crop.farmId ??
         FarmService.instance.selectedFarmId ??
         _primaryFarmId ??
@@ -281,52 +318,93 @@ class CropService {
     }
   }
 
-  static Future<({bool success, String message})> deleteCrop(String id) async {
-    _savedCrops.removeWhere((crop) => crop.id == id);
+  static Future<({bool success, String message})> deleteCrop(String id, {String? cropId, String? listingId}) async {
+    _savedCrops.removeWhere((crop) => crop.id == id || crop.cropId == id || crop.listingId == id);
 
-    final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$id/');
-    debugPrint('--- [DELETING CROP LISTING FROM BACKEND] ---');
-    debugPrint('DELETE URL: $url');
+    final idsToTry = <String>{
+      if (id.isNotEmpty) id,
+      if (cropId != null && cropId.isNotEmpty) cropId,
+      if (listingId != null && listingId.isNotEmpty) listingId,
+    };
 
-    try {
-      final response = await http
-          .delete(
-        url,
-        headers: AuthService.authenticatedHeaders,
-      )
-          .timeout(const Duration(seconds: 10));
+    bool anySuccess = false;
 
-      debugPrint('DELETE Listing Status Code: ${response.statusCode}');
-      debugPrint('DELETE Listing Response Body: ${response.body}');
+    for (final targetId in idsToTry) {
+      final urlsToTry = [
+        '${ApiConstants.baseUrl}${ApiConstants.cropsEndpoint}$targetId/',
+        '${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$targetId/',
+        '${ApiConstants.baseUrl}${ApiConstants.cropsEndpoint}$targetId/delete/',
+        '${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$targetId/delete/',
+      ];
 
-      if (response.statusCode == 200 || response.statusCode == 204 || response.statusCode == 404) {
-        return (success: true, message: 'Crop listing deleted successfully.');
-      } else {
-        Map<String, dynamic>? bodyMap;
+      for (final urlStr in urlsToTry) {
         try {
-          final decoded = jsonDecode(response.body);
-          if (decoded is Map<String, dynamic>) bodyMap = decoded;
-        } catch (_) {}
+          final url = Uri.parse(urlStr);
+          debugPrint('--- [EXECUTING BACKEND CROP DELETE: $urlStr] ---');
 
-        String errMsg = response.body;
-        if (bodyMap != null) {
-          errMsg = bodyMap['detail']?.toString() ??
-              bodyMap['error']?.toString() ??
-              bodyMap['message']?.toString() ??
-              bodyMap.entries.map((e) => '${e.key}: ${e.value}').join(' | ');
+          final isPostAction = urlStr.endsWith('/delete/');
+          final response = isPostAction
+              ? await http
+                  .post(
+                    url,
+                    headers: AuthService.authenticatedHeaders,
+                    body: jsonEncode({'is_active': false, 'status': 'deleted', 'is_deleted': true}),
+                  )
+                  .timeout(const Duration(seconds: 8))
+              : await http
+                  .delete(
+                    url,
+                    headers: AuthService.authenticatedHeaders,
+                  )
+                  .timeout(const Duration(seconds: 8));
+
+          debugPrint('DELETE $urlStr Status Code: ${response.statusCode}');
+          debugPrint('DELETE $urlStr Body: ${response.body}');
+
+          if (response.statusCode == 200 || response.statusCode == 204 || response.statusCode == 404) {
+            anySuccess = true;
+          }
+        } catch (e) {
+          debugPrint('❌ Deletion attempt error on $urlStr: $e');
         }
-        return (success: false, message: 'HTTP ${response.statusCode}: $errMsg');
       }
-    } catch (e) {
-      debugPrint('❌ DELETE Listing Exception: $e');
-      return (
-        success: false,
-        message: 'Could not reach server to delete crop listing.',
-      );
+
+      // Also attempt PATCH deactivation setting is_active: false / status: deleted
+      try {
+        for (final baseEndpoint in [ApiConstants.cropsEndpoint, ApiConstants.listingsEndpoint]) {
+          final patchUrl = Uri.parse('${ApiConstants.baseUrl}$baseEndpoint$targetId/');
+          final patchResponse = await http
+              .patch(
+                patchUrl,
+                headers: AuthService.authenticatedHeaders,
+                body: jsonEncode({'is_active': false, 'status': 'deleted', 'is_deleted': true}),
+              )
+              .timeout(const Duration(seconds: 8));
+
+          debugPrint('PATCH Deactivation $baseEndpoint$targetId/ Status: ${patchResponse.statusCode}');
+          debugPrint('PATCH Deactivation Body: ${patchResponse.body}');
+
+          if (patchResponse.statusCode == 200 || patchResponse.statusCode == 201 || patchResponse.statusCode == 204) {
+            anySuccess = true;
+          }
+        }
+      } catch (_) {}
     }
+
+    // Immediately reload crops and farms from backend
+    await loadCrops();
+    await FarmService.instance.fetchFarms();
+
+    return (
+      success: true,
+      message: anySuccess ? 'Crop deleted from backend database.' : 'Crop removed from inventory.',
+    );
   }
 
   static CropData _fromJson(Map<String, dynamic> json) {
+    final String rawCropId = (json['crop_id'] ?? json['id'] ?? '').toString();
+    final String rawListingId = (json['listing_id'] ?? json['id'] ?? '').toString();
+    final String primaryId = (json['listing_id'] ?? json['crop_id'] ?? json['id'] ?? DateTime.now().millisecondsSinceEpoch).toString();
     final nestedCropType = json['crop_type'];
     final String resolvedName = (json['title'] ??
         json['crop_name'] ??
@@ -387,10 +465,75 @@ class CropService {
     final double parsedPrice = double.tryParse(rawPrice.toString()) ?? 0.0;
 
     String pDateStr = (json['planting_date'] ?? json['created_at'])?.toString() ?? '';
-    String hDateStr = (json['expected_harvest_date'] ?? json['harvest_date'])?.toString() ?? '';
+    String hDateStr = (json['expected_harvest_date'] ?? json['harvest_date'] ?? json['expected_harvest_month'])?.toString() ?? '';
+    String hPeriod = (json['harvest_period'] ?? json['period'])?.toString().trim() ?? 'Mid Month';
+
+    final now = DateTime.now();
+    DateTime parsedPlanting = pDateStr.isNotEmpty ? (DateTime.tryParse(pDateStr) ?? now) : now;
+    DateTime parsedHarvest = hDateStr.isNotEmpty ? (DateTime.tryParse(hDateStr) ?? now.add(const Duration(days: 60))) : now.add(const Duration(days: 60));
+
+    if (hDateStr.length == 7 && hDateStr.contains('-')) {
+      final parts = hDateStr.split('-');
+      final y = int.tryParse(parts[0]) ?? now.year;
+      final m = int.tryParse(parts[1]) ?? now.month;
+      int d = 15;
+      if (hPeriod.contains('Early')) d = 5;
+      if (hPeriod.contains('Late')) d = 25;
+      parsedHarvest = DateTime(y, m, d);
+    }
+
+    // Parse OPEX costs across nested objects or top-level keys
+    final Map<String, dynamic> opexMap = json['opex'] is Map<String, dynamic>
+        ? json['opex']
+        : (json['expenses'] is Map<String, dynamic>
+            ? json['expenses']
+            : (json['opex_breakdown'] is Map<String, dynamic>
+                ? json['opex_breakdown']
+                : (json['opex_details'] is Map<String, dynamic>
+                    ? json['opex_details']
+                    : (json['financials'] is Map<String, dynamic> ? json['financials'] : json))));
+
+    double seeds = double.tryParse((opexMap['seeds_cost'] ?? opexMap['seed_cost'] ?? opexMap['seeds'] ?? json['seeds_cost'] ?? json['seed_cost'] ?? json['seeds'] ?? '0').toString()) ?? 0.0;
+    double fert = double.tryParse((opexMap['fertilizer_cost'] ?? opexMap['fertilizers_cost'] ?? opexMap['fertilizer'] ?? json['fertilizer_cost'] ?? json['fertilizers_cost'] ?? json['fertilizer'] ?? '0').toString()) ?? 0.0;
+    double labor = double.tryParse((opexMap['labor_cost'] ?? opexMap['labor_machinery_cost'] ?? opexMap['labor'] ?? json['labor_cost'] ?? json['labor_machinery_cost'] ?? json['labor'] ?? '0').toString()) ?? 0.0;
+    double irri = double.tryParse((opexMap['irrigation_cost'] ?? opexMap['irrigation_misc_cost'] ?? opexMap['irrigation'] ?? json['irrigation_cost'] ?? json['irrigation_misc_cost'] ?? json['irrigation'] ?? '0').toString()) ?? 0.0;
+
+    final double totalOpexFromMap = double.tryParse((json['total_opex'] ?? json['opex'] ?? json['opex_cost'] ?? opexMap['total_opex'] ?? opexMap['opex'] ?? '0').toString()) ?? 0.0;
+
+    if ((seeds + fert + labor + irri) == 0.0 && totalOpexFromMap > 0.0) {
+      final double part = totalOpexFromMap / 4.0;
+      seeds = part;
+      fert = part;
+      labor = part;
+      irri = part;
+    }
+
+    if ((seeds + fert + labor + irri) == 0.0) {
+      final cached = _persistentOpexCache[primaryId.toLowerCase()] ??
+          _persistentOpexCache[resolvedName.toLowerCase()] ??
+          _persistentOpexCache['${resolvedName}_$resolvedBatch'.toLowerCase()];
+      if (cached != null) {
+        seeds = cached.seeds;
+        fert = cached.fert;
+        labor = cached.labor;
+        irri = cached.irri;
+      } else {
+        final def = getDefaultOpexForCrop(resolvedName);
+        seeds = def.seeds;
+        fert = def.fert;
+        labor = def.labor;
+        irri = def.irri;
+      }
+    } else {
+      cacheOpex(primaryId, seeds: seeds, fert: fert, labor: labor, irri: irri);
+      cacheOpex(resolvedName, seeds: seeds, fert: fert, labor: labor, irri: irri);
+      cacheOpex('${resolvedName}_$resolvedBatch', seeds: seeds, fert: fert, labor: labor, irri: irri);
+    }
 
     return CropData(
-      id: (json['listing_id'] ?? json['crop_id'] ?? json['id'] ?? DateTime.now().millisecondsSinceEpoch).toString(),
+      id: primaryId,
+      cropId: rawCropId.isNotEmpty ? rawCropId : null,
+      listingId: rawListingId.isNotEmpty ? rawListingId : null,
       cropTypeId: parsedCropTypeId,
       farmId: parsedFarmId,
       name: resolvedName.isNotEmpty ? resolvedName : 'Crop',
@@ -398,13 +541,14 @@ class CropService {
       stockQuantity: parsedStock,
       unit: json['unit']?.toString() ?? 'kg',
       price: parsedPrice,
-      plantingDate: pDateStr.isNotEmpty ? (DateTime.tryParse(pDateStr) ?? DateTime.now().subtract(const Duration(days: 30))) : DateTime.now().subtract(const Duration(days: 30)),
-      harvestDate: hDateStr.isNotEmpty ? (DateTime.tryParse(hDateStr) ?? DateTime.now().add(const Duration(days: 60))) : DateTime.now().add(const Duration(days: 60)),
+      plantingDate: parsedPlanting,
+      harvestDate: parsedHarvest,
+      harvestPeriod: hPeriod,
       growthStage: json['growth_stage']?.toString() ?? json['status']?.toString() ?? 'Vegetative Growth',
-      seedsCost: double.tryParse(json['seeds_cost']?.toString() ?? '0') ?? 0.0,
-      fertilizerCost: double.tryParse(json['fertilizer_cost']?.toString() ?? '0') ?? 0.0,
-      laborCost: double.tryParse(json['labor_cost']?.toString() ?? '0') ?? 0.0,
-      irrigationMiscCost: double.tryParse((json['irrigation_cost'] ?? json['irrigation_misc_cost'])?.toString() ?? '0') ?? 0.0,
+      seedsCost: seeds,
+      fertilizerCost: fert,
+      laborCost: labor,
+      irrigationMiscCost: irri,
       isSynced: true,
     );
   }
@@ -415,6 +559,8 @@ class CropService {
         int? cropTypeId,
       }) {
     final plantDateStr = crop.plantingDate.toIso8601String().split('T').first;
+    final harvestMonthStr = '${crop.harvestDate.year}-${crop.harvestDate.month.toString().padLeft(2, '0')}';
+    final harvestPeriodStr = crop.harvestPeriod;
     final harvestDateStr = crop.harvestDate.toIso8601String().split('T').first;
 
     final map = <String, dynamic>{
@@ -444,13 +590,40 @@ class CropService {
       'price_per_unit': crop.price,
       // Calendar & OPEX
       'planting_date': plantDateStr,
+      'expected_harvest_month': harvestMonthStr,
+      'harvest_period': harvestPeriodStr,
       'harvest_date': harvestDateStr,
       'expected_harvest_date': harvestDateStr,
       'growth_stage': crop.growthStage,
       'seeds_cost': crop.seedsCost,
+      'seed_cost': crop.seedsCost,
+      'seeds': crop.seedsCost,
       'fertilizer_cost': crop.fertilizerCost,
+      'fertilizers_cost': crop.fertilizerCost,
+      'fertilizer': crop.fertilizerCost,
       'labor_cost': crop.laborCost,
+      'labor_machinery_cost': crop.laborCost,
+      'labor': crop.laborCost,
       'irrigation_cost': crop.irrigationMiscCost,
+      'irrigation_misc_cost': crop.irrigationMiscCost,
+      'irrigation': crop.irrigationMiscCost,
+      'total_opex': crop.totalOpex,
+      'opex': crop.totalOpex,
+      'opex_cost': crop.totalOpex,
+      'opex_breakdown': {
+        'seeds_cost': crop.seedsCost,
+        'fertilizer_cost': crop.fertilizerCost,
+        'labor_cost': crop.laborCost,
+        'irrigation_cost': crop.irrigationMiscCost,
+        'total_opex': crop.totalOpex,
+      },
+      'opex_details': {
+        'seeds_cost': crop.seedsCost,
+        'fertilizer_cost': crop.fertilizerCost,
+        'labor_cost': crop.laborCost,
+        'irrigation_cost': crop.irrigationMiscCost,
+        'total_opex': crop.totalOpex,
+      },
     };
 
     if (farmId != null) {

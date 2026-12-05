@@ -20,7 +20,9 @@ class RegistrationService {
     // 1. URL Setup
     String endpoint = ApiConstants.registerFarmerEndpoint; // /api/register/
     if (role == 'Logistics') endpoint = ApiConstants.registerLogisticsEndpoint;
-    if (role == 'BulkBuyer' || role == 'Bulk Buyer') endpoint = ApiConstants.registerBulkBuyerEndpoint;
+    if (role == 'BulkBuyer' || role == 'Bulk Buyer' || role == 'Bulk_Buyer' || role == 'Business') {
+      endpoint = ApiConstants.registerBusinessEndpoint; // /api/businesses/register/
+    }
 
     final String fullUrl = '${ApiConstants.baseUrl}$endpoint';
     final Uri uri = Uri.parse(fullUrl);
@@ -34,7 +36,14 @@ class RegistrationService {
     if (data['documents'] is List) {
       List docs = data['documents'];
       for (int i = 0; i < docs.length; i++) {
-        String path = docs[i]?.toString() ?? '';
+        var item = docs[i];
+        String path = '';
+        if (item is Map) {
+          path = (item['url'] ?? item['document_url'] ?? item['file'] ?? '').toString();
+        } else {
+          path = item?.toString() ?? '';
+        }
+
         if (path.startsWith('http://') || path.startsWith('https://')) {
           cleanDocUrls.add(path);
         } else if (path.isNotEmpty) {
@@ -195,6 +204,37 @@ class RegistrationService {
         } else {
           lastError = _parseServerError(response.body);
           debugPrint('❌ FAILED (${response.statusCode}): ${response.body}');
+          
+          if (endpoint != ApiConstants.registerFarmerEndpoint) {
+            final fallbackUri = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.registerFarmerEndpoint}');
+            debugPrint('Attempting fallback registration to $fallbackUri...');
+            
+            final Map<String, dynamic> fallbackPayload = Map<String, dynamic>.from(data);
+            fallbackPayload['role'] = (role == 'Bulk_Buyer' || role == 'BulkBuyer' || role == 'Business') ? 'BulkBuyer' : role;
+            fallbackPayload['documents'] = cleanDocUrls;
+            
+            try {
+              final fallbackResponse = await http.post(
+                fallbackUri,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Accept': 'application/json',
+                },
+                body: jsonEncode(fallbackPayload),
+              ).timeout(const Duration(seconds: 20));
+              
+              debugPrint('Fallback Response Status: ${fallbackResponse.statusCode}');
+              debugPrint('Fallback Response Body: ${fallbackResponse.body}');
+              
+              if (fallbackResponse.statusCode == 200 || fallbackResponse.statusCode == 201) {
+                debugPrint('✅ SUCCESS via /api/register/ fallback.');
+                return true;
+              }
+            } catch (fbErr) {
+              debugPrint('Fallback POST exception: $fbErr');
+            }
+          }
+
           if (response.statusCode >= 400 && response.statusCode < 500) {
             return false;
           }
@@ -207,7 +247,10 @@ class RegistrationService {
           debugPrint('Fallback: Attempting JSON POST...');
           final Map<String, dynamic> jsonPayload = Map<String, dynamic>.from(data);
           jsonPayload['role'] = role;
-          jsonPayload['documents'] = cleanDocUrls; // Send list of 4 HTTP/HTTPS URLs
+          if (jsonPayload['documents'] == null) {
+            jsonPayload['documents'] = cleanDocUrls;
+          }
+          jsonPayload['document_urls'] = cleanDocUrls;
 
           jsonPayload.forEach((key, value) {
             if (value is String && _shouldCapitalizeKey(key)) {
