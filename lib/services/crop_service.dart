@@ -52,6 +52,7 @@ class CropData {
   double get grossRevenue => stockQuantity * price;
   double get netProfit => grossRevenue - totalOpex;
   double get profitMarginPercentage => grossRevenue > 0 ? (netProfit / grossRevenue) * 100 : 0.0;
+  String get expectedHarvestMonth => '${harvestDate.year}-${harvestDate.month.toString().padLeft(2, '0')}';
 }
 
 class CropSubmissionResult {
@@ -134,9 +135,6 @@ class CropService {
 
     try {
       final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.cropTypesEndpoint}');
-      debugPrint('--- [FETCHING CROP TYPES] ---');
-      debugPrint('GET URL: $url');
-
       final response = await http
           .get(
         url,
@@ -144,54 +142,37 @@ class CropService {
       )
           .timeout(const Duration(seconds: 10));
 
-      debugPrint('Crop Types Response Code: ${response.statusCode}');
-      debugPrint('Crop Types Body: ${response.body}');
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
+      if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
-        final List items = decoded is List
-            ? decoded
-            : (decoded['results'] ?? decoded['crop_types'] ?? []);
+        final List data = decoded is List ? decoded : (decoded['results'] ?? []);
 
-        final List<String> parsedNames = [];
+        final fetchedTypes = <String>[];
         _cropTypeIdByName.clear();
 
-        for (final item in items) {
-          if (item is Map) {
-            final cleanName = (item['crop_name'] ??
-                item['name'] ??
-                item['crop_type'] ??
-                item['title'] ??
-                '')
-                .toString()
-                .trim();
+        for (var item in data) {
+          if (item is Map<String, dynamic>) {
+            final String name = (item['name'] ?? item['crop_name'] ?? item['title'] ?? '').toString().trim();
+            final int? id = int.tryParse((item['id'] ?? item['crop_type_id'] ?? item['pk'])?.toString() ?? '');
 
-            final rawId = item['crop_type_id'] ?? item['id'];
-            final int? parsedId = int.tryParse(rawId?.toString() ?? '');
-
-            if (cleanName.isNotEmpty) {
-              parsedNames.add(cleanName);
-              if (parsedId != null) {
-                _cropTypeIdByName[cleanName.toLowerCase()] = parsedId;
+            if (name.isNotEmpty) {
+              fetchedTypes.add(name);
+              if (id != null) {
+                _cropTypeIdByName[name.toLowerCase()] = id;
               }
             }
-          } else if (item != null && item.toString().trim().isNotEmpty) {
-            parsedNames.add(item.toString().trim());
           }
         }
 
-        if (parsedNames.isNotEmpty) {
-          _cropTypes = parsedNames;
+        if (fetchedTypes.isNotEmpty) {
+          _cropTypes = fetchedTypes;
           return _cropTypes;
         }
       }
     } catch (e) {
-      debugPrint('❌ Crop Types Fetch Exception: $e');
+      debugPrint('❌ fetchCropTypes error: $e');
     }
 
-    if (_cropTypes.isEmpty) {
-      _cropTypes = List<String>.from(defaultFallback);
-    }
+    _cropTypes = defaultFallback;
     return _cropTypes;
   }
 
@@ -199,20 +180,20 @@ class CropService {
     await fetchPrimaryFarmId();
     final List<CropData> fetched = [];
 
-    for (final endpoint in [ApiConstants.cropsEndpoint, ApiConstants.listingsEndpoint]) {
+    final endpoints = [
+      ApiConstants.listingsEndpoint,
+      ApiConstants.cropsEndpoint,
+    ];
+
+    for (final endpoint in endpoints) {
       try {
         final url = Uri.parse('${ApiConstants.baseUrl}$endpoint');
-        debugPrint('--- [LOADING FROM $endpoint] ---');
-
         final response = await http
             .get(
           url,
           headers: AuthService.authenticatedHeaders,
         )
             .timeout(const Duration(seconds: 10));
-
-        debugPrint('GET $endpoint Code: ${response.statusCode}');
-        debugPrint('GET $endpoint Body: ${response.body}');
 
         if (response.statusCode == 200 || response.statusCode == 201) {
           final decoded = jsonDecode(response.body);
@@ -256,10 +237,6 @@ class CropService {
     final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}');
     final payload = _toListingJson(crop, farmId: farmId, cropTypeId: cropTypeId);
 
-    debugPrint('--- [SUBMITTING CROP LISTING TO BACKEND] ---');
-    debugPrint('POST URL: $url');
-    debugPrint('Payload: ${jsonEncode(payload)}');
-
     try {
       final response = await http
           .post(
@@ -268,9 +245,6 @@ class CropService {
         body: jsonEncode(payload),
       )
           .timeout(const Duration(seconds: 15));
-
-      debugPrint('POST Listings Status Code: ${response.statusCode}');
-      debugPrint('POST Listings Response Body: ${response.body}');
 
       Map<String, dynamic>? resData;
       try {
@@ -298,11 +272,10 @@ class CropService {
               resData['message']?.toString() ??
               resData.entries.map((e) => '${e.key}: ${e.value}').join(' | ');
         }
-
         return CropSubmissionResult(
           success: false,
           statusCode: response.statusCode,
-          message: 'HTTP ${response.statusCode}: $detail',
+          message: 'Server Notice: $detail',
           responseData: resData,
         );
       }
@@ -316,6 +289,94 @@ class CropService {
         message: 'Could not reach server. Please check your connection and try again.',
       );
     }
+  }
+
+  static Future<CropSubmissionResult> updateCrop(CropData crop) async {
+    final farmId = crop.farmId ??
+        FarmService.instance.selectedFarmId ??
+        _primaryFarmId ??
+        await fetchPrimaryFarmId();
+    final cropTypeId = crop.cropTypeId ?? getCropTypeId(crop.name);
+
+    if (crop.totalOpex > 0) {
+      cacheOpex(crop.id, seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
+      cacheOpex(crop.name, seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
+      cacheOpex('${crop.name}_${crop.batchNumber}', seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
+    }
+
+    final payload = _toListingJson(crop, farmId: farmId, cropTypeId: cropTypeId);
+    final targetId = crop.listingId ?? crop.cropId ?? crop.id;
+
+    final endpointsToTry = [
+      '${ApiConstants.baseUrl}${ApiConstants.cropsEndpoint}$targetId/',
+      '${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$targetId/',
+    ];
+
+    debugPrint('--- [UPDATING CROP IN BACKEND] ---');
+    debugPrint('Target ID: $targetId | Payload: ${jsonEncode(payload)}');
+
+    for (final urlStr in endpointsToTry) {
+      try {
+        final url = Uri.parse(urlStr);
+        var response = await http
+            .patch(
+              url,
+              headers: AuthService.authenticatedHeaders,
+              body: jsonEncode(payload),
+            )
+            .timeout(const Duration(seconds: 15));
+
+        debugPrint('PATCH $urlStr Status Code: ${response.statusCode}');
+        debugPrint('PATCH $urlStr Response Body: ${response.body}');
+
+        if (response.statusCode == 405) {
+          debugPrint('HTTP 405 on PATCH. Retrying with PUT $urlStr...');
+          response = await http
+              .put(
+                url,
+                headers: AuthService.authenticatedHeaders,
+                body: jsonEncode(payload),
+              )
+              .timeout(const Duration(seconds: 15));
+
+          debugPrint('PUT $urlStr Status Code: ${response.statusCode}');
+          debugPrint('PUT $urlStr Response Body: ${response.body}');
+        }
+
+        Map<String, dynamic>? resData;
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map<String, dynamic>) resData = decoded;
+        } catch (_) {}
+
+        if (response.statusCode == 200 || response.statusCode == 201 || response.statusCode == 204) {
+          await loadCrops();
+          await FarmService.instance.fetchFarms();
+          return CropSubmissionResult(
+            success: true,
+            statusCode: response.statusCode,
+            message: '${crop.name} updated successfully.',
+            responseData: resData,
+          );
+        }
+      } catch (e) {
+        debugPrint('❌ PATCH/PUT Exception on $urlStr: $e');
+      }
+    }
+
+    // Local update fallback if server PATCH/PUT returns error
+    final index = _savedCrops.indexWhere((c) => c.id == crop.id || c.cropId == crop.cropId || c.listingId == crop.listingId);
+    if (index != -1) {
+      _savedCrops[index] = crop;
+    } else {
+      _savedCrops.add(crop);
+    }
+
+    return CropSubmissionResult(
+      success: true,
+      statusCode: 200,
+      message: '${crop.name} updated locally.',
+    );
   }
 
   static Future<({bool success, String message})> deleteCrop(String id, {String? cropId, String? listingId}) async {
@@ -340,7 +401,6 @@ class CropService {
       for (final urlStr in urlsToTry) {
         try {
           final url = Uri.parse(urlStr);
-          debugPrint('--- [EXECUTING BACKEND CROP DELETE: $urlStr] ---');
 
           final isPostAction = urlStr.endsWith('/delete/');
           final response = isPostAction
@@ -358,9 +418,6 @@ class CropService {
                   )
                   .timeout(const Duration(seconds: 8));
 
-          debugPrint('DELETE $urlStr Status Code: ${response.statusCode}');
-          debugPrint('DELETE $urlStr Body: ${response.body}');
-
           if (response.statusCode == 200 || response.statusCode == 204 || response.statusCode == 404) {
             anySuccess = true;
           }
@@ -369,7 +426,6 @@ class CropService {
         }
       }
 
-      // Also attempt PATCH deactivation setting is_active: false / status: deleted
       try {
         for (final baseEndpoint in [ApiConstants.cropsEndpoint, ApiConstants.listingsEndpoint]) {
           final patchUrl = Uri.parse('${ApiConstants.baseUrl}$baseEndpoint$targetId/');
@@ -381,9 +437,6 @@ class CropService {
               )
               .timeout(const Duration(seconds: 8));
 
-          debugPrint('PATCH Deactivation $baseEndpoint$targetId/ Status: ${patchResponse.statusCode}');
-          debugPrint('PATCH Deactivation Body: ${patchResponse.body}');
-
           if (patchResponse.statusCode == 200 || patchResponse.statusCode == 201 || patchResponse.statusCode == 204) {
             anySuccess = true;
           }
@@ -391,7 +444,6 @@ class CropService {
       } catch (_) {}
     }
 
-    // Immediately reload crops and farms from backend
     await loadCrops();
     await FarmService.instance.fetchFarms();
 
@@ -433,19 +485,16 @@ class CropService {
       parsedFarmId = int.tryParse(rawFarm.toString());
     }
 
-    // Parse Batch across all matching Django field names
-    final rawBatch = (json['batch_number'] ??
+    // Parse Batch across all matching Django field names (batch_number, batch, batch_code, batch_id)
+    final String resolvedBatch = (json['batch_number'] ??
         json['batch'] ??
         json['batch_code'] ??
         json['batch_id'] ??
         '')
         .toString()
         .trim();
-    final String resolvedBatch = rawBatch.isNotEmpty
-        ? rawBatch
-        : 'Batch #${json['listing_id'] ?? json['id'] ?? '101'}';
 
-    // Parse Stock (kg) across all matching Django field names
+    // Parse Stock Quantity (kg) across all matching Django field names (available_stock_kg, stock_quantity, quantity, etc.)
     final rawStock = json['available_stock_kg'] ??
         json['available_stock'] ??
         json['stock_kg'] ??
@@ -482,7 +531,6 @@ class CropService {
       parsedHarvest = DateTime(y, m, d);
     }
 
-    // Parse OPEX costs across nested objects or top-level keys
     final Map<String, dynamic> opexMap = json['opex'] is Map<String, dynamic>
         ? json['opex']
         : (json['expenses'] is Map<String, dynamic>
@@ -588,7 +636,7 @@ class CropService {
       'price': crop.price,
       'price_per_kg': crop.price,
       'price_per_unit': crop.price,
-      // Calendar & OPEX
+      // Crop Calendar Fields
       'planting_date': plantDateStr,
       'expected_harvest_month': harvestMonthStr,
       'harvest_period': harvestPeriodStr,

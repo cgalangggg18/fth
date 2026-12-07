@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import '../../services/crop_service.dart';
 import '../../services/farm_service.dart';
+import '../../widgets/notification_bell_button.dart';
 import '../settings_screen.dart';
 import 'farm_form_sheet.dart';
 
@@ -410,6 +411,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                                           ),
                                         ),
                                       ),
+                                      const NotificationBellButton(),
                                     ],
                                   ),
                                   const SizedBox(height: 2),

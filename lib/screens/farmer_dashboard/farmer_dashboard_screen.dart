@@ -4,12 +4,21 @@ import 'package:provider/provider.dart';
 import '../../providers/farmer_registration_provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/crop_service.dart';
+import '../../widgets/notification_bell_button.dart';
+import '../../widgets/big_action_button.dart';
+import '../../widgets/icon_label_tile.dart';
+import '../../utils/crop_icons.dart';
 import '../authentication_screen.dart';
 import '../../services/farm_service.dart';
 import 'farmer_profile_tab.dart';
+import 'farm_form_sheet.dart';
+import '../notifications_screen.dart';
+import 'opex_screen.dart';
 
 class CropItem {
   String id;
+  String? cropId;
+  String? listingId;
   int? farmId;
   String name;
   String batchNumber;
@@ -34,6 +43,8 @@ class CropItem {
 
   CropItem({
     required this.id,
+    this.cropId,
+    this.listingId,
     this.farmId,
     required this.name,
     required this.batchNumber,
@@ -140,6 +151,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
 
           _crops.add(CropItem(
             id: c.id,
+            cropId: c.cropId,
+            listingId: c.listingId,
             farmId: c.farmId,
             name: c.name,
             batchNumber: c.batchNumber,
@@ -164,22 +177,11 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
   }
 
   IconData _getCropIcon(String name) {
-    String lower = name.toLowerCase();
-    if (lower.contains('tomato')) return Icons.circle;
-    if (lower.contains('corn')) return Icons.grass;
-    if (lower.contains('carrot')) return Icons.spa;
-    if (lower.contains('rice') || lower.contains('palay')) return Icons.grain;
-    if (lower.contains('onion') || lower.contains('garlic')) return Icons.center_focus_strong;
-    return Icons.eco;
+    return CropIcons.cropIconFor(name).icon;
   }
 
   Color _getCropColor(String name) {
-    String lower = name.toLowerCase();
-    if (lower.contains('tomato')) return Colors.red.shade600;
-    if (lower.contains('corn')) return Colors.amber.shade700;
-    if (lower.contains('carrot')) return Colors.orange.shade700;
-    if (lower.contains('rice') || lower.contains('palay')) return Colors.amber.shade800;
-    return Colors.green.shade600;
+    return CropIcons.cropIconFor(name).color;
   }
 
   String _formatDate(DateTime date) {
@@ -341,28 +343,46 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
     );
   }
 
-  void _showAddNewCropModal() {
+  void _showAddNewCropModal({CropItem? existingCrop}) {
     CropService.fetchCropTypes(); // Fetch crop options from GET /api/farmers/crop-types/
     
-    final nameController = TextEditingController();
-    final batchController = TextEditingController(text: 'Batch #${Random().nextInt(900) + 100}');
-    final stockController = TextEditingController();
-    final priceController = TextEditingController();
+    final isEditing = existingCrop != null;
+    final nameController = TextEditingController(text: existingCrop?.name ?? '');
+    final batchController = TextEditingController(
+      text: existingCrop?.batchNumber ?? 'Batch #${Random().nextInt(900) + 100}',
+    );
+    final stockController = TextEditingController(
+      text: existingCrop != null ? existingCrop.stockQuantity.toString() : '',
+    );
+    final priceController = TextEditingController(
+      text: existingCrop != null ? existingCrop.price.toStringAsFixed(2) : '',
+    );
     
     // OPEX Controllers
-    final seedsCostController = TextEditingController();
-    final fertilizerCostController = TextEditingController();
-    final laborCostController = TextEditingController();
-    final irrigationCostController = TextEditingController();
+    final seedsCostController = TextEditingController(
+      text: existingCrop != null && existingCrop.seedsCost > 0 ? existingCrop.seedsCost.toStringAsFixed(0) : '',
+    );
+    final fertilizerCostController = TextEditingController(
+      text: existingCrop != null && existingCrop.fertilizerCost > 0 ? existingCrop.fertilizerCost.toStringAsFixed(0) : '',
+    );
+    final laborCostController = TextEditingController(
+      text: existingCrop != null && existingCrop.laborCost > 0 ? existingCrop.laborCost.toStringAsFixed(0) : '',
+    );
+    final irrigationCostController = TextEditingController(
+      text: existingCrop != null && existingCrop.irrigationMiscCost > 0 ? existingCrop.irrigationMiscCost.toStringAsFixed(0) : '',
+    );
 
     bool isSubmittingCrop = false;
-    String selectedUnit = 'kg';
-    String selectedGrowthStage = 'Vegetative Growth';
+    String? errorMessage;
+    String selectedUnit = existingCrop?.unit ?? 'kg';
+    String selectedGrowthStage = existingCrop?.growthStage ?? 'Vegetative Growth';
+    
     final now = DateTime.now();
     final firstAllowedPlantingDate = DateTime(now.year, now.month, 1);
-    DateTime plantingDate = now;
-    DateTime harvestDate = DateTime(now.year, now.month + 2, 15);
-    String harvestPeriod = 'Mid Month';
+    
+    DateTime plantingDate = existingCrop?.plantingDate ?? now;
+    DateTime harvestDate = existingCrop?.harvestDate ?? DateTime(now.year, now.month + 2, 15);
+    String harvestPeriod = existingCrop?.harvestPeriod ?? 'Mid Month';
 
     showModalBottomSheet(
       context: context,
@@ -400,9 +420,9 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Add Crop & OPEX Formula',
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                        Text(
+                          isEditing ? 'Edit Crop & OPEX Details' : 'Add Crop & OPEX Formula',
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                         ),
                         IconButton(
                           icon: const Icon(Icons.close),
@@ -675,37 +695,85 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                       ),
                     ),
 
-                    const SizedBox(height: 24),
-                    ElevatedButton(
+                    if (errorMessage != null && errorMessage!.isNotEmpty) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                errorMessage!,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.red,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+
+                    BigActionButton(
                       onPressed: isSubmittingCrop
                           ? null
                           : () async {
-                              String cropName = nameController.text.trim();
+                              final cropName = nameController.text.trim();
                               if (cropName.isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Please select or type a crop name.')),
-                                );
-                                return;
-                              }
-                              if (stockController.text.trim().isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Please enter stock quantity.')),
-                                );
+                                setModalState(() => errorMessage = 'Crop name is required.');
                                 return;
                               }
 
-                              setModalState(() => isSubmittingCrop = true);
+                              final parsedStock = int.tryParse(stockController.text.trim());
+                              if (parsedStock == null || parsedStock <= 0) {
+                                setModalState(() => errorMessage = 'Stock quantity (kg) must be a number greater than 0.');
+                                return;
+                              }
+
+                              final parsedPrice = double.tryParse(priceController.text.trim());
+                              if (parsedPrice == null || parsedPrice < 0) {
+                                setModalState(() => errorMessage = 'Price per unit must be greater than or equal to 0.');
+                                return;
+                              }
+
+                              if (plantingDate.isBefore(firstAllowedPlantingDate)) {
+                                setModalState(() => errorMessage = 'Planting date cannot be earlier than the 1st day of the current month.');
+                                return;
+                              }
+
+                              if (harvestDate.year < plantingDate.year || (harvestDate.year == plantingDate.year && harvestDate.month < plantingDate.month)) {
+                                setModalState(() => errorMessage = 'Estimated harvest month cannot be earlier than the planting month.');
+                                return;
+                              }
+
+                              setModalState(() {
+                                isSubmittingCrop = true;
+                                errorMessage = null;
+                              });
+
                               final selectedCropTypeId = CropService.getCropTypeId(cropName);
 
-                              final newCropData = CropData(
-                                id: DateTime.now().millisecondsSinceEpoch.toString(),
-                                farmId: FarmService.instance.selectedFarmId,
+                              final cropData = CropData(
+                                id: existingCrop?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
+                                cropId: existingCrop?.cropId,
+                                listingId: existingCrop?.listingId,
+                                farmId: existingCrop?.farmId ?? FarmService.instance.selectedFarmId,
                                 cropTypeId: selectedCropTypeId,
                                 name: cropName,
-                                batchNumber: batchController.text,
-                                stockQuantity: int.tryParse(stockController.text) ?? 100,
+                                batchNumber: batchController.text.trim(),
+                                stockQuantity: parsedStock,
                                 unit: selectedUnit,
-                                price: double.tryParse(priceController.text) ?? 0.0,
+                                price: parsedPrice,
                                 plantingDate: plantingDate,
                                 harvestDate: harvestDate,
                                 harvestPeriod: harvestPeriod,
@@ -716,7 +784,9 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                                 irrigationMiscCost: double.tryParse(irrigationCostController.text) ?? 0.0,
                               );
 
-                              final result = await CropService.addCrop(newCropData);
+                              final result = isEditing
+                                  ? await CropService.updateCrop(cropData)
+                                  : await CropService.addCrop(cropData);
 
                               setModalState(() => isSubmittingCrop = false);
 
@@ -729,56 +799,26 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                                   await FarmService.instance.fetchFarms();
                                   messenger.showSnackBar(
                                     SnackBar(
-                                      content: Text('✅ $cropName saved to database! (HTTP ${result.statusCode})'),
+                                      content: Text('✅ $cropName ${isEditing ? "updated" : "saved"} successfully!'),
                                       backgroundColor: Colors.green,
+                                      behavior: SnackBarBehavior.floating,
                                     ),
                                   );
                                 } else {
-                                  showDialog(
-                                    context: context,
-                                    builder: (ctx) => AlertDialog(
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                      title: Text('API Status Notice (HTTP ${result.statusCode})'),
-                                      content: SingleChildScrollView(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(result.message),
-                                            const SizedBox(height: 12),
-                                            const Text(
-                                              'Note: The crop has been added locally to your dashboard session.',
-                                              style: TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () => Navigator.pop(ctx),
-                                          child: const Text('OK'),
-                                        ),
-                                      ],
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(result.message),
+                                      backgroundColor: Colors.red.shade700,
+                                      behavior: SnackBarBehavior.floating,
                                     ),
                                   );
                                 }
                               }
                             },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _primaryGreen,
-                        minimumSize: const Size(double.infinity, 52),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      child: isSubmittingCrop
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Text(
-                              'Save Crop with OPEX',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                            ),
+                      backgroundColor: _primaryGreen,
+                      isLoading: isSubmittingCrop,
+                      icon: isEditing ? Icons.check_circle_outline : Icons.add_circle,
+                      label: isEditing ? 'Save Changes' : 'Save Crop',
                     ),
                   ],
                 ),
@@ -948,34 +988,6 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
     );
   }
 
-  void _showNotificationsSheet() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => Container(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Notifications', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                Icon(Icons.notifications_active, color: Color(0xFF4CAF50)),
-              ],
-            ),
-            const Divider(height: 24),
-            _buildNotificationItem('Welcome to AgriGrow!', 'Your farmer account is verified and ready for listing crops.', 'Just now'),
-            _buildNotificationItem('Market Price Alert', 'Vegetable demand is high in Pampanga this week.', '2 hours ago'),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildCompactFarmChips() {
     return AnimatedBuilder(
       animation: FarmService.instance,
@@ -1055,33 +1067,6 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildNotificationItem(String title, String subtitle, String time) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CircleAvatar(
-            radius: 18,
-            backgroundColor: _lightGreenBg,
-            child: Icon(Icons.notifications_none, color: _primaryGreen, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                Text(subtitle, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                Text(time, style: const TextStyle(fontSize: 10, color: Colors.grey)),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1234,40 +1219,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                   ],
                 ),
               ),
-              Stack(
-                children: [
-                  IconButton(
-                    icon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.05),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(Icons.notifications_none_rounded, color: Colors.black87),
-                    ),
-                    onPressed: _showNotificationsSheet,
-                  ),
-                  Positioned(
-                    right: 8,
-                    top: 8,
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: const BoxDecoration(
-                        color: Colors.redAccent,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              const NotificationBellButton(),
             ],
           ),
           _buildCompactFarmChips(),
@@ -1277,13 +1229,21 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
           Row(
             children: [
               Expanded(
-                child: _buildMetricCard(
-                  title: 'EST. NET PROFIT',
-                  value: '₱${totalNetProfit.toStringAsFixed(0)}',
-                  badgeText: 'OPEX Calculated',
-                  badgeColor: _primaryGreen,
-                  badgeBg: _lightGreenBg,
-                  valueColor: _primaryGreen,
+                child: GestureDetector(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (context) => const OpexScreen()),
+                    );
+                  },
+                  child: _buildMetricCard(
+                    title: 'EST. NET PROFIT',
+                    value: '₱${totalNetProfit.toStringAsFixed(0)}',
+                    badgeText: 'Manage OPEX →',
+                    badgeColor: _primaryGreen,
+                    badgeBg: _lightGreenBg,
+                    valueColor: _primaryGreen,
+                  ),
                 ),
               ),
               const SizedBox(width: 14),
@@ -1298,6 +1258,81 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 20),
+
+          // 3. QUICK SHORTCUTS STRIP
+          const Text(
+            'QUICK SHORTCUTS',
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
+          ),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 86,
+                  child: IconLabelTile(
+                    label: 'Add Crop',
+                    icon: Icons.add_circle_outline,
+                    onTap: () => _showAddNewCropModal(),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 86,
+                  child: IconLabelTile(
+                    label: 'Add Farm',
+                    icon: Icons.landscape_outlined,
+                    onTap: () async {
+                      final added = await showFarmFormSheet(context: context);
+                      if (added && mounted) _loadDataFromBackend();
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 86,
+                  child: IconLabelTile(
+                    label: 'OPEX',
+                    icon: Icons.calculate_outlined,
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const OpexScreen()),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 86,
+                  child: IconLabelTile(
+                    label: 'Harvest',
+                    icon: Icons.event_available_outlined,
+                    onTap: () => setState(() {
+                      _currentIndex = 1;
+                      _cropsSubTab = 1;
+                    }),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 86,
+                  child: IconLabelTile(
+                    label: 'Alerts',
+                    icon: Icons.notifications_none_rounded,
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const NotificationsScreen()),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 24),
 
@@ -1725,7 +1760,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                // Price and Delete Option
+                // Price and Edit/Delete Options
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -1736,7 +1771,12 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                           '₱${crop.price.toStringAsFixed(2)}',
                           style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _primaryGreen),
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () => _showAddNewCropModal(existingCrop: crop),
+                          child: const Icon(Icons.edit_outlined, size: 18, color: Colors.blueAccent),
+                        ),
+                        const SizedBox(width: 6),
                         GestureDetector(
                           onTap: () {
                             showDialog(
@@ -1759,12 +1799,14 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
                                       Navigator.pop(ctx);
                                       final messenger = ScaffoldMessenger.of(context);
 
-                                      final result = await CropService.deleteCrop(crop.id);
+                                      final result = await CropService.deleteCrop(
+                                        crop.id,
+                                        cropId: crop.cropId,
+                                        listingId: crop.listingId,
+                                      );
 
                                       if (result.success) {
-                                        setState(() {
-                                          _crops.removeWhere((item) => item.id == crop.id);
-                                        });
+                                        await _loadCropsFromDatabase();
                                         await FarmService.instance.fetchFarms();
                                         messenger.showSnackBar(
                                           SnackBar(

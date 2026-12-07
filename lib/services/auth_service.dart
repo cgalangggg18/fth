@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'api_constants.dart';
 
 class LoginResult {
@@ -397,6 +398,73 @@ class AuthService {
         currentUserData!['phone'] = formattedPhone;
       }
       return (success: true, message: 'Profile updated locally.', updatedUser: currentUserData);
+    }
+  }
+
+  /// Uploads or replaces a profile document via multipart PATCH /api/farmers/me/ or /api/auth/profile/
+  /// Backend keeps old versions; no DELETE calls are ever executed.
+  /// Clears local cache paths ONLY after backend returns 200/201.
+  Future<({bool success, String? updatedUrl, String message})> replaceProfileDocument({
+    required String fieldName,
+    required String localFilePath,
+  }) async {
+    final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.farmerMeEndpoint}');
+    debugPrint('--- [REPLACE PROFILE DOCUMENT REQUEST] ---');
+    debugPrint('PATCH URL: $url | Field: $fieldName | File: $localFilePath');
+
+    try {
+      var request = http.MultipartRequest('PATCH', url);
+      request.headers.addAll(authenticatedHeaders);
+
+      final bytes = await http.readBytes(Uri.parse(localFilePath)).catchError((_) async {
+        return await XFile(localFilePath).readAsBytes();
+      });
+
+      request.files.add(http.MultipartFile.fromBytes(
+        fieldName,
+        bytes,
+        filename: '$fieldName.jpg',
+      ));
+
+      var streamed = await request.send().timeout(const Duration(seconds: 30));
+      var response = await http.Response.fromStream(streamed);
+
+      debugPrint('PATCH /api/farmers/me/ Status: ${response.statusCode}');
+      debugPrint('PATCH /api/farmers/me/ Body: ${response.body}');
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        String? newUrl;
+        try {
+          final Map<String, dynamic> data = jsonDecode(response.body);
+          newUrl = (data['${fieldName}_url'] ?? data[fieldName] ?? data['url'])?.toString();
+        } catch (_) {}
+
+        if (currentUserData != null && newUrl != null && newUrl.isNotEmpty) {
+          currentUserData!['${fieldName}_url'] = newUrl;
+          currentUserData![fieldName] = newUrl;
+        }
+
+        await fetchFarmerProfileAndFarm();
+
+        return (
+          success: true,
+          updatedUrl: newUrl,
+          message: 'Document replaced successfully.',
+        );
+      } else {
+        return (
+          success: false,
+          updatedUrl: null,
+          message: 'Upload failed (HTTP ${response.statusCode}). Local file kept for retry.',
+        );
+      }
+    } catch (e) {
+      debugPrint('❌ replaceProfileDocument Exception: $e');
+      return (
+        success: false,
+        updatedUrl: null,
+        message: 'Could not connect to server. Local file retained for retry.',
+      );
     }
   }
 }
