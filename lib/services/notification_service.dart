@@ -5,6 +5,8 @@ import '../models/notification_model.dart';
 import 'api_constants.dart';
 import 'auth_service.dart';
 
+import 'crop_service.dart';
+
 class NotificationService extends ChangeNotifier {
   static final NotificationService _instance = NotificationService._internal();
   factory NotificationService() => _instance;
@@ -49,9 +51,9 @@ class NotificationService extends ChangeNotifier {
       notifyListeners();
     }
 
-    // Fallback sample harvest notifications if list is empty (for testing)
+    // Fallback notifications based on farmer's actual inputted crops if list is empty
     if (_notifications.isEmpty) {
-      _loadDefaultSampleNotifications();
+      await _loadDefaultSampleNotifications();
     }
 
     return _notifications;
@@ -136,36 +138,79 @@ class NotificationService extends ChangeNotifier {
     }
   }
 
-  void _loadDefaultSampleNotifications() {
-    _notifications = [
-      NotificationModel(
-        id: 'n101',
-        title: '🌾 Harvest Month Reminder',
-        message: 'Your Cassava is expected to be harvested this month.',
-        type: 'harvest',
-        cropId: 'c1',
-        isRead: false,
-        createdAt: DateTime.now().subtract(const Duration(hours: 2)),
-      ),
-      NotificationModel(
-        id: 'n102',
-        title: '🥬 Fresh Supply Alert',
-        message: 'Eggplant is expected to be available from local farms this month.',
-        type: 'harvest',
-        cropId: 'c2',
-        isRead: false,
-        createdAt: DateTime.now().subtract(const Duration(hours: 6)),
-      ),
-      NotificationModel(
-        id: 'n103',
-        title: '🌱 Planting Schedule',
-        message: 'Your Tomatoes crop calendar has reached Vegetative Growth stage.',
-        type: 'general',
-        cropId: 'c3',
-        isRead: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 1)),
-      ),
-    ];
+  Future<void> _loadDefaultSampleNotifications() async {
+    if (CropService.savedCrops.isEmpty) {
+      await CropService.loadCrops();
+    }
+
+    final savedCrops = CropService.savedCrops;
+
+    if (savedCrops.isEmpty) {
+      _notifications = [
+        NotificationModel(
+          id: 'n_welcome',
+          title: '🌾 Welcome to AgriGrow',
+          message: 'Add your first crop in the dashboard to start receiving automated harvest reminders and growth stage updates.',
+          type: 'general',
+          isRead: false,
+          createdAt: DateTime.now(),
+        ),
+      ];
+    } else {
+      final List<NotificationModel> generated = [];
+
+      for (int i = 0; i < savedCrops.length; i++) {
+        final crop = savedCrops[i];
+
+        // 1. Harvest Reminder
+        generated.add(
+          NotificationModel(
+            id: 'n_harvest_${crop.id}_$i',
+            title: '🌾 Harvest Month Reminder',
+            message: 'Your ${crop.name} is scheduled for harvest (${crop.harvestPeriod}). Expected harvest date is ${_formatDate(crop.harvestDate)}.',
+            type: 'harvest',
+            cropId: crop.id,
+            isRead: false,
+            createdAt: DateTime.now().subtract(Duration(hours: 2 * (i + 1))),
+          ),
+        );
+
+        // 2. Growth Stage / Planting Schedule
+        generated.add(
+          NotificationModel(
+            id: 'n_stage_${crop.id}_$i',
+            title: '🌱 Growth Stage Update',
+            message: 'Your ${crop.name} crop calendar has reached ${crop.growthStage} stage.',
+            type: 'general',
+            cropId: crop.id,
+            isRead: i > 0,
+            createdAt: DateTime.now().subtract(Duration(hours: 6 * (i + 1))),
+          ),
+        );
+
+        // 3. Stock / Inventory Alert if stock exists
+        if (crop.stockQuantity > 0) {
+          generated.add(
+            NotificationModel(
+              id: 'n_stock_${crop.id}_$i',
+              title: '📦 Active Crop Inventory',
+              message: '${crop.name} (Batch #${crop.batchNumber.isNotEmpty ? crop.batchNumber : "1"}) currently has ${crop.stockQuantity} ${crop.unit} available stock.',
+              type: 'harvest',
+              cropId: crop.id,
+              isRead: true,
+              createdAt: DateTime.now().subtract(Duration(days: i + 1)),
+            ),
+          );
+        }
+      }
+
+      _notifications = generated;
+    }
     notifyListeners();
+  }
+
+  String _formatDate(DateTime date) {
+    final months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${months[date.month - 1]} ${date.year}';
   }
 }
