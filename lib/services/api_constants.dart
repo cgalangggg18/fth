@@ -8,7 +8,7 @@ class ApiConstants {
   static const String farmerMeEndpoint = '/api/farmers/me/';
   static const String refreshTokenEndpoint = '/api/farmers/token/refresh/';
   
-  // Verification & Registration
+  // Verification & Registration V1
   static const String sendOtpEndpoint = '/api/auth/send-otp/';
   static const String verifyOtpEndpoint = '/api/auth/verify-otp/';
   static const String registerFarmerEndpoint = '/api/register/';
@@ -17,6 +17,14 @@ class ApiConstants {
   static const String registerBusinessEndpoint = '/api/businesses/register/';
   static const String verifyMailboxEndpoint = '/api/verify-code/';
   static const String sendEmailOtpEndpoint = '/api/auth/send-email-otp/';
+
+  // V2 Presigned Upload & Registration Endpoints
+  static const String farmerV2UploadUrlsEndpoint = '/api/farmers/v2/register/upload-urls/';
+  static const String businessV2UploadUrlsEndpoint = '/api/businesses/v2/register/upload-urls/';
+  static const String farmerV2RegisterEndpoint = '/api/farmers/v2/register/';
+  static const String businessV2RegisterEndpoint = '/api/businesses/v2/register/';
+  static const String farmerVerifyCodeEndpoint = '/api/farmers/verify-code/';
+  static const String businessVerifyCodeEndpoint = '/api/businesses/verify-code/';
 
   // Farmers Crops & Listings routes from backend resolver
   static const String cropTypesEndpoint = '/api/farmers/crop-types/';

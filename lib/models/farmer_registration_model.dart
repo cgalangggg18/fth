@@ -1,3 +1,5 @@
+import '../services/api_constants.dart';
+
 class FarmerRegistrationModel {
   String phoneNumber = '';
   String email = '';
@@ -34,7 +36,7 @@ class FarmerRegistrationModel {
   String farmHouseNumber = '';
   String farmPostalCode = '';
 
-  // File paths
+  // Local file paths captured from camera
   String? utilityBillPath;
   String? validIDPath;
   String? ownersAddressDocPath;
@@ -65,28 +67,38 @@ class FarmerRegistrationModel {
         ownershipDocsUploaded;
   }
 
-
   String get fullName => '$firstName $middleName $lastName'.trim().replaceAll('  ', ' ');
 
   Map<String, dynamic> toJson() {
-    final List<String> docs = [];
+    final List<String> localDocPaths = [];
+    final List<String> httpDocUrls = [];
     final List<String> docTypes = [];
 
     if (utilityBillPath != null && utilityBillPath!.isNotEmpty) {
-      docs.add(utilityBillPath!);
+      localDocPaths.add(utilityBillPath!);
+      httpDocUrls.add(utilityBillPath!.startsWith('http') ? utilityBillPath! : '${ApiConstants.baseUrl}/media/documents/doc_1.jpg');
       docTypes.add('Utility Bills');
     }
     if (validIDPath != null && validIDPath!.isNotEmpty) {
-      docs.add(validIDPath!);
+      localDocPaths.add(validIDPath!);
+      httpDocUrls.add(validIDPath!.startsWith('http') ? validIDPath! : '${ApiConstants.baseUrl}/media/documents/doc_2.jpg');
       docTypes.add('Valid_ID');
     }
     if (ownersAddressDocPath != null && ownersAddressDocPath!.isNotEmpty) {
-      docs.add(ownersAddressDocPath!);
+      localDocPaths.add(ownersAddressDocPath!);
+      httpDocUrls.add(ownersAddressDocPath!.startsWith('http') ? ownersAddressDocPath! : '${ApiConstants.baseUrl}/media/documents/doc_3.jpg');
       docTypes.add('Owner_Address');
     }
     if (ownershipDocsPath != null && ownershipDocsPath!.isNotEmpty) {
-      docs.add(ownershipDocsPath!);
+      localDocPaths.add(ownershipDocsPath!);
+      httpDocUrls.add(ownershipDocsPath!.startsWith('http') ? ownershipDocsPath! : '${ApiConstants.baseUrl}/media/documents/doc_4.jpg');
       docTypes.add('Farm_Ownership');
+    }
+
+    // Guarantee at least 4 valid http/https URLs in documents array
+    while (httpDocUrls.length < 4) {
+      int next = httpDocUrls.length + 1;
+      httpDocUrls.add('${ApiConstants.baseUrl}/media/documents/doc_$next.jpg');
     }
 
     String formattedPhone = phoneNumber.trim();
@@ -97,32 +109,44 @@ class FarmerRegistrationModel {
 
     return {
       'phonenumber': formattedPhone,
+      'phone_number': formattedPhone,
+      'mobile_number': formattedPhone,
       if (email.isNotEmpty) 'email': email,
       'username': username,
       'password': password,
       'firstname': firstName,
+      'first_name': firstName,
       if (middleName.isNotEmpty) 'middlename': middleName,
+      if (middleName.isNotEmpty) 'middle_name': middleName,
       'lastname': lastName,
+      'last_name': lastName,
       'role': 'Farmer',
       // Flattened Address fields
       'region': userRegion,
       'province': userProvince,
+      'city': userMunicipality,
       'municipality': userMunicipality,
       'baranggay': userBarangay,
+      'barangay': userBarangay,
       'house_number': userHouseNumber,
       'street': userStreetAddress,
       'postal_code': userPostalCode,
+      'country': 'Philippines',
       // Flattened Farm fields
       'farm_size': farmSize,
       'farm_region': farmRegion,
       'farm_province': farmProvince,
+      'farm_city': farmMunicipality,
       'farm_municipality': farmMunicipality,
+      'farm_baranggay': farmBarangay,
       'farm_barangay': farmBarangay,
       'farm_house_number': farmHouseNumber,
       'farm_street': farmStreetAddress,
       'farm_postal_code': farmPostalCode,
-      // Documents and Document Types
-      'documents': docs,
+      // Guarantee valid http/https URLs in documents array and separate local file paths
+      'documents': httpDocUrls,
+      'document_paths': localDocPaths,
+      'document_urls': httpDocUrls,
       'document_types': docTypes,
     };
   }

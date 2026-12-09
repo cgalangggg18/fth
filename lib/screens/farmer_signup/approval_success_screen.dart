@@ -5,28 +5,43 @@ import '../../providers/user_provider.dart';
 import '../authentication_screen.dart';
 
 class ApprovalSuccessScreen extends StatelessWidget {
-  const ApprovalSuccessScreen({super.key});
+  final bool isPendingReview;
+  final String? statusMessage;
+
+  const ApprovalSuccessScreen({
+    super.key,
+    this.isPendingReview = true,
+    this.statusMessage,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = AppLocalizations.of(context);
     final userProvider = Provider.of<UserProvider>(context);
     
     // Determine the role name for the greeting
     String roleName = "User";
     if (userProvider.selectedRole == UserRole.farmer) {
-      roleName = l10n.translate('farmer');
+      roleName = l10n?.translate('farmer') ?? 'Farmer';
     } else if (userProvider.selectedRole == UserRole.logistics) {
-      roleName = l10n.translate('logistics');
+      roleName = l10n?.translate('logistics') ?? 'Logistics';
     } else if (userProvider.selectedRole == UserRole.bulkBuyer) {
-      roleName = l10n.translate('bulk_buyer');
+      roleName = l10n?.translate('bulk_buyer') ?? 'Bulk Buyer';
     }
 
-    final isLogistics = userProvider.selectedRole == UserRole.logistics;
-    final primaryColor = isLogistics ? const Color(0xFF03A9F4) : const Color(0xFF4CAF50);
-    final secondaryColor = isLogistics ? const Color(0xFFE1F5FE) : const Color(0xFFE8F5E9);
+    final isFarmer = userProvider.selectedRole == UserRole.farmer;
+    final isBulkBuyer = userProvider.selectedRole == UserRole.bulkBuyer;
+
+    final Color primaryColor = isFarmer
+        ? const Color(0xFF4CAF50)
+        : (isBulkBuyer ? const Color(0xFFF57C00) : const Color(0xFF03A9F4));
+
+    final Color secondaryColor = isFarmer
+        ? const Color(0xFFE8F5E9)
+        : (isBulkBuyer ? const Color(0xFFFFF3E0) : const Color(0xFFE1F5FE));
 
     return Scaffold(
+      backgroundColor: Colors.white,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24.0),
@@ -35,41 +50,44 @@ class ApprovalSuccessScreen extends StatelessWidget {
             children: [
               const SizedBox(height: 20),
               Text(
-                l10n.translate('complete_welcome'),
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                l10n?.translate('complete_welcome') ?? 'Registration Submitted',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.grey),
               ),
               Text(
-                l10n.translate('welcome_title'),
-                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                isPendingReview ? 'Pending Admin Review' : (l10n?.translate('welcome_title') ?? 'Welcome!'),
+                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Colors.black87),
               ),
               const Spacer(),
               Center(
                 child: Column(
                   children: [
                     Container(
-                      width: 180,
-                      height: 180,
+                      width: 160,
+                      height: 160,
                       decoration: BoxDecoration(
                         color: secondaryColor,
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
-                        Icons.check,
+                        isPendingReview ? Icons.hourglass_top_rounded : Icons.check_circle_rounded,
                         color: primaryColor,
-                        size: 100,
+                        size: 90,
                       ),
                     ),
-                    const SizedBox(height: 40),
+                    const SizedBox(height: 36),
                     Text(
-                      l10n.translate('account_approved'),
+                      isPendingReview ? 'Application Pending Review' : (l10n?.translate('account_approved') ?? 'Account Approved!'),
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
+                      style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Colors.black87),
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      l10n.translate('welcome_farmer').replaceAll('{name}', roleName),
+                      statusMessage ??
+                          (isPendingReview
+                              ? 'Your application and verification details for $roleName have been received and are currently under review by AgriGrow admin staff.'
+                              : (l10n == null ? 'Welcome, $roleName! Your account is approved.' : l10n.translate('welcome_farmer').replaceAll('{name}', roleName))),
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      style: const TextStyle(fontSize: 14, color: Colors.black54, height: 1.4),
                     ),
                   ],
                 ),
@@ -79,7 +97,7 @@ class ApprovalSuccessScreen extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 32.0),
                 child: ElevatedButton(
                   onPressed: () {
-                    // Verification complete -> Navigate to Log In screen
+                    // Navigate to Log In screen
                     Navigator.pushAndRemoveUntil(
                       context,
                       MaterialPageRoute(
