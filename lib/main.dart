@@ -9,6 +9,8 @@ import 'providers/farmer_registration_provider.dart';
 import 'providers/logistics_registration_provider.dart';
 import 'providers/bulk_buyer_registration_provider.dart';
 import 'providers/settings_provider.dart';
+import 'providers/cart_provider.dart';
+import 'providers/order_provider.dart';
 import 'screens/language_selection_screen.dart';
 
 void main() {
@@ -22,6 +24,8 @@ void main() {
         ChangeNotifierProvider(create: (_) => LogisticsRegistrationProvider()),
         ChangeNotifierProvider(create: (_) => BulkBuyerRegistrationProvider()),
         ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ChangeNotifierProvider(create: (_) => CartProvider()),
+        ChangeNotifierProvider(create: (_) => OrderProvider()),
       ],
       child: const AgriGrowApp(),
     ),

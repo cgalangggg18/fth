@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
 import '../../services/auth_service.dart';
 import '../../services/registration_service.dart';
+import '../../providers/user_provider.dart';
+import '../buyer_dashboard/buyer_dashboard_screen.dart';
 import '../farmer_signup/approval_success_screen.dart';
 
 class BuyerMailboxVerificationScreen extends StatefulWidget {
@@ -82,10 +85,13 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
     setState(() => _isLoading = false);
 
     if (isCodeValid) {
-      // Transition to Account Approved screen ONLY when backend confirms code is valid
+      // Transition directly to the Buyer Dashboard after successful verification
+      final userProvider = Provider.of<UserProvider>(context, listen: false);
+      userProvider.setRole(UserRole.bulkBuyer);
+
       Navigator.pushAndRemoveUntil(
         context,
-        MaterialPageRoute(builder: (context) => const ApprovalSuccessScreen()),
+        MaterialPageRoute(builder: (context) => const BuyerDashboardScreen()),
         (route) => false,
       );
     } else {

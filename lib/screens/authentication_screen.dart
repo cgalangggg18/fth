@@ -8,6 +8,7 @@ import 'logistics_signup/logistics_account_details_screen.dart';
 import 'buyer_register_screen.dart';
 import 'bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
 import 'farmer_dashboard/farmer_dashboard_screen.dart';
+import 'buyer_dashboard/buyer_dashboard_screen.dart';
 import '../services/auth_service.dart';
 
 class AuthenticationScreen extends StatefulWidget {
@@ -58,13 +59,18 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
       );
 
       final farmerProvider = Provider.of<FarmerRegistrationProvider>(context, listen: false);
+      String? backendRole;
+
       if (result.userData != null) {
         final uData = result.userData!;
+        backendRole = uData['role']?.toString();
+        
         farmerProvider.updateAccountDetails(
           username: uData['username']?.toString() ?? identifier,
           email: uData['email']?.toString() ?? (identifier.contains('@') ? identifier : null),
           phoneNumber: uData['phone_number']?.toString() ?? uData['phonenumber']?.toString() ?? (!identifier.contains('@') ? identifier : null),
         );
+        // ... existing updates ...
         farmerProvider.updateUserDetails(
           firstName: uData['first_name']?.toString() ?? uData['firstname']?.toString(),
           lastName: uData['last_name']?.toString() ?? uData['lastname']?.toString(),
@@ -77,21 +83,28 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
             farmSize: uData['farm_size'].toString(),
           );
         }
-      } else {
-        if (identifier.contains('@')) {
-          farmerProvider.updateAccountDetails(email: identifier, username: identifier);
-        } else {
-          farmerProvider.updateAccountDetails(phoneNumber: identifier, username: identifier);
-        }
       }
 
-      userProvider.setRole(UserRole.farmer);
+      // Check both the selected role and the backend role to ensure we go to the right dashboard
+      bool isBulkBuyer = userProvider.selectedRole == UserRole.bulkBuyer || 
+                         backendRole == 'Bulk_Buyer' || 
+                         backendRole == 'Business';
 
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (context) => const FarmerDashboardScreen()),
-        (route) => false,
-      );
+      if (isBulkBuyer) {
+        userProvider.setRole(UserRole.bulkBuyer);
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (context) => const BuyerDashboardScreen()),
+          (route) => false,
+        );
+      } else {
+        userProvider.setRole(UserRole.farmer);
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (context) => const FarmerDashboardScreen()),
+          (route) => false,
+        );
+      }
     } else {
       if (result.statusCode == 403 ||
           result.errorMessage.contains('403') ||
