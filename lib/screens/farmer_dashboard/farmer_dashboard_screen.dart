@@ -1358,14 +1358,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
 
           activeCrops.isEmpty
               ? _buildEmptyCropsState()
-              : ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: activeCrops.length,
-                  itemBuilder: (context, index) {
-                    final crop = activeCrops[index];
-                    return _buildCropCard(crop);
-                  },
+              : Column(
+                  children: activeCrops.map((crop) => _buildCropCard(crop)).toList(),
                 ),
           const SizedBox(height: 30),
         ],
@@ -1507,17 +1501,11 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> {
           activeCrops.isEmpty
               ? _buildEmptyCropsState()
               : _cropsSubTab == 0
-                  ? ListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: activeCrops.length,
-                      itemBuilder: (context, index) => _buildCropCard(activeCrops[index]),
+                  ? Column(
+                      children: activeCrops.map((crop) => _buildCropCard(crop)).toList(),
                     )
-                  : ListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: activeCrops.length,
-                      itemBuilder: (context, index) => _buildCropCalendarCard(activeCrops[index]),
+                  : Column(
+                      children: activeCrops.map((crop) => _buildCropCalendarCard(crop)).toList(),
                     ),
         ],
       ),

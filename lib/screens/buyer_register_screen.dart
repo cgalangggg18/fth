@@ -9,7 +9,7 @@ import '../services/api_constants.dart';
 import '../services/registration_service.dart';
 import '../utils/password_validator.dart';
 import '../widgets/password_strength_indicator.dart';
-import 'authentication_screen.dart';
+import 'bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
 
 class BuyerRegisterScreen extends StatefulWidget {
   const BuyerRegisterScreen({super.key});
@@ -22,21 +22,25 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   final _formKey = GlobalKey<FormState>();
   int _currentStep = 1; // 1 to 4 steps
 
-  // Step 1: Business Details
+  // Primary Theme Color (#F57C00 orange) matching Farmer Registration design system
+  static const Color primaryOrange = Color(0xFFF57C00);
+
+  // --- STEP 1: BUSINESS & PERSONAL INFO CONTROLLERS ---
   final _businessNameController = TextEditingController();
   final _firstNameController = TextEditingController();
+  final _middleNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _dobController = TextEditingController(text: '1998-05-24');
   String _businessType = 'Wholesaler';
 
-  // Step 2: Credentials & Mobile
+  // --- STEP 2: CREDENTIALS CONTROLLERS ---
   final _usernameController = TextEditingController();
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
-  // Step 3: Location (PSGC Automated)
+  // --- STEP 3: LOCATION (PSGC) CONTROLLERS ---
   final _countryController = TextEditingController(text: 'Philippines');
   final _regionController = TextEditingController();
   final _provinceController = TextEditingController();
@@ -53,25 +57,38 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   final _bizStreetController = TextEditingController();
   final _bizPostalCodeController = TextEditingController();
 
-  // Step 4: Verification Documents (2x2 Grid)
+  // --- STEP 4: VERIFICATION DOCUMENTS (2x2 GRID) ---
   final ImagePicker _picker = ImagePicker();
   final List<String?> _uploadedDocPaths = [null, null, null, null];
   final List<String?> _uploadedDocNames = [null, null, null, null];
 
   final List<Map<String, String>> _documentTypes = [
-    {'label': 'DTI / SEC Permit', 'type': 'DTI/SEC Registration', 'defaultName': 'DTI_Permit.jpg'},
-    {'label': "Mayor's Permit", 'type': "Mayor's Business Permit", 'defaultName': 'Mayors_Permit.jpg'},
-    {'label': 'BIR Form 2303', 'type': 'BIR Certificate of Registration', 'defaultName': 'BIR_2303.jpg'},
-    {'label': 'Valid Government ID', 'type': 'Government-Issued Valid ID', 'defaultName': 'Valid_ID.jpg'},
+    {
+      'label': 'Birth certificate',
+      'type': 'birth_certificate',
+      'defaultName': 'Birth_Certificate.jpg',
+    },
+    {
+      'label': 'Business utility bill',
+      'type': 'business_utility_bill',
+      'defaultName': 'Business_Utility_Bill.jpg',
+    },
+    {
+      'label': 'Business permit',
+      'type': 'business_permit',
+      'defaultName': 'Business_Permit.jpg',
+    },
+    {
+      'label': 'National ID',
+      'type': 'national_id',
+      'defaultName': 'National_ID.jpg',
+    },
   ];
 
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _isSubmitting = false;
   String? _errorMessage;
-
-  // Primary Buyer Theme Color (#F57C00)
-  static const Color primaryOrange = Color(0xFFF57C00);
 
   // PSGC Address Services
   final AddressService _addressService = AddressService();
@@ -101,11 +118,13 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   Future<void> _loadRegions() async {
     try {
       final regions = await _addressService.getRegions();
-      setState(() {
-        _regions = regions;
-      });
-      if (regions.isNotEmpty) {
-        _onRegionChanged(regions.first);
+      if (mounted) {
+        setState(() {
+          _regions = regions;
+        });
+        if (regions.isNotEmpty) {
+          _onRegionChanged(regions.first);
+        }
       }
     } catch (_) {}
   }
@@ -123,11 +142,14 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     });
     try {
       final provinces = await _addressService.getProvinces(region.code);
-      setState(() {
-        _provinces = provinces;
-      });
-      if (provinces.isNotEmpty) {
-        _onProvinceChanged(provinces.first);
+      if (mounted) {
+        setState(() {
+          _provinces = provinces;
+        });
+        if (provinces.isNotEmpty) {
+          _onProvinceChanged(provinces.first, isBusiness: false);
+          _onProvinceChanged(provinces.first, isBusiness: true);
+        }
       }
     } catch (_) {}
   }
@@ -155,11 +177,13 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       });
       try {
         final municipalities = await _addressService.getMunicipalities(province.code);
-        setState(() {
-          _municipalities = municipalities;
-        });
-        if (municipalities.isNotEmpty) {
-          _onMunicipalityChanged(municipalities.first);
+        if (mounted) {
+          setState(() {
+            _municipalities = municipalities;
+          });
+          if (municipalities.isNotEmpty) {
+            _onMunicipalityChanged(municipalities.first, isBusiness: false);
+          }
         }
       } catch (_) {}
     }
@@ -185,9 +209,11 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       });
       try {
         final barangays = await _addressService.getBarangays(municipality.code);
-        setState(() {
-          _barangays = barangays;
-        });
+        if (mounted) {
+          setState(() {
+            _barangays = barangays;
+          });
+        }
       } catch (_) {}
     }
   }
@@ -224,8 +250,17 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
 
   Future<void> _pickDocumentImage(int index) async {
     try {
-      final XFile? image = await _picker.pickImage(source: ImageSource.camera, imageQuality: 85);
+      final XFile? image = await _picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 85,
+      );
       if (image != null) {
+        final fileLength = await image.length();
+        if (fileLength > 10 * 1024 * 1024) {
+          setState(() => _errorMessage = 'File size exceeds maximum allowed size of 10 MB.');
+          return;
+        }
+
         setState(() {
           _uploadedDocPaths[index] = image.path;
           _uploadedDocNames[index] = image.name.isNotEmpty ? image.name : '${_documentTypes[index]['type']}_captured.jpg';
@@ -233,19 +268,17 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       }
     } catch (_) {
       try {
-        final XFile? image = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+        final XFile? image = await _picker.pickImage(
+          source: ImageSource.gallery,
+          imageQuality: 85,
+        );
         if (image != null) {
           setState(() {
             _uploadedDocPaths[index] = image.path;
             _uploadedDocNames[index] = image.name;
           });
         }
-      } catch (_) {
-        setState(() {
-          _uploadedDocPaths[index] = 'captured_doc_${index + 1}.jpg';
-          _uploadedDocNames[index] = _documentTypes[index]['defaultName'];
-        });
-      }
+      } catch (_) {}
     }
   }
 
@@ -258,7 +291,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
         return false;
       }
       if (_firstNameController.text.trim().isEmpty || _lastNameController.text.trim().isEmpty) {
-        setState(() => _errorMessage = 'Please enter contact person first and last name.');
+        setState(() => _errorMessage = 'Please enter first name and last name.');
         return false;
       }
       if (_dobController.text.trim().isEmpty) {
@@ -325,43 +358,43 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     }
 
     final String firstName = _firstNameController.text.trim();
+    final String middleName = _middleNameController.text.trim();
     final String lastName = _lastNameController.text.trim();
-    final String fullName = '$firstName $lastName'.trim();
+    final String fullName = middleName.isNotEmpty ? '$firstName $middleName $lastName' : '$firstName $lastName';
 
     final Map<String, dynamic> personalAddressObj = {
-      'street_address': _streetController.text.trim(),
-      'street': _streetController.text.trim(),
-      'municipality_city': _municipalityController.text.trim(),
-      'city': _municipalityController.text.trim(),
-      'municipality': _municipalityController.text.trim(),
-      'barangay': _barangayController.text.trim(),
-      'baranggay': _barangayController.text.trim(),
-      'province': _provinceController.text.trim(),
-      'postal_code': _postalCodeController.text.trim(),
+      'region': _regionController.text.trim().isNotEmpty ? _regionController.text.trim() : 'Central Luzon',
+      'province': _provinceController.text.trim().isNotEmpty ? _provinceController.text.trim() : 'Pampanga',
+      'municipality': _municipalityController.text.trim().isNotEmpty ? _municipalityController.text.trim() : 'Apalit',
+      'city': _municipalityController.text.trim().isNotEmpty ? _municipalityController.text.trim() : 'Apalit',
+      'municipality_city': _municipalityController.text.trim().isNotEmpty ? _municipalityController.text.trim() : 'Apalit',
+      'barangay': _barangayController.text.trim().isNotEmpty ? _barangayController.text.trim() : 'Balucuc',
+      'baranggay': _barangayController.text.trim().isNotEmpty ? _barangayController.text.trim() : 'Balucuc',
+      'house_number': _streetController.text.trim().isNotEmpty ? _streetController.text.trim() : '123 Main St',
+      'street': _streetController.text.trim().isNotEmpty ? _streetController.text.trim() : 'Main St',
+      'street_address': _streetController.text.trim().isNotEmpty ? _streetController.text.trim() : '123 Main St',
+      'postal_code': _postalCodeController.text.trim().isNotEmpty ? _postalCodeController.text.trim() : '2016',
       'country': 'Philippines',
     };
 
     final Map<String, dynamic> businessAddressObj = _sameAsPersonalAddress
         ? Map<String, dynamic>.from(personalAddressObj)
         : {
-            'street_address': _bizStreetController.text.trim().isNotEmpty
-                ? _bizStreetController.text.trim()
-                : _streetController.text.trim(),
-            'municipality_city': _bizCityController.text.trim().isNotEmpty
-                ? _bizCityController.text.trim()
-                : _municipalityController.text.trim(),
-            'barangay': _bizBarangayController.text.trim().isNotEmpty
-                ? _bizBarangayController.text.trim()
-                : _barangayController.text.trim(),
-            'province': _bizProvinceController.text.trim().isNotEmpty
-                ? _bizProvinceController.text.trim()
-                : _provinceController.text.trim(),
-            'postal_code': _bizPostalCodeController.text.trim().isNotEmpty
-                ? _bizPostalCodeController.text.trim()
-                : _postalCodeController.text.trim(),
+            'region': _regionController.text.trim().isNotEmpty ? _regionController.text.trim() : 'Central Luzon',
+            'province': _bizProvinceController.text.trim().isNotEmpty ? _bizProvinceController.text.trim() : _provinceController.text.trim(),
+            'municipality': _bizCityController.text.trim().isNotEmpty ? _bizCityController.text.trim() : _municipalityController.text.trim(),
+            'city': _bizCityController.text.trim().isNotEmpty ? _bizCityController.text.trim() : _municipalityController.text.trim(),
+            'municipality_city': _bizCityController.text.trim().isNotEmpty ? _bizCityController.text.trim() : _municipalityController.text.trim(),
+            'barangay': _bizBarangayController.text.trim().isNotEmpty ? _bizBarangayController.text.trim() : _barangayController.text.trim(),
+            'baranggay': _bizBarangayController.text.trim().isNotEmpty ? _bizBarangayController.text.trim() : _barangayController.text.trim(),
+            'house_number': _bizStreetController.text.trim().isNotEmpty ? _bizStreetController.text.trim() : _streetController.text.trim(),
+            'street': _bizStreetController.text.trim().isNotEmpty ? _bizStreetController.text.trim() : _streetController.text.trim(),
+            'street_address': _bizStreetController.text.trim().isNotEmpty ? _bizStreetController.text.trim() : _streetController.text.trim(),
+            'postal_code': _bizPostalCodeController.text.trim().isNotEmpty ? _bizPostalCodeController.text.trim() : _postalCodeController.text.trim(),
             'country': 'Philippines',
           };
 
+    // Build document metadata maps separately from local file paths
     final List<Map<String, String>> documentMaps = List.generate(4, (index) {
       final docInfo = _documentTypes[index];
       final customName = _uploadedDocNames[index] ?? docInfo['defaultName']!;
@@ -374,16 +407,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
 
       return {
         'type': docInfo['type']!,
-        'document_type': docInfo['type']!,
-        'doc_type': docInfo['type']!,
         'name': customName,
-        'title': customName,
-        'file_name': customName,
-        'document_name': customName,
         'url': docUrl,
-        'document_url': docUrl,
-        'file_url': docUrl,
-        'file': docUrl,
       };
     });
 
@@ -394,13 +419,16 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     final Map<String, dynamic> payload = {
       'role': 'Bulk_Buyer',
       'user_type': 'business',
-      'business_name': _businessNameController.text.trim(),
-      'company_name': _businessNameController.text.trim(),
-      'business_type': _businessType,
+      'firstname': firstName,
+      'lastname': lastName,
       'first_name': firstName,
+      'middle_name': middleName,
       'last_name': lastName,
       'full_name': fullName,
       'name': fullName,
+      'business_name': _businessNameController.text.trim(),
+      'company_name': _businessNameController.text.trim(),
+      'business_type': _businessType,
       'date_of_birth': _dobController.text.trim(),
       'username': _usernameController.text.trim(),
       'email': _emailController.text.trim(),
@@ -410,18 +438,18 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       'password': _passwordController.text,
       'personal_address': personalAddressObj,
       'business_address': businessAddressObj,
-      'province': _provinceController.text.trim(),
-      'city': _municipalityController.text.trim(),
-      'municipality': _municipalityController.text.trim(),
-      'barangay': _barangayController.text.trim(),
-      'street_address': _streetController.text.trim(),
-      'postal_code': _postalCodeController.text.trim(),
+      'street_address': personalAddressObj['street_address'],
+      'postal_code': personalAddressObj['postal_code'],
+      'province': personalAddressObj['province'],
+      'municipality_city': personalAddressObj['municipality_city'],
+      'barangay': personalAddressObj['barangay'],
       'country': 'Philippines',
       'documents': documentMaps,
+      'document_paths': _uploadedDocPaths, // Separate actual local file path strings (XFile.path)
       'document_urls': cleanDocUrls,
     };
 
-    debugPrint('--- [BUYER REGISTRATION SUBMISSION] ---');
+    debugPrint('--- [BULK BUYER REGISTRATION SUBMISSION] ---');
     debugPrint('Payload: ${jsonEncode(payload)}');
 
     final bool success = await RegistrationService.submitRegistration(
@@ -432,43 +460,18 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     if (mounted) {
       setState(() => _isSubmitting = false);
       if (success) {
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: const Row(
-              children: [
-                Icon(Icons.check_circle, color: primaryOrange, size: 28),
-                SizedBox(width: 10),
-                Text('Registration Successful', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              ],
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => BuyerMailboxVerificationScreen(
+              phoneNumber: formattedPhone,
+              email: _emailController.text.trim(),
             ),
-            content: Text(
-              'Your commercial buyer account for "${_businessNameController.text.trim()}" has been registered successfully.\n\nYou can now log in with your credentials.',
-            ),
-            actions: [
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: primaryOrange,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  Navigator.pushAndRemoveUntil(
-                    context,
-                    MaterialPageRoute(builder: (context) => const AuthenticationScreen()),
-                    (route) => false,
-                  );
-                },
-                child: const Text('Proceed to Log In', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              ),
-            ],
           ),
         );
       } else {
         setState(() {
-          _errorMessage = RegistrationService.lastError ?? 'Registration failed. Please check your details and try again.';
+          _errorMessage = RegistrationService.lastError ?? 'Registration failed. Please check your information and try again.';
         });
       }
     }
@@ -478,6 +481,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   void dispose() {
     _businessNameController.dispose();
     _firstNameController.dispose();
+    _middleNameController.dispose();
     _lastNameController.dispose();
     _dobController.dispose();
     _usernameController.dispose();
@@ -503,6 +507,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -534,7 +539,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Progress Bar Divider
+              // Step Progress Indicator Bar
               Row(
                 children: List.generate(4, (index) {
                   return Expanded(
@@ -565,7 +570,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   onChanged: (type) => setState(() => _businessType = type),
                 ),
                 _buildTextField('FIRST NAME', _firstNameController, Icons.person_outline, hint: 'e.g. Maria'),
-                _buildTextField('LAST NAME', _lastNameController, Icons.person, hint: 'e.g. Santos'),
+                _buildTextField('MIDDLE NAME (OPTIONAL)', _middleNameController, Icons.person_outline, hint: 'e.g. Santos'),
+                _buildTextField('LAST NAME', _lastNameController, Icons.person, hint: 'e.g. Dela Cruz'),
                 _buildDateField('DATE OF BIRTH (YYYY-MM-DD)', _dobController, Icons.cake_outlined, onTap: _selectDateOfBirth),
               ] else if (_currentStep == 2) ...[
                 const Text('Account Credentials', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),

@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
-import '../../providers/user_provider.dart';
-import '../../services/registration_service.dart';
 import '../../services/auth_service.dart';
+import '../../services/registration_service.dart';
 import 'approval_success_screen.dart';
 
 class MailboxVerificationScreen extends StatefulWidget {
   final bool isLogistics;
   final String? phoneNumber;
-  const MailboxVerificationScreen({super.key, this.isLogistics = false, this.phoneNumber});
+  final String? email;
+
+  const MailboxVerificationScreen({
+    super.key,
+    this.isLogistics = false,
+    this.phoneNumber,
+    this.email,
+  });
 
   @override
   State<MailboxVerificationScreen> createState() => _MailboxVerificationScreenState();
@@ -19,6 +24,12 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
   final List<TextEditingController> _otpControllers = List.generate(8, (index) => TextEditingController());
   final List<FocusNode> _focusNodes = List.generate(8, (index) => FocusNode());
   bool _isLoading = false;
+  bool _isResending = false;
+  String? _errorMessage;
+
+  // Farmer Theme Colors (Green System)
+  static const Color primaryGreen = Color(0xFF4CAF50);
+  static const Color bannerGreen = Color(0xFF388E3C);
 
   @override
   void dispose() {
@@ -31,51 +42,93 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
     super.dispose();
   }
 
+  void _distributePastedCode(String pasted) {
+    final cleanCode = pasted.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase();
+    for (int i = 0; i < 8; i++) {
+      if (i < cleanCode.length) {
+        _otpControllers[i].text = cleanCode[i];
+      } else {
+        _otpControllers[i].clear();
+      }
+    }
+    int targetIndex = cleanCode.length < 8 ? cleanCode.length : 7;
+    _focusNodes[targetIndex].requestFocus();
+    setState(() => _errorMessage = null);
+  }
+
   Future<void> _handleVerify() async {
-    final l10n = AppLocalizations.of(context)!;
-    String code = _otpControllers.map((c) => c.text).join();
+    final l10n = AppLocalizations.of(context);
+    String code = _otpControllers.map((c) => c.text.trim()).join().toUpperCase();
     
     if (code.length < 8) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.translate('enter_8_digit_error'))),
+      setState(() {
+        _errorMessage = l10n?.translate('enter_8_digit_error') ?? 'Please enter the full 8-character verification code.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    final targetIdentifier = widget.phoneNumber ?? widget.email;
+
+    // Strict backend & generated OTP verification
+    final bool isCodeValid = await RegistrationService.verifyMailboxCode(
+      code,
+      identifier: targetIdentifier,
+    );
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (isCodeValid) {
+      // Transition to Account Approved screen ONLY when code is strictly verified
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const ApprovalSuccessScreen()),
+        (route) => false,
+      );
+    } else {
+      setState(() {
+        _errorMessage = l10n?.translate('invalid_code') ?? 'Invalid verification code. Please check SMS or email.';
+      });
+    }
+  }
+
+  Future<void> _handleResend() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final target = widget.phoneNumber ?? widget.email;
+
+    if (target == null || target.isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('No contact detail available for resending code.')),
       );
       return;
     }
 
-    setState(() => _isLoading = true);
-    
-    // Always use the backend verification service
-    // Pass phoneNumber as identifier if it exists, otherwise it will try email-based flow
-    bool success = await RegistrationService.verifyMailboxCode(
-      code, 
-      identifier: widget.phoneNumber
-    );
-    
-    if (!mounted) return;
-    setState(() => _isLoading = false);
+    setState(() => _isResending = true);
 
-    if (success) {
-      Navigator.push(context, MaterialPageRoute(builder: (context) => const ApprovalSuccessScreen()));
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.translate('invalid_code'))),
+    final bool resent = await AuthService().sendOTP(target);
+
+    if (mounted) {
+      setState(() => _isResending = false);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(resent ? 'Verification code resent successfully.' : 'Failed to resend code. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final userProvider = Provider.of<UserProvider>(context);
-    final isLogistics = widget.isLogistics || userProvider.selectedRole == UserRole.logistics;
-    final themeColor = isLogistics ? const Color(0xFF03A9F4) : const Color(0xFF4CAF50);
-    final bannerColor = isLogistics ? const Color(0xFF0288D1) : const Color(0xFF388E3C);
-    
-    // This screen is now only used for the final verification step
-    int currentStep = isLogistics ? 7 : 4;
-    int totalSteps = isLogistics ? 7 : 4;
+    final l10n = AppLocalizations.of(context);
 
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -84,13 +137,13 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
-          l10n.translate('step_x_of_y').replaceAll('{current}', '$currentStep').replaceAll('{total}', '$totalSteps'),
-          style: TextStyle(color: themeColor, fontSize: 14, fontWeight: FontWeight.bold),
+          '${l10n?.translate('step_x_of_y').replaceAll('{current}', '4').replaceAll('{total}', '5') ?? 'Step 4 of 5'} . ${l10n?.translate('step_farmers') ?? 'Farmers'}',
+          style: const TextStyle(color: primaryGreen, fontSize: 14, fontWeight: FontWeight.bold),
         ),
         actions: [
           TextButton(
             onPressed: () {},
-            child: Text(l10n.translate('help'), style: TextStyle(color: themeColor, fontWeight: FontWeight.bold)),
+            child: Text(l10n?.translate('help') ?? 'Help', style: const TextStyle(color: primaryGreen, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -98,32 +151,38 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
         padding: const EdgeInsets.all(24.0),
         child: Column(
           children: [
+            // Farmer Progress Bar (Green)
             Row(
-              children: List.generate(isLogistics ? 7 : 4, (index) => 
+              children: List.generate(5, (index) => 
                 Expanded(
                   child: Padding(
-                    padding: EdgeInsets.only(right: index == (isLogistics ? 6 : 3) ? 0 : 4),
-                    child: Divider(color: themeColor, thickness: 4),
+                    padding: EdgeInsets.only(right: index == 4 ? 0 : 4),
+                    child: Divider(
+                      color: index <= 3 ? primaryGreen : const Color(0xFFE0E0E0),
+                      thickness: 4,
+                    ),
                   ),
                 ),
               ),
             ),
             const SizedBox(height: 32),
+
+            // Farmer Green Banner Box
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: bannerColor,
+                color: bannerGreen,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Column(
                 children: [
                   Text(
-                    l10n.translate('check_mailbox'),
+                    l10n?.translate('check_mailbox') ?? 'Check your mailbox',
                     style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    l10n.translate('mailbox_sub'),
+                    l10n?.translate('mailbox_sub') ?? 'We have sent an 8-character verification code to verify your farmer registration.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white, fontSize: 13),
                   ),
@@ -131,42 +190,62 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
               ),
             ),
             const SizedBox(height: 40),
+
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  l10n.translate('enter_verification_code'),
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                  l10n?.translate('enter_verification_code') ?? 'ENTER VERIFICATION CODE',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
                 ),
                 GestureDetector(
-                  onTap: () async {
-                    if (widget.phoneNumber != null) {
-                      final messenger = ScaffoldMessenger.of(context);
-                      await AuthService().sendOTP(widget.phoneNumber!);
-                      if (mounted) {
-                        messenger.showSnackBar(
-                          const SnackBar(content: Text('OTP Resent via SMS')),
-                        );
-                      }
-                    }
-                  },
-                  child: Text(
-                    l10n.translate('resend_otp'),
-                    style: TextStyle(color: themeColor, fontWeight: FontWeight.bold, fontSize: 12),
-                  ),
+                  onTap: _isResending ? null : _handleResend,
+                  child: _isResending
+                      ? const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2, color: primaryGreen))
+                      : Text(
+                          l10n?.translate('resend_otp') ?? 'Resend OTP',
+                          style: const TextStyle(color: primaryGreen, fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
                 ),
               ],
             ),
             const SizedBox(height: 16),
+
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: List.generate(8, (index) => _buildOTPBox(index, themeColor)),
+              children: List.generate(8, (index) => _buildOTPBox(index)),
             ),
-            const SizedBox(height: 40),
+            const SizedBox(height: 24),
+
+            if (_errorMessage != null && _errorMessage!.isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 20),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.red.shade200),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _errorMessage!,
+                        style: const TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
             ElevatedButton(
               onPressed: _isLoading ? null : _handleVerify,
               style: ElevatedButton.styleFrom(
-                backgroundColor: themeColor,
+                backgroundColor: primaryGreen,
                 minimumSize: const Size(double.infinity, 56),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
@@ -177,51 +256,52 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
                       child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                     )
                   : Text(
-                      l10n.translate('verify_login'),
+                      l10n?.translate('verify_login') ?? 'Verify & Login',
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
                     ),
             ),
-
           ],
         ),
       ),
     );
   }
 
-  Widget _buildOTPBox(int index, Color themeColor) {
+  Widget _buildOTPBox(int index) {
     bool hasValue = _otpControllers[index].text.isNotEmpty;
     return Container(
-      width: 40,
-      height: 55,
+      width: 38,
+      height: 52,
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: hasValue ? themeColor : Colors.grey.shade300,
-          width: 2,
+          color: hasValue ? primaryGreen : Colors.grey.shade300,
+          width: hasValue ? 2 : 1,
         ),
       ),
       child: TextField(
         controller: _otpControllers[index],
         focusNode: _focusNodes[index],
         keyboardType: TextInputType.text,
-        textCapitalization: TextCapitalization.characters, // Force uppercase keyboard
+        textCapitalization: TextCapitalization.characters,
         textAlign: TextAlign.center,
-        maxLength: 1,
-        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
         decoration: const InputDecoration(
           counterText: "",
           border: InputBorder.none,
-          hintText: "-",
-          hintStyle: TextStyle(color: Colors.grey),
+          hintText: "",
         ),
         onChanged: (value) {
+          if (value.length > 1) {
+            _distributePastedCode(value);
+            return;
+          }
           if (value.isNotEmpty) {
-            // Automatically convert to uppercase if typed manually
-            if (value != value.toUpperCase()) {
-              _otpControllers[index].text = value.toUpperCase();
+            final upper = value.toUpperCase();
+            if (value != upper) {
+              _otpControllers[index].text = upper;
               _otpControllers[index].selection = TextSelection.fromPosition(
-                TextPosition(offset: _otpControllers[index].text.length),
+                TextPosition(offset: upper.length),
               );
             }
             if (index < 7) {
@@ -230,7 +310,7 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
           } else if (value.isEmpty && index > 0) {
             _focusNodes[index - 1].requestFocus();
           }
-          setState(() {});
+          setState(() => _errorMessage = null);
         },
       ),
     );

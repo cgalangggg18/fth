@@ -6,6 +6,7 @@ import '../providers/farmer_registration_provider.dart';
 import 'farmer_signup/account_details_screen.dart';
 import 'logistics_signup/logistics_account_details_screen.dart';
 import 'buyer_register_screen.dart';
+import 'bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
 import 'farmer_dashboard/farmer_dashboard_screen.dart';
 import '../services/auth_service.dart';
 
@@ -92,6 +93,23 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
         (route) => false,
       );
     } else {
+      if (result.statusCode == 403 ||
+          result.errorMessage.contains('403') ||
+          result.errorMessage.toLowerCase().contains('verification') ||
+          result.errorMessage.toLowerCase().contains('pending')) {
+        if (userProvider.selectedRole == UserRole.bulkBuyer) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => BuyerMailboxVerificationScreen(
+                phoneNumber: identifier,
+              ),
+            ),
+          );
+          return;
+        }
+      }
+
       scaffoldMessenger.showSnackBar(
         SnackBar(
           content: Text(result.errorMessage),
