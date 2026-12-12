@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../localization/app_localizations.dart';
 import '../models/address/philippine_address_models.dart';
 import '../services/address_service.dart';
 import '../services/api_constants.dart';
@@ -284,59 +285,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
 
   bool _validateStep(int step) {
     setState(() => _errorMessage = null);
-
-    if (step == 1) {
-      if (_businessNameController.text.trim().isEmpty) {
-        setState(() => _errorMessage = 'Please enter business / company name.');
-        return false;
-      }
-      if (_firstNameController.text.trim().isEmpty || _lastNameController.text.trim().isEmpty) {
-        setState(() => _errorMessage = 'Please enter first name and last name.');
-        return false;
-      }
-      if (_dobController.text.trim().isEmpty) {
-        setState(() => _errorMessage = 'Please select date of birth.');
-        return false;
-      }
-    } else if (step == 2) {
-      if (_usernameController.text.trim().isEmpty) {
-        setState(() => _errorMessage = 'Please enter a username.');
-        return false;
-      }
-      if (_emailController.text.trim().isEmpty || !_emailController.text.contains('@')) {
-        setState(() => _errorMessage = 'Please enter a valid email address.');
-        return false;
-      }
-      final cleanDigits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
-      if (cleanDigits.length < 10) {
-        setState(() => _errorMessage = 'Please enter a valid 10-digit mobile number.');
-        return false;
-      }
-      final pwdError = PasswordValidator.validatePasswordString(
-        _passwordController.text,
-        email: _emailController.text,
-        name: '${_firstNameController.text} ${_lastNameController.text}',
-      );
-      if (pwdError != null) {
-        setState(() => _errorMessage = pwdError);
-        return false;
-      }
-      if (_passwordController.text != _confirmPasswordController.text) {
-        setState(() => _errorMessage = 'Passwords do not match.');
-        return false;
-      }
-    } else if (step == 3) {
-      if (_provinceController.text.trim().isEmpty || _municipalityController.text.trim().isEmpty) {
-        setState(() => _errorMessage = 'Please select province and city / municipality.');
-        return false;
-      }
-      if (_streetController.text.trim().isEmpty) {
-        setState(() => _errorMessage = 'Please enter street address / lot number.');
-        return false;
-      }
-    }
-
-    return true;
+    return _formKey.currentState?.validate() ?? false;
   }
 
   Future<void> _submitBuyerRegistration() async {
@@ -506,6 +455,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -560,7 +510,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                 const SizedBox(height: 8),
                 const Text('Register your business to source directly from verified local produce farms.', style: TextStyle(fontSize: 14, color: Colors.grey)),
                 const SizedBox(height: 24),
-                _buildTextField('BUSINESS / COMPANY NAME', _businessNameController, Icons.business_outlined, hint: 'e.g. Metro Fresh Wholesalers Inc.'),
+                _buildTextField(l10n.translate('business_name').toUpperCase(), _businessNameController, Icons.business_outlined, hint: 'e.g. Metro Fresh Wholesalers Inc.'),
                 _buildDropdownField<String>(
                   'BUSINESS CATEGORY',
                   TextEditingController(text: _businessType),
@@ -569,20 +519,20 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   itemLabel: (type) => type,
                   onChanged: (type) => setState(() => _businessType = type),
                 ),
-                _buildTextField('FIRST NAME', _firstNameController, Icons.person_outline, hint: 'e.g. Maria'),
-                _buildTextField('MIDDLE NAME (OPTIONAL)', _middleNameController, Icons.person_outline, hint: 'e.g. Santos'),
-                _buildTextField('LAST NAME', _lastNameController, Icons.person, hint: 'e.g. Dela Cruz'),
-                _buildDateField('DATE OF BIRTH (YYYY-MM-DD)', _dobController, Icons.cake_outlined, onTap: _selectDateOfBirth),
+                _buildTextField(l10n.translate('first_name').toUpperCase(), _firstNameController, Icons.person_outline, hint: 'e.g. Maria'),
+                _buildTextField(l10n.translate('middle_name').toUpperCase(), _middleNameController, Icons.person_outline, hint: 'e.g. Santos', isOptional: true),
+                _buildTextField(l10n.translate('last_name').toUpperCase(), _lastNameController, Icons.person, hint: 'e.g. Dela Cruz'),
+                _buildDateField(l10n.translate('dob').toUpperCase() + ' (YYYY-MM-DD)', _dobController, Icons.cake_outlined, onTap: _selectDateOfBirth),
               ] else if (_currentStep == 2) ...[
                 const Text('Account Credentials', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 const Text('Set up your login details and contact info for order updates.', style: TextStyle(fontSize: 14, color: Colors.grey)),
                 const SizedBox(height: 24),
-                _buildTextField('USERNAME', _usernameController, Icons.alternate_email, hint: 'e.g. metro_fresh_buyer'),
-                _buildTextField('BUSINESS EMAIL ADDRESS', _emailController, Icons.email_outlined, hint: 'e.g. procurement@metrofresh.ph', keyboardType: TextInputType.emailAddress),
-                _buildTextField('MOBILE PHONE NUMBER (+63)', _phoneController, Icons.phone_android_outlined, hint: '9XXXXXXXXX', keyboardType: TextInputType.phone),
+                _buildTextField(l10n.translate('username_caps'), _usernameController, Icons.alternate_email, hint: 'e.g. metro_fresh_buyer'),
+                _buildTextField(l10n.translate('email_address').toUpperCase(), _emailController, Icons.email_outlined, hint: 'e.g. procurement@metrofresh.ph', keyboardType: TextInputType.emailAddress),
+                _buildTextField(l10n.translate('phone_caps'), _phoneController, Icons.phone_android_outlined, hint: '9XXXXXXXXX', keyboardType: TextInputType.phone, maxLength: 10),
                 _buildTextField(
-                  'PASSWORD',
+                  l10n.translate('password_caps'),
                   _passwordController,
                   Icons.lock_outline,
                   obscureText: _obscurePassword,
@@ -599,7 +549,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                 ),
                 const SizedBox(height: 16),
                 _buildTextField(
-                  'CONFIRM PASSWORD',
+                  l10n.translate('re_enter_password_caps'),
                   _confirmPasswordController,
                   Icons.lock_reset,
                   obscureText: _obscureConfirmPassword,
@@ -614,46 +564,46 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                 const Text('Provide your registered business and delivery address.', style: TextStyle(fontSize: 14, color: Colors.grey)),
                 const SizedBox(height: 24),
                 _buildDropdownField<Region>(
-                  'REGION',
+                  l10n.translate('region').toUpperCase(),
                   _regionController,
                   Icons.layers_outlined,
                   items: _regions,
                   itemLabel: (r) => r.name,
                   onChanged: _onRegionChanged,
-                  hint: 'Select Region',
+                  hint: l10n.translate('select_region_hint'),
                 ),
                 _buildDropdownField<Province>(
-                  'PROVINCE',
+                  l10n.translate('province').toUpperCase(),
                   _provinceController,
                   Icons.map_outlined,
                   items: _provinces,
                   itemLabel: (p) => p.name,
                   onChanged: (p) => _onProvinceChanged(p, isBusiness: false),
-                  hint: 'Select Province',
+                  hint: l10n.translate('select_province_hint'),
                   enabled: _provinces.isNotEmpty,
                 ),
                 _buildDropdownField<Municipality>(
-                  'CITY / MUNICIPALITY',
+                  l10n.translate('municipality_city').toUpperCase(),
                   _municipalityController,
                   Icons.location_city_outlined,
                   items: _municipalities,
                   itemLabel: (m) => m.name,
                   onChanged: (m) => _onMunicipalityChanged(m, isBusiness: false),
-                  hint: 'Select City / Municipality',
+                  hint: l10n.translate('select_municipality_hint'),
                   enabled: _municipalities.isNotEmpty,
                 ),
                 _buildDropdownField<Barangay>(
-                  'BARANGAY',
+                  l10n.translate('barangay').toUpperCase(),
                   _barangayController,
                   Icons.location_on_outlined,
                   items: _barangays,
                   itemLabel: (b) => b.name,
                   onChanged: (b) => setState(() => _barangayController.text = b.name),
-                  hint: 'Select Barangay',
+                  hint: l10n.translate('select_barangay_hint'),
                   enabled: _barangays.isNotEmpty,
                 ),
-                _buildTextField('STREET ADDRESS / LOT', _streetController, Icons.add_road_outlined, hint: 'e.g. Suite 401 Commercial Hub'),
-                _buildTextField('POSTAL CODE', _postalCodeController, Icons.markunread_mailbox_outlined, hint: 'e.g. 2000', readOnly: true),
+                _buildTextField(l10n.translate('street_address').toUpperCase(), _streetController, Icons.add_road_outlined, hint: 'e.g. Suite 401 Commercial Hub'),
+                _buildTextField(l10n.translate('postal_code').toUpperCase(), _postalCodeController, Icons.markunread_mailbox_outlined, hint: 'e.g. 2000', readOnly: true),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -809,7 +759,10 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     Widget? suffixIcon,
     TextInputType? keyboardType,
     ValueChanged<String>? onChanged,
+    int? maxLength,
+    bool isOptional = false,
   }) {
+    final l10n = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
       child: Column(
@@ -823,6 +776,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
             obscureText: obscureText,
             keyboardType: keyboardType,
             onChanged: onChanged,
+            maxLength: maxLength,
             decoration: InputDecoration(
               prefixIcon: Icon(icon, color: primaryOrange),
               suffixIcon: suffixIcon,
@@ -832,7 +786,35 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               fillColor: readOnly ? Colors.grey.shade100 : null,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
               enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
+              counterText: "",
             ),
+            validator: (value) {
+              if (isOptional) return null;
+              if (value == null || value.trim().isEmpty) return l10n.translate('required');
+              
+              if (controller == _emailController) {
+                if (!value.contains('@')) return l10n.translate('invalid_email');
+              }
+              
+              if (controller == _phoneController) {
+                if (value.length < 10) return l10n.translate('invalid_phone');
+              }
+
+              if (controller == _passwordController) {
+                final pwdError = PasswordValidator.validatePasswordString(
+                  value,
+                  email: _emailController.text,
+                  name: '${_firstNameController.text} ${_lastNameController.text}',
+                );
+                return pwdError;
+              }
+
+              if (controller == _confirmPasswordController) {
+                if (value != _passwordController.text) return l10n.translate('passwords_not_match');
+              }
+
+              return null;
+            },
           ),
         ],
       ),
@@ -840,6 +822,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   }
 
   Widget _buildDateField(String label, TextEditingController controller, IconData icon, {required VoidCallback onTap}) {
+    final l10n = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
       child: Column(
@@ -857,6 +840,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
               enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
             ),
+            validator: (value) => value == null || value.trim().isEmpty ? l10n.translate('required') : null,
           ),
         ],
       ),
@@ -873,6 +857,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     String? hint,
     bool enabled = true,
   }) {
+    final l10n = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
       child: Column(
@@ -930,6 +915,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
               enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
             ),
+            validator: (value) => value == null || value.trim().isEmpty ? l10n.translate('required') : null,
           ),
         ],
       ),

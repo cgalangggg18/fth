@@ -25,9 +25,9 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
   bool _isResending = false;
   String? _errorMessage;
 
-  // Buyer Theme Colors (Orange System)
   static const Color primaryOrange = Color(0xFFF57C00);
-  static const Color bannerOrange = Color(0xFFE65100);
+  static const Color creamTopBg = Color(0xFFFFF5E6);
+  static const Color greenLabelColor = Color(0xFFF57C00);
 
   @override
   void dispose() {
@@ -72,28 +72,25 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
 
     final targetIdentifier = widget.phoneNumber ?? widget.email;
 
-    // Strict backend verification against POST /api/businesses/verify-code/
+    // Real backend verification before "Account Approved!" transition
     final bool isCodeValid = await RegistrationService.verifyMailboxCode(
       code,
       identifier: targetIdentifier,
-      isBusiness: true,
     );
 
     if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (isCodeValid) {
-      // Transition to Account Approved screen ONLY when code is strictly verified
+      // Transition to Account Approved screen ONLY when backend confirms code is valid
       Navigator.pushAndRemoveUntil(
         context,
-        MaterialPageRoute(
-          builder: (context) => const ApprovalSuccessScreen(isPendingReview: false),
-        ),
+        MaterialPageRoute(builder: (context) => const ApprovalSuccessScreen()),
         (route) => false,
       );
     } else {
       setState(() {
-        _errorMessage = RegistrationService.lastError ?? l10n?.translate('invalid_code') ?? 'Invalid or expired verification code. Please check the code issued by admin.';
+        _errorMessage = l10n?.translate('invalid_code') ?? 'Invalid or expired verification code. Please check your SMS or email.';
       });
     }
   }
@@ -131,14 +128,14 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: creamTopBg,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
           onPressed: () => Navigator.pop(context),
         ),
         title: const Text(
-          'Step 4 of 4 . Check your mailbox',
+          'Verification Code',
           style: TextStyle(color: primaryOrange, fontSize: 14, fontWeight: FontWeight.bold),
         ),
         actions: [
@@ -149,114 +146,131 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
         child: Column(
           children: [
-            // Buyer Progress Bar (Orange)
-            Row(
-              children: List.generate(4, (index) => 
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(right: index == 3 ? 0 : 4),
-                    child: const Divider(color: primaryOrange, thickness: 4),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            // Buyer Orange Banner Box
+            // CREAM TOP GRADIENT HEADER BANNER
             Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: bannerOrange,
-                borderRadius: BorderRadius.circular(16),
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              decoration: const BoxDecoration(
+                color: creamTopBg,
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
               ),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    l10n?.translate('check_mailbox') ?? 'Check your mailbox',
-                    style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+                  const Text(
+                    'ONE-TIME VERIFICATION',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: greenLabelColor,
+                      letterSpacing: 1.0,
+                    ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
+                  Text(
+                    l10n?.translate('check_mailbox') ?? 'Enter Verification Code',
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   Text(
                     l10n?.translate('mailbox_sub') ?? 'We have sent an 8-character verification code to verify your commercial bulk buyer account.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: Colors.grey,
+                      height: 1.4,
+                    ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 40),
 
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  l10n?.translate('enter_verification_code') ?? 'ENTER VERIFICATION CODE',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
-                ),
-                GestureDetector(
-                  onTap: _isResending ? null : _handleResend,
-                  child: _isResending
-                      ? const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2, color: primaryOrange))
-                      : Text(
-                          l10n?.translate('resend_otp') ?? 'Resend Code',
-                          style: const TextStyle(color: primaryOrange, fontWeight: FontWeight.bold, fontSize: 12),
-                        ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        l10n?.translate('enter_verification_code') ?? 'ENTER 8-CHARACTER CODE',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
+                      ),
+                      GestureDetector(
+                        onTap: _isResending ? null : _handleResend,
+                        child: _isResending
+                            ? const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2, color: primaryOrange))
+                            : Text(
+                                l10n?.translate('resend_otp') ?? 'Resend Code',
+                                style: const TextStyle(color: primaryOrange, fontWeight: FontWeight.bold, fontSize: 12),
+                              ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
 
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: List.generate(8, (index) => _buildOTPBox(index)),
-            ),
-            const SizedBox(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: List.generate(8, (index) => _buildOTPBox(index)),
+                  ),
+                  const SizedBox(height: 24),
 
-            if (_errorMessage != null && _errorMessage!.isNotEmpty) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                margin: const EdgeInsets.only(bottom: 20),
-                decoration: BoxDecoration(
-                  color: Colors.red.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.red.shade200),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        _errorMessage!,
-                        style: const TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.bold),
+                  if (_errorMessage != null && _errorMessage!.isNotEmpty) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 20),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _errorMessage!,
+                              style: const TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
-                ),
-              ),
-            ],
 
-            ElevatedButton(
-              onPressed: _isLoading ? null : _handleVerify,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: primaryOrange,
-                minimumSize: const Size(double.infinity, 56),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              child: _isLoading
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                    )
-                  : Text(
-                      l10n?.translate('verify_login') ?? 'Verify & Login',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: ElevatedButton(
+                      onPressed: _isLoading ? null : _handleVerify,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primaryOrange,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        elevation: 1,
+                      ),
+                      child: _isLoading
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                            )
+                          : Text(
+                              l10n?.translate('verify_login') ?? 'Verify & Login',
+                              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                            ),
                     ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -270,7 +284,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
       width: 38,
       height: 52,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: const Color(0xFFFAFAFA),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: hasValue ? primaryOrange : Colors.grey.shade300,
