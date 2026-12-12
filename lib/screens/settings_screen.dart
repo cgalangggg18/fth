@@ -18,13 +18,13 @@ class SettingsScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text(
           'Settings & Accessibility',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
         ),
         backgroundColor: Colors.white,
         foregroundColor: Colors.black87,
         elevation: 0.5,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 20),
+          icon: const Icon(Icons.arrow_back_ios, size: 22),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -34,52 +34,52 @@ class SettingsScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'FONT SIZE & TEXT DISPLAY',
+              'FONT SIZE & SENIOR ACCESSIBILITY',
               style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
                 color: _darkGreen,
                 letterSpacing: 0.8,
               ),
             ),
             const SizedBox(height: 8),
             const Text(
-              'Choose your preferred font size. Text scaling will apply across all screens.',
-              style: TextStyle(fontSize: 13, color: Colors.grey),
+              'Choose your preferred font size for easy reading. Extra Large text sizes are specially designed for senior farmers and buyers.',
+              style: TextStyle(fontSize: 14, color: Colors.black87, height: 1.4),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
 
             // --- RADIO SELECTION LIST ---
             Container(
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.grey.shade200),
+                border: Border.all(color: Colors.grey.shade300),
               ),
               child: Column(
                 children: [
                   _buildOptionTile(
-                    title: 'Small (85%)',
-                    subtitle: 'Compact text size for high information density',
-                    option: FontSizeOption.small,
-                    currentOption: currentOption,
-                    onSelect: () => settingsProvider.setFontSizeOption(FontSizeOption.small),
-                  ),
-                  const Divider(height: 1),
-                  _buildOptionTile(
-                    title: 'Medium (100% - Default)',
-                    subtitle: 'Standard system text size',
+                    title: 'Standard Medium (115%)',
+                    subtitle: 'Normal clear font size',
                     option: FontSizeOption.medium,
                     currentOption: currentOption,
                     onSelect: () => settingsProvider.setFontSizeOption(FontSizeOption.medium),
                   ),
                   const Divider(height: 1),
                   _buildOptionTile(
-                    title: 'Large (125%)',
-                    subtitle: 'Larger text size for improved readability',
+                    title: 'Large - Senior Recommended (135%)',
+                    subtitle: 'Bigger text size for easy reading without glasses',
                     option: FontSizeOption.large,
                     currentOption: currentOption,
                     onSelect: () => settingsProvider.setFontSizeOption(FontSizeOption.large),
+                  ),
+                  const Divider(height: 1),
+                  _buildOptionTile(
+                    title: 'Extra Large - Senior Comfort (155%)',
+                    subtitle: 'Maximum readability and high contrast text',
+                    option: FontSizeOption.seniorExtraLarge,
+                    currentOption: currentOption,
+                    onSelect: () => settingsProvider.setFontSizeOption(FontSizeOption.seniorExtraLarge),
                   ),
                 ],
               ),
@@ -90,22 +90,22 @@ class SettingsScreen extends StatelessWidget {
             const Text(
               'LIVE PREVIEW',
               style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
                 color: _darkGreen,
                 letterSpacing: 0.8,
               ),
             ),
             const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: _primaryGreen, width: 1.5),
+                border: Border.all(color: _primaryGreen, width: 2),
                 boxShadow: [
                   BoxShadow(
-                    color: _primaryGreen.withValues(alpha: 0.1),
+                    color: _primaryGreen.withValues(alpha: 0.12),
                     blurRadius: 10,
                     offset: const Offset(0, 4),
                   ),
@@ -122,7 +122,7 @@ class SettingsScreen extends StatelessWidget {
                           color: _lightGreenBg,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(Icons.eco, color: _darkGreen, size: 24),
+                        child: const Icon(Icons.eco, color: _darkGreen, size: 28),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -130,64 +130,35 @@ class SettingsScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Sample Crop - Eggplant',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              'Sample Crop - Yellow Corn',
+                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Batch #401 • 300 kg @ ₱75.00/unit',
-                              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                              '5,000 kg available @ ₱24.50 / kg',
+                              style: TextStyle(fontSize: 14, color: Colors.grey.shade800, fontWeight: FontWeight.w600),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: _lightGreenBg,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Text(
-                          'Active',
-                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: _darkGreen),
-                        ),
-                      ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Harvest Period: Mid Month (Jan 2027)',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey.shade800),
-                  ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 14),
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: _lightGreenBg.withValues(alpha: 0.5),
+                      color: _lightGreenBg,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            'OPEX: ₱14,500',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Net Profit: ₱8,000 (36%)',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _darkGreen),
-                            textAlign: TextAlign.end,
-                          ),
-                        ),
+                      children: const [
+                        Text('Estimated Net Profit:', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                        Text('₱61,250.00', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _darkGreen)),
                       ],
                     ),
                   ),
@@ -212,15 +183,15 @@ class SettingsScreen extends StatelessWidget {
       onTap: onSelect,
       borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
         child: Row(
           children: [
             Icon(
               isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
               color: isSelected ? _primaryGreen : Colors.grey,
-              size: 22,
+              size: 24,
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -229,14 +200,14 @@ class SettingsScreen extends StatelessWidget {
                     title,
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      fontSize: 14,
+                      fontSize: 16,
                       color: isSelected ? _darkGreen : Colors.black87,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 4),
                   Text(
                     subtitle,
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    style: const TextStyle(fontSize: 13, color: Colors.black54),
                   ),
                 ],
               ),

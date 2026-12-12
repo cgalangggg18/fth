@@ -1,23 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum FontSizeOption { small, medium, large }
+enum FontSizeOption { medium, large, seniorExtraLarge }
 
 class SettingsProvider extends ChangeNotifier {
   static const String _fontSizeKey = 'user_font_size_option';
 
-  FontSizeOption _fontSizeOption = FontSizeOption.medium;
+  // Default to Large for senior readability
+  FontSizeOption _fontSizeOption = FontSizeOption.large;
 
   FontSizeOption get fontSizeOption => _fontSizeOption;
 
   double get textScaleFactor {
     switch (_fontSizeOption) {
-      case FontSizeOption.small:
-        return 0.85;
       case FontSizeOption.medium:
-        return 1.0;
+        return 1.15;
       case FontSizeOption.large:
-        return 1.25;
+        return 1.35;
+      case FontSizeOption.seniorExtraLarge:
+        return 1.55;
     }
   }
 
