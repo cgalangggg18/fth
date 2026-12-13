@@ -36,6 +36,20 @@ class CropData {
   bool hasPlantingDate;
   bool hasHarvestDate;
 
+  /// Stock the buyer can order, in kg (price is per kg). Defaults to
+  /// [stockQuantity]; the marketplace parser reads `available_stock_kg`.
+  double availableKg;
+
+  /// False when the marketplace listing carried no stock field at all, so
+  /// the buyer UI says "Stock not set" instead of claiming "Sold out".
+  bool hasAvailableKg;
+
+  /// Id of the farmer user who owns the listing, when the backend sends it.
+  String? farmerId;
+
+  /// Harvest quantity the farmer expects (crop calendar), when set.
+  double? expectedQuantityKg;
+
   CropData({
     required this.id,
     this.cropId,
@@ -62,7 +76,11 @@ class CropData {
     this.photoUrl,
     this.hasPlantingDate = true,
     this.hasHarvestDate = true,
-  });
+    double? availableKg,
+    this.hasAvailableKg = true,
+    this.farmerId,
+    this.expectedQuantityKg,
+  }) : availableKg = availableKg ?? stockQuantity.toDouble();
 
   double get totalOpex => seedsCost + fertilizerCost + laborCost + irrigationMiscCost;
   double get grossRevenue => stockQuantity * price;
@@ -646,11 +664,12 @@ class CropService {
 
     while (next != null && page < 20) {
       page++;
+      final Uri pageUrl = next;
       final http.Response response;
       try {
-        response = await http
-            .get(next, headers: AuthService.authenticatedHeaders)
-            .timeout(const Duration(seconds: 30));
+        response = await AuthService.sendAuthorized(
+          () => http.get(pageUrl, headers: AuthService.authenticatedHeaders).timeout(const Duration(seconds: 30)),
+        );
       } catch (e) {
         debugPrint('❌ Marketplace listings request failed: $e');
         throw const MarketplaceException(
@@ -670,10 +689,25 @@ class CropService {
         throw MarketplaceException('Could not load listings (HTTP ${response.statusCode}).');
       }
 
-      final decoded = jsonDecode(response.body);
-      final List items = decoded is List
+      final dynamic decoded;
+      try {
+        decoded = jsonDecode(response.body);
+      } catch (_) {
+        throw const MarketplaceException('The server sent an unreadable listings response. Pull down to retry.');
+      }
+      final dynamic rawItems = decoded is List
           ? decoded
-          : (decoded['results'] ?? decoded['listings'] ?? decoded['data'] ?? decoded['crops'] ?? []) as List;
+          : (decoded is Map
+              ? (decoded['results'] ?? decoded['listings'] ?? decoded['data'] ?? decoded['crops'])
+              : null);
+      if (rawItems is! List) {
+        // An unknown shape is a failure, not "no listings".
+        debugPrint('Unexpected marketplace listings body: ${response.body}');
+        throw const MarketplaceException(
+          'The server sent a listings response this app could not read. Pull down to retry.',
+        );
+      }
+      final List items = rawItems;
 
       if (page == 1 && items.isNotEmpty) {
         // Shape of one item, to help adjust field mapping if needed.
@@ -681,18 +715,87 @@ class CropService {
       }
 
       for (final item in items) {
-        if (item is Map<String, dynamic>) {
-          final parsed = _fromJson(_flattenListing(item));
-          if (!listings.any((l) => l.id == parsed.id)) listings.add(parsed);
-        }
+        if (item is! Map<String, dynamic>) continue;
+        // Inactive listings are not for sale.
+        if (item['is_active'] == false) continue;
+        final parsed = _marketplaceListingFromJson(item);
+        final duplicate = parsed.listingId != null
+            ? listings.any((l) => l.listingId == parsed.listingId)
+            : listings.any((l) => l.id == parsed.id);
+        if (!duplicate) listings.add(parsed);
       }
 
-      final nextUrl = decoded is Map ? decoded['next']?.toString() : null;
-      next = (nextUrl != null && nextUrl.isNotEmpty) ? Uri.parse(nextUrl) : null;
+      final nextUrl = decoded is Map ? _nonEmpty(decoded['next']) : null;
+      next = nextUrl == null ? null : Uri.parse(ApiConstants.baseUrl).resolve(nextUrl);
     }
 
-    listings.sort((a, b) => a.harvestDate.compareTo(b.harvestDate));
+    listings.sort((a, b) {
+      // Dated crops first, by harvest date; undated ones keep server order.
+      if (a.hasHarvestDate != b.hasHarvestDate) return a.hasHarvestDate ? -1 : 1;
+      if (!a.hasHarvestDate) return 0;
+      return a.harvestDate.compareTo(b.harvestDate);
+    });
     return listings;
+  }
+
+  /// Parses one buyer-feed listing. Identity, stock and calendar fields are
+  /// read here (not through the farmer-side [_fromJson] fallbacks) so that
+  /// the cart and orders always point at the real listing and never show an
+  /// estimated yield or a placeholder date as if the farmer had entered it.
+  static CropData _marketplaceListingFromJson(Map<String, dynamic> item) {
+    // Listing primary key comes from the RAW item, before flattening can let
+    // a nested crop/calendar "id" overwrite it.
+    final String? listingId = _nonEmpty(item['listing_id'] ?? item['id']);
+    final Map<String, dynamic>? nestedCrop = _mapOf(item['crop']);
+    final String? cropId = _nonEmpty(item['crop_id']) ??
+        _nonEmpty(nestedCrop?['crop_id'] ?? nestedCrop?['id']) ??
+        (item['crop'] is Map ? null : _nonEmpty(item['crop']));
+
+    final flat = _flattenListing(item);
+    final crop = _fromJson(flat);
+
+    if (listingId != null) {
+      crop.listingId = listingId;
+      crop.id = listingId;
+    } else {
+      crop.listingId = null;
+    }
+    crop.cropId = cropId;
+    crop.farmerId = _parseFarmerId(item);
+
+    // Stock in kg, from stock fields only (listing keys win over a nested
+    // crop's); never the estimated yield.
+    final stock = _firstDouble(flat, const [
+      'available_stock_kg',
+      'available_kg',
+      'available_stock',
+      'stock_kg',
+      'available_quantity_kg',
+      'available_quantity',
+      'stock_quantity',
+      'stock',
+    ]);
+    crop.hasAvailableKg = stock != null;
+    crop.availableKg = (stock == null || stock < 0) ? 0 : stock;
+    crop.stockQuantity = crop.availableKg.floor();
+
+    // Calendar: the farmer-side calendar uses planting_start / harvesting_*.
+    final DateTime? harvest = _parseDay(flat['expected_harvest_date']) ??
+        _parseDay(flat['harvest_date']) ??
+        _parseMonth(flat['expected_harvest_month'], _nonEmpty(flat['harvest_period'])) ??
+        _parseDay(flat['harvesting_start']) ??
+        _parseDay(flat['harvesting_end']);
+    final DateTime? planting = _parseDay(flat['planting_date']) ?? _parseDay(flat['planting_start']);
+
+    crop.hasHarvestDate = harvest != null;
+    if (harvest != null) crop.harvestDate = harvest;
+    crop.hasPlantingDate = planting != null;
+    if (planting != null) crop.plantingDate = planting;
+
+    crop.harvestPeriod = _nonEmpty(flat['harvest_period']) ?? '';
+    crop.growthStage = _nonEmpty(flat['growth_stage'] ?? flat['current_stage'] ?? flat['stage']) ?? '';
+    crop.expectedQuantityKg = _firstDouble(flat, const ['expected_quantity_kg', 'expected_yield_kg']);
+    return crop;
   }
 
   /// Lifts nested crop / calendar objects to the top level so [_fromJson]
@@ -709,6 +812,50 @@ class CropService {
     }
     merged.addAll(item);
     return merged;
+  }
+
+  static String? _parseFarmerId(Map<String, dynamic> item) {
+    final direct = _nonEmpty(item['farmer_id'] ?? item['farmer_user_id']);
+    if (direct != null) return direct;
+    final farmer = _mapOf(item['farmer']);
+    if (farmer != null) return _nonEmpty(farmer['farmer_id'] ?? farmer['user_id'] ?? farmer['id']);
+    final farmFarmer = _mapOf(_mapOf(item['farm'])?['farmer']);
+    if (farmFarmer != null) return _nonEmpty(farmFarmer['farmer_id'] ?? farmFarmer['user_id'] ?? farmFarmer['id']);
+    // "farmer": 12 (a plain numeric id).
+    final raw = _nonEmpty(item['farmer']);
+    return (raw != null && int.tryParse(raw) != null) ? raw : null;
+  }
+
+  static double? _firstDouble(Map<String, dynamic> json, List<String> keys) {
+    for (final key in keys) {
+      final v = json[key];
+      if (v == null) continue;
+      final d = v is num ? v.toDouble() : double.tryParse(v.toString().trim());
+      if (d != null && d.isFinite) return d;
+    }
+    return null;
+  }
+
+  static DateTime? _parseDay(dynamic v) {
+    final s = _nonEmpty(v);
+    if (s == null) return null;
+    final d = DateTime.tryParse(s);
+    return d == null ? null : DateTime(d.year, d.month, d.day);
+  }
+
+  /// "YYYY-MM" plus an optional "Early/Mid/Late Month" period.
+  static DateTime? _parseMonth(dynamic v, String? period) {
+    final s = _nonEmpty(v);
+    if (s == null) return null;
+    final match = RegExp(r'^(\d{4})-(\d{1,2})$').firstMatch(s);
+    if (match == null) return _parseDay(s);
+    final y = int.parse(match.group(1)!);
+    final m = int.parse(match.group(2)!);
+    if (m < 1 || m > 12) return null;
+    var day = 15;
+    if (period != null && period.contains('Early')) day = 5;
+    if (period != null && period.contains('Late')) day = 25;
+    return DateTime(y, m, day);
   }
 
   static String? _nonEmpty(dynamic v) {

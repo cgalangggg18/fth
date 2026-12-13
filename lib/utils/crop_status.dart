@@ -2,7 +2,15 @@ import 'package:flutter/material.dart';
 import '../services/crop_service.dart';
 
 /// Where a farmer's crop is in its calendar, from a buyer's point of view.
-enum CropStatus { upcoming, growing, ready }
+enum CropStatus {
+  upcoming,
+  growing,
+  ready,
+
+  /// The farmer entered no planting/harvest dates and no growth stage, so
+  /// the app does not guess where the crop is in its season.
+  unscheduled,
+}
 
 extension CropStatusX on CropStatus {
   String get label {
@@ -13,6 +21,8 @@ extension CropStatusX on CropStatus {
         return 'Growing';
       case CropStatus.ready:
         return 'Ready for Harvest';
+      case CropStatus.unscheduled:
+        return 'Not scheduled';
     }
   }
 
@@ -24,6 +34,8 @@ extension CropStatusX on CropStatus {
         return const Color(0xFFF57C00); // orange
       case CropStatus.ready:
         return const Color(0xFF2E7D32); // green
+      case CropStatus.unscheduled:
+        return const Color(0xFF616161); // grey
     }
   }
 
@@ -37,8 +49,13 @@ extension CropStatusX on CropStatus {
         return Icons.spa;
       case CropStatus.ready:
         return Icons.check_circle;
+      case CropStatus.unscheduled:
+        return Icons.event_busy;
     }
   }
+
+  /// Ordering now reserves a harvest that has not happened yet.
+  bool get isPreOrder => this == CropStatus.growing || this == CropStatus.upcoming;
 }
 
 class CropStatusResolver {
@@ -46,6 +63,7 @@ class CropStatusResolver {
   /// calendar dates:
   /// - Ready: stage says ready/harvest, or the expected harvest date has come.
   /// - Upcoming: planting date is still in the future.
+  /// - Not scheduled: no dates and no growth stage at all (nothing to go on).
   /// - Growing: everything in between.
   static CropStatus of(CropData crop, {DateTime? now}) {
     final today = _dateOnly(now ?? DateTime.now());
@@ -65,6 +83,9 @@ class CropStatusResolver {
     }
     if (crop.hasPlantingDate && _dateOnly(crop.plantingDate).isAfter(today)) {
       return CropStatus.upcoming;
+    }
+    if (!crop.hasHarvestDate && !crop.hasPlantingDate && stage.trim().isEmpty) {
+      return CropStatus.unscheduled;
     }
     return CropStatus.growing;
   }

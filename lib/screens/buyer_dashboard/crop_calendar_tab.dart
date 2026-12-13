@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../providers/cart_provider.dart';
 import '../../services/crop_service.dart';
 import '../../utils/crop_status.dart';
 import 'crop_details_screen.dart';
@@ -121,12 +122,16 @@ class _StatusSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // "Not scheduled" only shows when some listing has no calendar at all.
+    final shown = CropStatus.values
+        .where((s) => s != CropStatus.unscheduled || (counts[s] ?? 0) > 0)
+        .toList();
     return Row(
       children: [
-        for (final status in const [CropStatus.ready, CropStatus.growing, CropStatus.upcoming])
+        for (final status in shown)
           Expanded(
             child: Container(
-              margin: EdgeInsets.only(right: status == CropStatus.upcoming ? 0 : 8),
+              margin: EdgeInsets.only(right: status == shown.last ? 0 : 8),
               padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
               decoration: BoxDecoration(
                 color: status.background,
@@ -208,7 +213,16 @@ class _CalendarItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: Colors.grey[600], fontSize: 12),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 2),
+                  Text(
+                    CartProvider.unavailableLabel(crop) ?? '${BuyerFormat.kg(crop.availableKg)} available',
+                    style: TextStyle(
+                      color: CartProvider.unavailableLabel(crop) != null ? Colors.red[700] : Colors.grey[700],
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   _DateRow(
                     icon: Icons.grass,
                     label: 'Planted',

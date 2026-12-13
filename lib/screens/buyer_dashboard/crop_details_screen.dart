@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../services/crop_service.dart';
 import '../../providers/cart_provider.dart';
 import '../../utils/crop_status.dart';
+import 'add_to_cart_sheet.dart';
+import 'cart_screen.dart';
 import 'marketplace_widgets.dart';
 
 class CropDetailsScreen extends StatelessWidget {
@@ -15,6 +17,17 @@ class CropDetailsScreen extends StatelessWidget {
     final status = CropStatusResolver.of(crop);
     final days = CropStatusResolver.daysToHarvest(crop);
     final fmt = DateFormat('MMMM d, yyyy');
+    final cart = Provider.of<CartProvider>(context);
+    final inCartKg = cart.quantityFor(crop.listingId);
+    final unavailable = CartProvider.unavailableLabel(crop);
+    final String availableText;
+    if (!crop.hasAvailableKg) {
+      availableText = 'Not set';
+    } else if (crop.availableKg <= 0) {
+      availableText = 'Sold out';
+    } else {
+      availableText = BuyerFormat.kg(crop.availableKg);
+    }
 
     return Scaffold(
       body: CustomScrollView(
@@ -24,12 +37,28 @@ class CropDetailsScreen extends StatelessWidget {
             pinned: true,
             backgroundColor: Colors.white,
             foregroundColor: Colors.black,
+            actions: [
+              IconButton(
+                tooltip: 'Cart',
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CartScreen()),
+                ),
+                icon: Badge(
+                  isLabelVisible: cart.itemCount > 0,
+                  label: Text('${cart.itemCount}'),
+                  child: const Icon(Icons.shopping_cart_outlined),
+                ),
+              ),
+            ],
             flexibleSpace: FlexibleSpaceBar(
               background: Stack(
                 fit: StackFit.expand,
                 children: [
                   CropPhoto(crop: crop, iconSize: 96),
                   Positioned(left: 16, bottom: 16, child: CropStatusBadge(status: status, solid: true)),
+                  if (unavailable != null)
+                    Positioned(right: 16, bottom: 16, child: UnavailableBadge(label: unavailable)),
                 ],
               ),
             ),
@@ -50,10 +79,10 @@ class CropDetailsScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(
-                            '₱${crop.price.toStringAsFixed(2)}',
+                            BuyerFormat.peso(crop.price),
                             style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.orange),
                           ),
-                          Text('per ${crop.unit}', style: TextStyle(color: Colors.grey[600], fontSize: 13)),
+                          Text('per kg', style: TextStyle(color: Colors.grey[600], fontSize: 13)),
                         ],
                       ),
                     ],
@@ -87,9 +116,13 @@ class CropDetailsScreen extends StatelessWidget {
                         value: crop.hasHarvestDate ? fmt.format(crop.harvestDate) : 'Not set',
                         valueColor: status.color,
                       ),
-                      if (crop.hasHarvestDate)
+                      if (crop.hasHarvestDate && crop.harvestPeriod.trim().isNotEmpty)
                         _DetailRow(icon: Icons.wb_sunny_outlined, label: 'Harvest period', value: crop.harvestPeriod),
-                      _DetailRow(icon: Icons.timeline, label: 'Growth stage', value: crop.growthStage),
+                      _DetailRow(
+                        icon: Icons.timeline,
+                        label: 'Growth stage',
+                        value: crop.growthStage.trim().isEmpty ? 'Not set' : crop.growthStage,
+                      ),
                       if (days != null && status != CropStatus.ready)
                         _DetailRow(
                           icon: Icons.hourglass_bottom,
@@ -107,14 +140,28 @@ class CropDetailsScreen extends StatelessWidget {
                       _DetailRow(
                         icon: Icons.inventory_2_outlined,
                         label: 'Available quantity',
-                        value: '${crop.stockQuantity} ${crop.unit}',
+                        value: availableText,
+                        valueColor: unavailable != null ? Colors.red[700] : null,
                       ),
+                      if (crop.expectedQuantityKg != null && crop.expectedQuantityKg! > 0)
+                        _DetailRow(
+                          icon: Icons.agriculture_outlined,
+                          label: 'Expected harvest qty',
+                          value: BuyerFormat.kg(crop.expectedQuantityKg!),
+                        ),
                       if (crop.batchNumber.isNotEmpty)
                         _DetailRow(icon: Icons.qr_code_2, label: 'Batch number', value: crop.batchNumber),
+                      if (inCartKg > 0)
+                        _DetailRow(
+                          icon: Icons.shopping_cart_outlined,
+                          label: 'In your cart',
+                          value: BuyerFormat.kg(inCartKg),
+                          valueColor: Colors.orange[800],
+                        ),
                     ],
                   ),
 
-                  if (status != CropStatus.ready)
+                  if (status != CropStatus.ready && unavailable == null)
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -127,7 +174,9 @@ class CropDetailsScreen extends StatelessWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'This crop is not harvested yet. Ordering now reserves it for the expected harvest.',
+                              crop.hasHarvestDate
+                                  ? 'This crop is not harvested yet. Ordering now reserves it for the expected harvest.'
+                                  : 'The farmer has not set a harvest date yet. Ordering now reserves the listed stock.',
                               style: TextStyle(color: status.color, fontSize: 12.5),
                             ),
                           ),
@@ -147,22 +196,40 @@ class CropDetailsScreen extends StatelessWidget {
             color: Colors.white,
             boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10)],
           ),
-          child: ElevatedButton(
-            onPressed: () {
-              Provider.of<CartProvider>(context, listen: false).addItem(crop);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('${crop.name} added to cart')),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.orange,
-              minimumSize: const Size(double.infinity, 50),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            child: Text(
-              status == CropStatus.ready ? 'ADD TO CART' : 'PRE-ORDER',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (unavailable != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    CartProvider.unavailableReason(crop) ?? unavailable,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.red[700], fontSize: 12.5),
+                  ),
+                ),
+              ElevatedButton(
+                onPressed: unavailable != null ? null : () => showAddToCartSheet(context, crop),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.orange,
+                  disabledBackgroundColor: Colors.grey[300],
+                  minimumSize: const Size(double.infinity, 50),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: Text(
+                  unavailable != null
+                      ? unavailable.toUpperCase()
+                      : (inCartKg > 0
+                          ? 'IN CART: ${BuyerFormat.kg(inCartKg)} • CHANGE'
+                          : (status.isPreOrder ? 'PRE-ORDER' : 'ADD TO CART')),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: unavailable != null ? Colors.grey[600] : Colors.white,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
