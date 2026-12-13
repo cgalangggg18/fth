@@ -295,7 +295,7 @@ class _BrowseCropsTabState extends State<BrowseCropsTab> {
       padding: const EdgeInsets.all(16),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        childAspectRatio: 0.56,
+        childAspectRatio: 0.52,
         crossAxisSpacing: 14,
         mainAxisSpacing: 14,
       ),
@@ -356,9 +356,9 @@ class CropCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = CropStatusResolver.of(crop);
-    final harvestText = crop.hasHarvestDate
-        ? 'Harvest ${DateFormat('MMM d, yyyy').format(crop.harvestDate)}'
-        : 'Harvest date not set';
+    final fmt = DateFormat('MMM d, yyyy');
+    final plantedText = crop.hasPlantingDate ? fmt.format(crop.plantingDate) : 'Not set';
+    final harvestText = crop.hasHarvestDate ? fmt.format(crop.harvestDate) : 'Not set';
 
     return GestureDetector(
       onTap: () {
@@ -401,10 +401,11 @@ class CropCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 4),
-                  _InfoLine(icon: Icons.person_outline, text: crop.farmerName ?? crop.farmName ?? 'Local farmer'),
-                  _InfoLine(icon: Icons.place_outlined, text: crop.farmLocation ?? 'Location not provided'),
+                  _InfoLine(icon: Icons.person_outline, text: 'Farmer: ${crop.farmerName ?? crop.farmName ?? 'Not provided'}'),
+                  _InfoLine(icon: Icons.place_outlined, text: 'Location: ${crop.farmLocation ?? 'Not provided'}'),
+                  _InfoLine(icon: Icons.grass, text: 'Planted: $plantedText'),
+                  _InfoLine(icon: Icons.event_outlined, text: 'Harvest: $harvestText', color: status.color),
                   _InfoLine(icon: Icons.inventory_2_outlined, text: '${crop.stockQuantity} ${crop.unit} available'),
-                  _InfoLine(icon: Icons.event_outlined, text: harvestText, color: status.color),
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
