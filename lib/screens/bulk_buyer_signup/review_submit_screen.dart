@@ -50,6 +50,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
           context,
           MaterialPageRoute(
             builder: (context) => MailboxVerificationScreen(
+              isBusiness: true,
               phoneNumber: model.mobileNumber ?? '',
             ),
           ),
@@ -62,6 +63,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
             context,
             MaterialPageRoute(
               builder: (context) => MailboxVerificationScreen(
+                isBusiness: true,
                 phoneNumber: model.mobileNumber ?? '',
               ),
             ),

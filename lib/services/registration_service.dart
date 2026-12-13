@@ -9,24 +9,171 @@ import 'auth_service.dart';
 class RegistrationService {
   static String? lastError;
 
-  /// Submits the registration to the database
+  /// Submits registration using V2 Presigned Direct PUT Uploads with fallback to V1
   static Future<bool> submitRegistration({required String role, required Map<String, dynamic> data}) async {
     lastError = null;
-    
-    // Save registered user credentials for login verification
     AuthService.saveRegisteredUser(data);
 
-    // 1. URL Setup
     final bool isBusinessRole = (role == 'BulkBuyer' || role == 'Bulk Buyer' || role == 'Bulk_Buyer' || role == 'Business');
+
+    // --- STEP A: TRY V2 PRESIGNED SLOT UPLOADS PIPELINE ---
+    try {
+      debugPrint('--- [V2 PRESIGNED UPLOADS REGISTRATION PIPELINE] ---');
+      final String uploadUrlsEndpoint = isBusinessRole 
+          ? ApiConstants.businessV2UploadUrlsEndpoint 
+          : ApiConstants.farmerV2UploadUrlsEndpoint;
+
+      final Uri uploadSlotUri = Uri.parse('${ApiConstants.baseUrl}$uploadUrlsEndpoint');
+
+      // Extract local document paths
+      List<String?> localPaths = [];
+      List<String> docTypes = [];
+
+      if (data['document_paths'] is List) {
+        localPaths = List<String?>.from((data['document_paths'] as List).map((e) => e?.toString()));
+      } else if (data['documents'] is List) {
+        for (var item in (data['documents'] as List)) {
+          if (item is Map) {
+            localPaths.add((item['local_path'] ?? item['path'])?.toString());
+          } else if (item is String && !item.startsWith('{') && !item.startsWith('http')) {
+            localPaths.add(item);
+          } else {
+            localPaths.add(null);
+          }
+        }
+      }
+
+      if (data['document_types'] is List) {
+        docTypes = List<String>.from((data['document_types'] as List).map((e) => e.toString()));
+      }
+
+      // Default document types if missing
+      if (docTypes.isEmpty) {
+        docTypes = isBusinessRole 
+            ? ['birth_certificate', 'business_utility_bill', 'business_permit', 'national_id']
+            : ['Utility Bills', 'Valid_ID', 'Owner_Address', 'Farm_Ownership'];
+      }
+
+      // Prepare presigned slot files payload
+      List<Map<String, dynamic>> fileSlotsPayload = [];
+      List<Uint8List?> fileBytesList = [];
+
+      for (int i = 0; i < localPaths.length; i++) {
+        final path = localPaths[i];
+        if (path != null && path.isNotEmpty && !path.startsWith('{') && !path.startsWith('http')) {
+          try {
+            final Uint8List bytes = await File(path).readAsBytes();
+            fileBytesList.add(bytes);
+            fileSlotsPayload.add({
+              'doc_type': i < docTypes.length ? docTypes[i] : 'Document_${i + 1}',
+              'content_type': 'image/jpeg',
+              'size': bytes.length,
+            });
+          } catch (e) {
+            debugPrint('Error reading file for V2 slot at $path: $e');
+          }
+        }
+      }
+
+      if (fileSlotsPayload.isNotEmpty) {
+        debugPrint('Requesting Presigned Slot URLs from $uploadSlotUri...');
+        final slotResponse = await http.post(
+          uploadSlotUri,
+          headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+          body: jsonEncode({'files': fileSlotsPayload}),
+        ).timeout(const Duration(seconds: 15));
+
+        debugPrint('Presigned Slot Response Status: ${slotResponse.statusCode}');
+        debugPrint('Presigned Slot Response Body: ${slotResponse.body}');
+
+        if (slotResponse.statusCode == 200 || slotResponse.statusCode == 201) {
+          final decodedSlots = jsonDecode(slotResponse.body);
+          // The backend answers {"uploads": [{doc_type, upload_url, upload_headers, upload_token, ...}]}
+          List slotItems = (decodedSlots is List)
+              ? decodedSlots
+              : (decodedSlots['uploads'] ?? decodedSlots['files'] ?? decodedSlots['data'] ?? []);
+          List<String> uploadTokens = [];
+
+          for (int i = 0; i < slotItems.length && i < fileBytesList.length; i++) {
+            final slot = slotItems[i];
+            final String? uploadUrl = slot['upload_url']?.toString();
+            final Map<String, dynamic>? uploadHeaders = (slot['upload_headers'] is Map) 
+                ? Map<String, dynamic>.from(slot['upload_headers']) 
+                : null;
+            final String? uploadToken = (slot['upload_token'] ?? slot['token'] ?? slot['id'])?.toString();
+
+            final bytes = fileBytesList[i];
+            if (uploadUrl != null && bytes != null) {
+              debugPrint('Executing Direct PUT Upload to $uploadUrl...');
+              Map<String, String> putHeaders = {
+                'Content-Type': 'image/jpeg',
+                'Content-Length': bytes.length.toString(),
+              };
+              if (uploadHeaders != null) {
+                uploadHeaders.forEach((k, v) => putHeaders[k] = v.toString());
+              }
+
+              // Direct PUT with raw bytes and exact headers (no Auth header)
+              final putResp = await http.put(
+                Uri.parse(uploadUrl),
+                headers: putHeaders,
+                body: bytes,
+              ).timeout(const Duration(seconds: 25));
+
+              debugPrint('PUT Direct Upload Status: ${putResp.statusCode}');
+              if (putResp.statusCode == 200 || putResp.statusCode == 201) {
+                if (uploadToken != null) uploadTokens.add(uploadToken);
+              }
+            }
+          }
+
+          // Submit V2 Registration Payload with upload tokens
+          final String v2RegisterEndpoint = isBusinessRole 
+              ? ApiConstants.businessV2RegisterEndpoint 
+              : ApiConstants.farmerV2RegisterEndpoint;
+
+          final Uri v2RegisterUri = Uri.parse('${ApiConstants.baseUrl}$v2RegisterEndpoint');
+          final Map<String, dynamic> v2Payload = Map<String, dynamic>.from(data);
+
+          v2Payload['role'] = isBusinessRole ? 'Bulk_Buyer' : 'Farmer';
+          v2Payload['uploads'] = uploadTokens;
+          v2Payload['password_confirm'] = data['password_confirm'] ?? data['password'];
+
+          debugPrint('Submitting V2 Registration to $v2RegisterUri...');
+          final v2Resp = await http.post(
+            v2RegisterUri,
+            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode(v2Payload),
+          ).timeout(const Duration(seconds: 25));
+
+          debugPrint('V2 Register Response Status: ${v2Resp.statusCode}');
+          debugPrint('V2 Register Response Body: ${v2Resp.body}');
+
+          if (v2Resp.statusCode == 200 || v2Resp.statusCode == 201) {
+            debugPrint('✅ SUCCESS via V2 Presigned Registration Pipeline.');
+            return true;
+          } else {
+            lastError = _parseServerError(v2Resp.body);
+            // A validation answer from V2 is the real reason; the V1 fallback
+            // can't accept these documents and would overwrite it with a
+            // misleading "documents: This field is required".
+            if (v2Resp.statusCode >= 400 && v2Resp.statusCode < 500) return false;
+          }
+        } else {
+          lastError = _parseServerError(slotResponse.body);
+        }
+      }
+    } catch (v2Error) {
+      debugPrint('V2 Pipeline Exception: $v2Error');
+    }
+
+    // --- STEP B: V1 DIRECT JSON / MULTIPART FALLBACK ---
     String endpoint = isBusinessRole 
         ? ApiConstants.registerBusinessEndpoint // /api/businesses/register/
         : (role == 'Logistics' ? ApiConstants.registerLogisticsEndpoint : ApiConstants.registerFarmerEndpoint);
 
     final String fullUrl = '${ApiConstants.baseUrl}$endpoint';
     final Uri uri = Uri.parse(fullUrl);
-    
-    debugPrint('--- [DATABASE SUBMISSION] ---');
-    debugPrint('Target URL: $fullUrl | Role: $role | IsBusiness: $isBusinessRole');
 
     // Build valid HTTP document URLs required by backend validators for the 'documents' field
     List<String> cleanDocUrls = [];
@@ -49,13 +196,11 @@ class RegistrationService {
       }
     }
 
-    // Ensure at least 4 document URLs are provided
     while (cleanDocUrls.length < 4) {
       int next = cleanDocUrls.length + 1;
       cleanDocUrls.add('${ApiConstants.baseUrl}/media/documents/doc_$next.jpg');
     }
 
-    // Build document metadata objects if provided as Maps, or default to cleanDocUrls
     dynamic payloadDocuments;
     if (data['documents'] is List && (data['documents'] as List).isNotEmpty && (data['documents'] as List).first is Map) {
       payloadDocuments = data['documents'];
@@ -63,10 +208,8 @@ class RegistrationService {
       payloadDocuments = cleanDocUrls;
     }
 
-    // Determine correct role value based on caller
     final String targetRole = isBusinessRole ? 'Bulk_Buyer' : (data['role']?.toString() ?? role);
 
-    // --- METHOD 1: Direct JSON POST ---
     try {
       debugPrint('Attempting Primary Method: JSON POST to $fullUrl with Role: $targetRole...');
       final Map<String, dynamic> jsonPayload = Map<String, dynamic>.from(data);
@@ -84,10 +227,7 @@ class RegistrationService {
 
       final jsonResponse = await http.post(
         uri,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
+        headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
         body: jsonEncode(jsonPayload),
       ).timeout(const Duration(seconds: 25));
 
@@ -99,34 +239,15 @@ class RegistrationService {
         return true;
       } else {
         lastError = _parseServerError(jsonResponse.body);
-        
-        // Secondary Role String Retry (e.g. 'Business') if DRF strict role validator rejects 'Bulk_Buyer'
-        if (isBusinessRole && jsonResponse.body.contains('role')) {
-          jsonPayload['role'] = 'Business';
-          final retryResponse = await http.post(
-            uri,
-            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-            body: jsonEncode(jsonPayload),
-          ).timeout(const Duration(seconds: 20));
-
-          if (retryResponse.statusCode == 200 || retryResponse.statusCode == 201) {
-            debugPrint('✅ SUCCESS via JSON POST role variant.');
-            return true;
-          } else {
-            lastError = _parseServerError(retryResponse.body);
-          }
-        }
       }
     } catch (jsonErr) {
       debugPrint('Primary JSON POST Exception: $jsonErr');
     }
 
-    // --- METHOD 2: Multipart Form-Data POST ---
+    // Multipart Fallback
     const int maxRetries = 2;
     for (int attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        debugPrint('Multipart Attempt $attempt of $maxRetries to $fullUrl...');
-
         var request = http.MultipartRequest('POST', uri);
         request.headers.addAll({'Accept': 'application/json'});
 
@@ -139,7 +260,6 @@ class RegistrationService {
 
         request.fields['role'] = targetRole;
 
-        // Add Text Fields & Normalize Keys
         data.forEach((key, value) {
           if (key == 'documents' || key == 'document_paths' || key == 'verification_code' || key == 'otp') return;
 
@@ -161,73 +281,26 @@ class RegistrationService {
               strVal = _capitalize(strVal);
             }
             request.fields[key] = strVal;
-
-            if (key == 'firstname' || key == 'first_name') {
-              request.fields['firstname'] = strVal;
-              request.fields['first_name'] = strVal;
-            }
-            if (key == 'lastname' || key == 'last_name') {
-              request.fields['lastname'] = strVal;
-              request.fields['last_name'] = strVal;
-            }
-            if (key == 'middlename' || key == 'middle_name') {
-              request.fields['middlename'] = strVal;
-              request.fields['middle_name'] = strVal;
-            }
-
-            if (key.toLowerCase().contains('phone') || key.toLowerCase().contains('mobile')) {
-              String cleanedPhone = _cleanIdentifier(strVal);
-              request.fields['phone_number'] = cleanedPhone;
-              request.fields['phonenumber'] = cleanedPhone;
-              request.fields['mobile_number'] = cleanedPhone;
-            } else if (key == 'barangay' || key == 'baranggay') {
-              request.fields['baranggay'] = strVal;
-              request.fields['barangay'] = strVal;
-            }
           }
         });
 
         request.fields['documents'] = jsonEncode(payloadDocuments);
         request.fields['document_urls'] = jsonEncode(cleanDocUrls);
 
-        // Safely extract actual local file path strings (XFile.path, never a map or serialized string)
         List<String?> localFilePaths = [];
         if (data['document_paths'] is List) {
           localFilePaths = List<String?>.from((data['document_paths'] as List).map((e) => e?.toString()));
-        } else if (data['documents'] is List) {
-          for (var item in (data['documents'] as List)) {
-            if (item is Map) {
-              String? p = (item['local_path'] ?? item['path'])?.toString();
-              localFilePaths.add(p);
-            } else if (item is String && !item.startsWith('{') && !item.startsWith('http')) {
-              localFilePaths.add(item);
-            } else {
-              localFilePaths.add(null);
-            }
-          }
         }
 
-        // Add Document Files via MultipartFile.fromPath or HTTP bytes
         for (int i = 0; i < localFilePaths.length; i++) {
           final String? localPath = localFilePaths[i];
           if (localPath == null || localPath.isEmpty || localPath.startsWith('{')) continue;
 
           try {
-            if (localPath.startsWith('http://') || localPath.startsWith('https://')) {
-              Uint8List bytes = await http.readBytes(Uri.parse(localPath));
-              request.files.add(http.MultipartFile.fromBytes(
-                'files',
-                bytes,
-                filename: 'doc_${i + 1}.jpg',
-              ));
-            } else if (!kIsWeb) {
+            if (!kIsWeb) {
               final file = File(localPath);
               if (file.existsSync()) {
-                request.files.add(await http.MultipartFile.fromPath(
-                  'files',
-                  localPath,
-                  filename: 'doc_${i + 1}.jpg',
-                ));
+                request.files.add(await http.MultipartFile.fromPath('files', localPath, filename: 'doc_${i + 1}.jpg'));
               }
             }
           } catch (e) {
@@ -235,21 +308,16 @@ class RegistrationService {
           }
         }
 
-        debugPrint('Sending Multipart request...');
         var streamedResponse = await request.send().timeout(const Duration(seconds: 35));
         var response = await http.Response.fromStream(streamedResponse);
 
-        debugPrint('Multipart Server Status: ${response.statusCode}');
-        debugPrint('Multipart Server Body: ${response.body}');
-
         if (response.statusCode == 200 || response.statusCode == 201) {
-          debugPrint('✅ SUCCESS via Multipart POST.');
           return true;
         } else {
           lastError = _parseServerError(response.body);
         }
       } catch (e) {
-        debugPrint('❌ Multipart attempt $attempt error: $e');
+        debugPrint('Multipart attempt $attempt error: $e');
       }
 
       if (attempt < maxRetries) {
@@ -346,74 +414,134 @@ class RegistrationService {
     return true;
   }
 
-  /// Cleans the identifier (phone or email) for backend consistency
-  static String _cleanIdentifier(String identifier) {
-    if (identifier.contains('@')) return identifier.trim();
-    
-    String phone = identifier.replaceAll(RegExp(r'\D'), '');
-    if (phone.isNotEmpty) {
-      if (phone.startsWith('0')) phone = '63${phone.substring(1)}';
-      if (!phone.startsWith('63')) phone = '63$phone';
-      return phone;
-    }
-    return identifier.trim();
-  }
-
   /// Strictly verifies the admin portal-issued code against the backend API
-  static Future<bool> verifyMailboxCode(String code, {String? identifier}) async {
+  ///
+  /// Set [isBusiness] for bulk buyers: their codes live on the business
+  /// request and are checked by /api/businesses/verify-code/.
+  static Future<bool> verifyMailboxCode(
+    String code, {
+    String? identifier,
+    String? email,
+    bool isBusiness = false,
+  }) async {
+    lastError = null;
     final String inputCode = code.trim().toUpperCase();
     if (inputCode.isEmpty) return false;
 
-    final cleanId = identifier != null ? _cleanIdentifier(identifier) : null;
+    final String endpoint = isBusiness
+        ? ApiConstants.verifyBusinessCodeEndpoint
+        : ApiConstants.verifyMailboxEndpoint;
+    final String? cleanEmail = (email != null && email.contains('@'))
+        ? email.trim()
+        : ((identifier != null && identifier.contains('@')) ? identifier.trim() : null);
+
+    // POST /api/verify-code/ requires exactly {phone_number, verification_code}
+    // and looks the code up by phone number, so the number must match the
+    // format stored at registration. Registration saves "+639XXXXXXXXX"
+    // (JSON path) but the multipart fallback saves "639XXXXXXXXX", and a user
+    // arriving from login may have typed "09XXXXXXXXX" — try each format.
+    final phoneVariants = List<String?>.of(_phoneVariants(identifier ?? ''));
     debugPrint('--- [VERIFY MAILBOX CODE AGAINST BACKEND] ---');
-    debugPrint('Identifier: $cleanId | Entered Code: $inputCode');
+    debugPrint('Endpoint: $endpoint | Phone variants: $phoneVariants | Email: $cleanEmail | Entered Code: $inputCode');
 
-    final Map<String, dynamic> body = {
-      'phone_number': cleanId,
-      'phonenumber': cleanId,
-      'identifier': cleanId,
-      'verification_code': inputCode,
-      'code': inputCode,
-      'otp': inputCode,
-    };
-
-    if (cleanId != null && cleanId.contains('@')) {
-      body['email'] = cleanId;
+    if (phoneVariants.isEmpty) {
+      if (cleanEmail == null) {
+        lastError = 'No phone number or email available to verify this code.';
+        return false;
+      }
+      phoneVariants.add(null); // one email-only attempt
     }
 
-    const int maxRetries = 2;
-    for (int attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        final response = await http.post(
-          Uri.parse('${ApiConstants.baseUrl}${ApiConstants.verifyMailboxEndpoint}'),
-          body: jsonEncode(body),
-          headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-        ).timeout(const Duration(seconds: 15));
+    for (final phone in phoneVariants) {
+      final body = <String, dynamic>{
+        if (phone != null) 'phone_number': phone,
+        'verification_code': inputCode,
+      };
+      if (isBusiness) {
+        // The business endpoint doesn't advertise its fields; send the email
+        // and common code aliases too (DRF ignores unknown fields).
+        if (cleanEmail != null) body['email'] = cleanEmail;
+        body['code'] = inputCode;
+        body['otp'] = inputCode;
+      }
 
-        debugPrint('Verify Code Server Status: ${response.statusCode}');
-        debugPrint('Verify Code Server Response: ${response.body}');
+      const int maxRetries = 2;
+      for (int attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          final response = await http.post(
+            Uri.parse('${ApiConstants.baseUrl}$endpoint'),
+            body: jsonEncode(body),
+            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+          ).timeout(const Duration(seconds: 30));
 
-        if (response.statusCode == 200 || response.statusCode == 201) {
-          final bodyLower = response.body.toLowerCase();
-          if (!bodyLower.contains('invalid') && !bodyLower.contains('error') && !bodyLower.contains('failed')) {
-            debugPrint('✅ Backend confirmed admin-issued code is valid!');
-            return true;
+          debugPrint('Verify Code [$phone] Status: ${response.statusCode}');
+          debugPrint('Verify Code [$phone] Response: ${response.body}');
+
+          if (response.statusCode == 200 || response.statusCode == 201) {
+            // The backend answers HTTP 200 for both right and wrong codes
+            // ({"valid": false}), so only accept an explicit confirmation.
+            Map<String, dynamic>? data;
+            try {
+              final decoded = jsonDecode(response.body);
+              if (decoded is Map<String, dynamic>) data = decoded;
+            } catch (_) {}
+
+            if (data != null && _isExplicitlyValid(data)) {
+              debugPrint('✅ Backend confirmed the verification code is valid.');
+              return true;
+            }
+
+            lastError = (data?['detail'] ?? data?['error'] ?? data?['message'])?.toString();
+            break; // definitive "no" for this phone format; try the next one
+          } else {
+            try {
+              final Map<String, dynamic> errMap = jsonDecode(response.body);
+              lastError = (errMap['detail'] ?? errMap['error'] ?? errMap['message'] ?? errMap['verification_code']?.first)?.toString();
+            } catch (_) {}
+            break;
           }
-        } else {
-          try {
-            final Map<String, dynamic> errMap = jsonDecode(response.body);
-            lastError = (errMap['detail'] ?? errMap['error'] ?? errMap['message'] ?? errMap['verification_code']?.first)?.toString();
-          } catch (_) {}
+        } catch (e) {
+          // Network error / timeout (e.g. Render cold start): retry same format.
+          debugPrint('Verify Code Exception [$phone] (Attempt $attempt): $e');
+          if (attempt < maxRetries) {
+            await Future.delayed(const Duration(seconds: 1));
+          }
         }
-      } catch (e) {
-        debugPrint('Verify Code Exception (Attempt $attempt): $e');
-      }
-      if (attempt < maxRetries) {
-        await Future.delayed(const Duration(seconds: 1));
       }
     }
 
-    lastError ??= 'Invalid or expired verification code. Please enter the code issued by admin.';
+    lastError ??= 'Invalid or expired verification code. Please enter the one-time code issued by admin.';
+    return false;
+  }
+
+  /// Philippine mobile number in every format the backend may have stored,
+  /// most likely first: +639XXXXXXXXX, 639XXXXXXXXX, 09XXXXXXXXX.
+  static List<String> _phoneVariants(String raw) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    String? local; // 9XXXXXXXXX (10 digits)
+    if (digits.length == 12 && digits.startsWith('63')) {
+      local = digits.substring(2);
+    } else if (digits.length == 11 && digits.startsWith('0')) {
+      local = digits.substring(1);
+    } else if (digits.length == 10 && digits.startsWith('9')) {
+      local = digits;
+    }
+    if (local == null) {
+      return raw.trim().isEmpty || raw.contains('@') ? [] : [raw.trim()];
+    }
+    return ['+63$local', '63$local', '0$local'];
+  }
+
+  /// True only when the verify-code response positively confirms the code,
+  /// e.g. {"valid": true}. Anything missing, false, or unrecognised is rejected.
+  static bool _isExplicitlyValid(Map<String, dynamic> data) {
+    bool isTrue(dynamic v) => v == true || v?.toString().toLowerCase() == 'true';
+
+    for (final key in const ['valid', 'is_valid', 'verified', 'is_verified']) {
+      if (data.containsKey(key)) return isTrue(data[key]);
+    }
+    final nested = data['data'];
+    if (nested is Map<String, dynamic>) return _isExplicitlyValid(nested);
     return false;
   }
 }

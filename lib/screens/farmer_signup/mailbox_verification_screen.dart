@@ -6,12 +6,14 @@ import 'approval_success_screen.dart';
 
 class MailboxVerificationScreen extends StatefulWidget {
   final bool isLogistics;
+  final bool isBusiness;
   final String? phoneNumber;
   final String? email;
 
   const MailboxVerificationScreen({
     super.key,
     this.isLogistics = false,
+    this.isBusiness = false,
     this.phoneNumber,
     this.email,
   });
@@ -74,11 +76,12 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
 
     final targetIdentifier = widget.phoneNumber ?? widget.email;
 
-    // Strict backend verification against POST /api/farmers/verify-code/
+    // Backend verification against POST /api/farmers/verify-code/
+    // (or /api/businesses/verify-code/ for bulk buyers)
     final bool isCodeValid = await RegistrationService.verifyMailboxCode(
       code,
       identifier: targetIdentifier,
-      isBusiness: false,
+      isBusiness: widget.isBusiness,
     );
 
     if (!mounted) return;

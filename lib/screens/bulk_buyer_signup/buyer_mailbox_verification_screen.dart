@@ -93,7 +93,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
       );
     } else {
       setState(() {
-        _errorMessage = l10n?.translate('invalid_code') ?? 'Invalid or expired verification code. Please check your SMS or email.';
+        _errorMessage = RegistrationService.lastError ?? l10n?.translate('invalid_code') ?? 'Invalid or expired verification code. Please check your SMS or email.';
       });
     }
   }
