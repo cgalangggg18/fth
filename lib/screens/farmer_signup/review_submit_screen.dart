@@ -5,6 +5,7 @@ import '../../providers/farmer_registration_provider.dart';
 import '../../services/registration_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/api_constants.dart';
+import '../../utils/number_input.dart';
 import '../authentication_screen.dart';
 import 'mailbox_verification_screen.dart';
 
@@ -19,9 +20,30 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
   bool _isSubmitting = false;
 
   Future<void> _handleSubmit(FarmerRegistrationProvider provider) async {
+    final missingDocs = provider.model.missingDocumentTypes;
+    debugPrint('[FarmerReview] document paths by type: ${provider.model.documentPathsByType}');
+    if (missingDocs.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('All 5 documents are required. Missing: ${missingDocs.join(', ')}'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     if (!provider.model.isComplete) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please complete all required fields and upload all documents.')),
+      );
+      return;
+    }
+    // Last check before sending: the farm size must still be 0.1 to 1000 hectares.
+    if (FarmSizeInput.check(provider.model.farmSize) != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context)!.translate('farm_size_invalid')),
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
@@ -31,7 +53,8 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
     final authService = AuthService();
     final otpSent = await authService.sendOTP(provider.model.phoneNumber);
 
-    if (!otpSent && mounted) {
+    if (!otpSent) {
+      if (!mounted) return;
       setState(() => _isSubmitting = false);
       final l10n = AppLocalizations.of(context)!;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -47,6 +70,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
       role: 'Farmer',
       data: provider.model.toJson(),
     );
+    if (!mounted) return;
     setState(() => _isSubmitting = false);
 
     if (success) {
@@ -120,13 +144,17 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
     final provider = Provider.of<FarmerRegistrationProvider>(context);
     final model = provider.model;
 
-    return Scaffold(
+    // Going back while the application is being sent would hide the result,
+    // so back is blocked until the server answers.
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () => Navigator.pop(context),
+          onPressed: _isSubmitting ? null : () => Navigator.pop(context),
         ),
         title: Text(
           l10n.translate('step_x_of_y').replaceAll('{current}', '4').replaceAll('{total}', '5') + ' . ' + l10n.translate('step_farmers'),
@@ -228,6 +256,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                       _buildDocumentRow(l10n.translate('valid_id'), model.validIDUploaded, l10n),
                       _buildDocumentRow(l10n.translate('owners_address'), model.ownersAddressDocUploaded, l10n),
                       _buildDocumentRow(l10n.translate('farm_ownership_docs'), model.ownershipDocsUploaded, l10n),
+                      _buildDocumentRow(l10n.translate('profile_photo'), model.profilePhotoUploaded, l10n),
                     ],
                   ),
                 ),
@@ -264,6 +293,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
               child: const Center(child: CircularProgressIndicator()),
             ),
         ],
+      ),
       ),
     );
   }

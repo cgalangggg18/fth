@@ -31,6 +31,17 @@ class _LineResult {
   const _LineResult({required this.name, required this.kg, required this.placed, required this.message});
 }
 
+/// Earliest delivery date the server accepts. It refuses dates before its
+/// own today, and it runs on UTC, so this is the later of the phone's date
+/// and the UTC date (in the Philippines that is simply today).
+DateTime _earliestDeliveryDate() {
+  final now = DateTime.now();
+  final local = DateUtils.dateOnly(now);
+  final utc = now.toUtc();
+  final server = DateTime(utc.year, utc.month, utc.day);
+  return server.isAfter(local) ? server : local;
+}
+
 class _CartScreenState extends State<CartScreen> {
   final BuyerOrderService _service = BuyerOrderService.instance;
 
@@ -87,6 +98,7 @@ class _CartScreenState extends State<CartScreen> {
     final orders = Provider.of<OrderProvider>(context, listen: false);
     final lines = cart.lines;
     if (lines.isEmpty) return;
+    if (!_deliveryDatesStillValid(lines)) return;
 
     setState(() {
       _placing = true;
@@ -320,21 +332,47 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   Future<void> _pickDate(CartItem item, DateTime? suggestion) async {
-    final today = DateUtils.dateOnly(DateTime.now());
-    final last = DateTime(today.year + 2, today.month, today.day);
-    var initial = item.deliveryDate ?? suggestion ?? today;
-    if (initial.isBefore(today)) initial = today;
+    final first = _earliestDeliveryDate();
+    final last = DateTime(first.year + 2, first.month, first.day);
+    // showDatePicker asserts if initialDate is outside first..last.
+    var initial = item.deliveryDate ?? suggestion ?? first;
+    if (initial.isBefore(first)) initial = first;
     if (initial.isAfter(last)) initial = last;
     final cart = Provider.of<CartProvider>(context, listen: false);
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: today,
+      firstDate: first,
       lastDate: last,
       helpText: 'Requested delivery date',
     );
     if (picked == null || !mounted) return;
-    cart.setDeliveryDate(item.listingId, picked);
+    _setDeliveryDate(cart, item.listingId, picked);
+  }
+
+  /// Saves the line's delivery date and drops its old date error.
+  void _setDeliveryDate(CartProvider cart, String listingId, DateTime? date) {
+    cart.setDeliveryDate(listingId, date);
+    if (_lineErrors.containsKey(listingId)) setState(() => _lineErrors.remove(listingId));
+  }
+
+  /// The server refuses delivery dates in the past. A date picked earlier
+  /// may have passed since, so check every line before sending anything.
+  /// Returns false (and marks the lines) when a date must be changed.
+  bool _deliveryDatesStillValid(List<CartItem> lines) {
+    final earliest = _earliestDeliveryDate();
+    final passed = lines.where((l) => l.deliveryDate != null && l.deliveryDate!.isBefore(earliest)).toList();
+    if (passed.isEmpty) return true;
+    setState(() {
+      for (final line in passed) {
+        _lineErrors[line.listingId] =
+            'The delivery date ${BuyerFormat.date(line.deliveryDate!)} has passed. Pick a new date or clear it.';
+      }
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Change the delivery dates marked in red, then place your order again.')));
+    return false;
   }
 
   // ---------------------------------------------------------------------------
@@ -399,7 +437,7 @@ class _CartScreenState extends State<CartScreen> {
                               cart.removeItem(item.listingId);
                             },
                             onPickDate: (suggestion) => _pickDate(item, suggestion),
-                            onSetDate: (date) => cart.setDeliveryDate(item.listingId, date),
+                            onSetDate: (date) => _setDeliveryDate(cart, item.listingId, date),
                           ),
                         _buildDeliveryCompanySection(),
                       ],
@@ -670,8 +708,8 @@ class _CartLineTileState extends State<_CartLineTile> {
     final max = CartProvider.maxKgFor(crop);
     final status = CropStatusResolver.of(crop);
     final seller = [crop.farmerName, crop.farmName].whereType<String>().toSet().join(' • ');
-    final today = DateUtils.dateOnly(DateTime.now());
-    final DateTime? suggestion = (status != CropStatus.ready && crop.hasHarvestDate && !crop.harvestDate.isBefore(today))
+    final earliest = _earliestDeliveryDate();
+    final DateTime? suggestion = (status != CropStatus.ready && crop.hasHarvestDate && !crop.harvestDate.isBefore(earliest))
         ? crop.harvestDate
         : null;
 

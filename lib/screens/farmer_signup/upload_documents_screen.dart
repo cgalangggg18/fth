@@ -125,8 +125,11 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
     );
   }
 
-  Future<void> _pickFile(BuildContext context, bool isPdf, Function(String?) onFilePicked) async {
-    final XFile? image = await _picker.pickImage(source: ImageSource.camera);
+  Future<void> _pickFile(BuildContext context, bool isPdf, Function(String?) onFilePicked, {bool selfie = false}) async {
+    final XFile? image = await _picker.pickImage(
+      source: ImageSource.camera,
+      preferredCameraDevice: selfie ? CameraDevice.front : CameraDevice.rear,
+    );
     if (image != null) {
       onFilePicked(image.path);
     }
@@ -229,6 +232,8 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 _buildUploadBox(l10n, l10n.translate('valid_id'), provider.model.validIDPath, () => _pickFile(context, false, (path) => provider.updateDocumentStatus(validID: path)), l10n.translate('upload_hint'), isReadOnly: provider.model.isVerified && !_isManualEditMode),
                 _buildUploadBox(l10n, l10n.translate('owners_address'), provider.model.ownersAddressDocPath, () => _pickFile(context, false, (path) => provider.updateDocumentStatus(ownersAddressDoc: path)), l10n.translate('upload_hint'), isPdf: false, isReadOnly: provider.model.isVerified && !_isManualEditMode),
                 _buildUploadBox(l10n, l10n.translate('farm_ownership_docs'), provider.model.ownershipDocsPath, () => _pickFile(context, false, (path) => provider.updateDocumentStatus(ownershipDocs: path)), l10n.translate('upload_hint'), isPdf: false, isReadOnly: provider.model.isVerified && !_isManualEditMode),
+                // 5th required upload: the backend's "Profile_Photo" doc_type.
+                _buildUploadBox(l10n, l10n.translate('profile_photo'), provider.model.profilePhotoPath, () => _pickFile(context, false, (path) => provider.updateDocumentStatus(profilePhoto: path), selfie: true), l10n.translate('upload_hint'), isPdf: false, isReadOnly: provider.model.isVerified && !_isManualEditMode),
               ],
             ),
             const SizedBox(height: 24),
@@ -257,10 +262,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
             if (!provider.model.isVerified || _isManualEditMode)
               ElevatedButton(
                 onPressed: () {
-                  if (provider.model.utilityBillUploaded &&
-                      provider.model.validIDUploaded &&
-                      provider.model.ownersAddressDocUploaded &&
-                      provider.model.ownershipDocsUploaded) {
+                  if (provider.model.allDocumentsUploaded) {
                     if (_isManualEditMode) {
                       setState(() {
                         _isManualEditMode = false;
@@ -279,7 +281,8 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                   } else {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text(l10n.translate('please_upload_all_docs')),
+                        content: Text('${l10n.translate('please_upload_all_docs')}\n'
+                            'Missing: ${provider.model.missingDocumentTypes.join(', ')}'),
                         backgroundColor: Colors.red,
                       ),
                     );

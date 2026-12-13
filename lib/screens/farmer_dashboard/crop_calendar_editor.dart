@@ -1,17 +1,25 @@
 import 'package:flutter/material.dart';
 
 import '../../services/listing_management_service.dart';
+import '../../utils/crop_growth.dart';
 import 'crop_sheet_common.dart';
 
 /// "Calendar" tab of the crop detail sheet: loads the listing's crop calendar
 /// and lets the farmer edit it. Only changed keys are sent (PATCH).
+///
+/// Farmers rarely know the harvest date ahead of time, so the harvest dates
+/// are estimated from the planting date and the crop's usual growing time
+/// ([CropGrowth]); the farmer can still set exact dates.
 class CropCalendarEditor extends StatefulWidget {
   final String listingId;
+
+  /// Used to look up how long the crop usually takes to grow.
+  final String cropName;
 
   /// Called with the saved calendar after a successful PATCH.
   final ValueChanged<ListingCalendar> onSaved;
 
-  const CropCalendarEditor({super.key, required this.listingId, required this.onSaved});
+  const CropCalendarEditor({super.key, required this.listingId, this.cropName = '', required this.onSaved});
 
   @override
   State<CropCalendarEditor> createState() => _CropCalendarEditorState();
@@ -35,6 +43,27 @@ const List<String> _dateKeys = [
   _harvestEnd,
   _deliveryDate,
 ];
+
+/// The farming steps in the order they happen: land preparation, then
+/// planting, then harvest. Each date must be on or after every date set
+/// before it (so harvest >= planting and land preparation <= planting).
+const List<String> _stepOrder = [
+  _landPrepStart,
+  _landPrepEnd,
+  _plantingStart,
+  _plantingEnd,
+  _harvestStart,
+  _harvestEnd,
+];
+
+/// Each end date and the start date it needs.
+const Map<String, String> _startOf = {
+  _landPrepEnd: _landPrepStart,
+  _plantingEnd: _plantingStart,
+  _harvestEnd: _harvestStart,
+};
+
+bool _isHarvestKey(String key) => key == _harvestStart || key == _harvestEnd;
 
 DateTime? _serverDate(ListingCalendar c, String key) {
   switch (key) {
@@ -61,12 +90,30 @@ String _decimalText(double? v) {
   return v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 }
 
+/// Whole calendar days from [from] to [to].
+int _daysBetween(DateTime from, DateTime to) =>
+    DateTime.utc(to.year, to.month, to.day).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+
+DateTime _addDays(DateTime d, int days) => DateTime(d.year, d.month, d.day + days);
+
 class _CropCalendarEditorState extends State<CropCalendarEditor> {
   final _formKey = GlobalKey<FormState>();
   final _expectedCtrl = TextEditingController();
   final _actualCtrl = TextEditingController();
+  // Pre-orders are no longer shown; this only carries the saved value along.
   final _leadTimeCtrl = TextEditingController();
   final _packingCtrl = TextEditingController();
+
+  /// Days from planting to harvest used for the estimate (not stored on the
+  /// server; derived from the saved dates when both are set).
+  final _daysToHarvestCtrl = TextEditingController();
+
+  /// The crop's usual growing time, or null for unknown / tree crops.
+  late final CropGrowth? _growth = CropGrowth.forCrop(widget.cropName);
+
+  /// True when the farmer set the harvest dates themselves, so planting
+  /// changes don't overwrite them.
+  bool _harvestManual = false;
 
   bool _loading = true;
   String? _loadError;
@@ -90,6 +137,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
     _actualCtrl.dispose();
     _leadTimeCtrl.dispose();
     _packingCtrl.dispose();
+    _daysToHarvestCtrl.dispose();
     super.dispose();
   }
 
@@ -138,8 +186,57 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
     _actualCtrl.text = _decimalText(c.actualHarvestedKg);
     _leadTimeCtrl.text = c.preorderLeadTimeDays?.toString() ?? '';
     _packingCtrl.text = c.packingDurationDays?.toString() ?? '';
-    _dateErrors = const {};
+
+    // Saved planting + harvest dates already say how long the crop takes;
+    // otherwise start from the crop's usual growing time.
+    final planting = c.plantingStart;
+    final harvest = c.harvestingStart;
+    if (planting != null && harvest != null && harvest.isAfter(planting)) {
+      _daysToHarvestCtrl.text = _daysBetween(planting, harvest).toString();
+      _harvestManual = false;
+    } else {
+      _daysToHarvestCtrl.text = _growth?.typicalDays.toString() ?? '';
+      // Harvest dates without a planting date can only have been set by hand.
+      _harvestManual = harvest != null || c.harvestingEnd != null;
+    }
+
     _saveError = null;
+    // Saved dates may already break the rules (e.g. set on the website), so
+    // show those problems right away instead of only when saving.
+    _dateErrors = _validateDates();
+  }
+
+  int? get _daysToHarvest {
+    final days = int.tryParse(_daysToHarvestCtrl.text.trim());
+    return days != null && days > 0 && days <= 1000 ? days : null;
+  }
+
+  /// Fills the harvest dates from planting date + days to harvest, unless the
+  /// farmer set them by hand. Call inside setState.
+  void _applyHarvestEstimate() {
+    if (_harvestManual) return;
+    final planting = _dates[_plantingStart];
+    if (planting == null) {
+      // Nothing to estimate from: drop the old estimate.
+      _dates[_harvestStart] = null;
+      _dates[_harvestEnd] = null;
+      return;
+    }
+    final days = _daysToHarvest;
+    if (days == null) return;
+    final start = _addDays(planting, days);
+    _dates[_harvestStart] = start;
+    _dates[_harvestEnd] = _addDays(start, _growth?.harvestWindowDays ?? 7);
+  }
+
+  void _useEstimate() {
+    if (_saving) return;
+    setState(() {
+      _harvestManual = false;
+      _applyHarvestEstimate();
+      _dateErrors = _validateDates();
+      _saveError = null;
+    });
   }
 
   // --- change tracking -------------------------------------------------
@@ -203,41 +300,80 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
 
   // --- validation ------------------------------------------------------
 
-  Map<String, String> _validateDates() {
-    final errors = <String, String>{};
+  DateTime get _today => dayOf(DateTime.now());
 
-    void pair(String startKey, String endKey) {
-      final start = _dates[startKey];
-      final end = _dates[endKey];
-      if (end != null && start == null) {
-        errors[endKey] = 'Set the start date first.';
-      } else if (start != null && end != null && end.isBefore(start)) {
-        errors[endKey] = 'Must be on or after the start date.';
+  /// The value of [key] saved on the server, or null.
+  DateTime? _savedDate(String key) {
+    final server = _server;
+    return server == null ? null : _serverDate(server, key);
+  }
+
+  /// The latest date set for any step before [key], and that step's key.
+  ({String key, DateTime date})? _latestEarlierStep(String key) {
+    final index = _stepOrder.indexOf(key);
+    ({String key, DateTime date})? latest;
+    for (var i = 0; i < index; i++) {
+      final date = _dates[_stepOrder[i]];
+      if (date != null && (latest == null || date.isAfter(latest.date))) {
+        latest = (key: _stepOrder[i], date: date);
       }
     }
+    return latest;
+  }
 
-    pair(_landPrepStart, _landPrepEnd);
-    pair(_plantingStart, _plantingEnd);
-    pair(_harvestStart, _harvestEnd);
+  /// First day the picker for [key] offers: not in the past (unless that
+  /// date is already saved) and not before an earlier step.
+  DateTime _firstDateFor(String key) => earliestCalendarDay(
+        today: _today,
+        saved: _savedDate(key),
+        earlierSteps: [_latestEarlierStep(key)?.date],
+      );
 
-    final plantingStart = _dates[_plantingStart];
-    final plantingEnd = _dates[_plantingEnd];
-    final harvestStart = _dates[_harvestStart];
-    final landPrepEnd = _dates[_landPrepEnd];
-    final delivery = _dates[_deliveryDate];
+  /// Checks every date, also ones loaded from the server. Runs after each
+  /// change and again on Save.
+  Map<String, String> _validateDates() {
+    final errors = <String, String>{};
+    final today = _today;
 
-    if (harvestStart != null && plantingStart != null && !harvestStart.isAfter(plantingStart)) {
-      errors.putIfAbsent(_harvestStart, () => 'Harvest must start after planting starts.');
-    } else if (harvestStart != null && plantingEnd != null && harvestStart.isBefore(plantingEnd)) {
-      errors.putIfAbsent(_harvestStart, () => 'Harvest can\'t start before planting ends.');
-    }
-    if (landPrepEnd != null && plantingStart != null && landPrepEnd.isAfter(plantingStart)) {
-      errors.putIfAbsent(_landPrepEnd, () => 'Land preparation should end before planting starts.');
-    }
-    if (delivery != null && harvestStart != null && delivery.isBefore(harvestStart)) {
-      errors.putIfAbsent(_deliveryDate, () => 'Delivery can\'t be before the harvest starts.');
+    for (final key in _stepOrder) {
+      final value = _dates[key];
+      if (value == null) continue;
+
+      // An end date needs its start date.
+      final startKey = _startOf[key];
+      if (startKey != null && _dates[startKey] == null) {
+        errors[key] = 'Set the start date first.';
+        continue;
+      }
+
+      // New dates can't be in the past. A date already saved in the past
+      // (a crop that is already planted) may stay, but not move further back.
+      final saved = _savedDate(key);
+      if (value.isBefore(earliestCalendarDay(today: today, saved: saved))) {
+        errors[key] = (saved != null && saved.isBefore(today))
+            ? 'Can\'t be earlier than the saved date (${formatSheetDate(saved)}).'
+            : 'Can\'t be in the past.';
+        continue;
+      }
+
+      // Steps in order: land preparation, then planting, then harvest.
+      final earlier = _latestEarlierStep(key);
+      if (earlier != null && value.isBefore(earlier.date)) {
+        errors[key] = 'Must be on or after ${_labelFor(earlier.key).toLowerCase()} '
+            '(${formatSheetDate(earlier.date)}).';
+      }
     }
     return errors;
+  }
+
+  String? _validateDaysToHarvest(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    final parsed = int.tryParse(text);
+    if (parsed == null) return 'Whole days only';
+    if (parsed <= 0) return 'Must be more than 0';
+    if (parsed > 1000) return 'That\'s too long';
+    return null;
   }
 
   String? _validateDecimal(String? value, {required bool mustBePositive}) {
@@ -264,12 +400,11 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
 
   Future<void> _pickDate(String key) async {
     if (_saving) return;
-    final now = DateTime.now();
-    final first = DateTime(now.year - 10);
-    final last = DateTime(now.year + 5, 12, 31);
-    DateTime initial = _dates[key] ?? _anchorFor(key) ?? now;
-    if (initial.isBefore(first)) initial = first;
-    if (initial.isAfter(last)) initial = last;
+    final first = _firstDateFor(key);
+    var last = DateTime(_today.year + 5, 12, 31);
+    if (last.isBefore(first)) last = first;
+    // showDatePicker asserts if initialDate is outside first..last.
+    final initial = clampDay(_dates[key] ?? _anchorFor(key) ?? _today, first, last);
 
     final picked = await showDatePicker(
       context: context,
@@ -279,11 +414,71 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
       helpText: _labelFor(key).toUpperCase(),
     );
     if (picked == null || !mounted) return;
+    _setDate(key, dayOf(picked));
+  }
+
+  /// Sets (or with null clears) the date for [key], keeps the later steps
+  /// valid and re-checks every date. Tells the farmer when a later date had
+  /// to change.
+  void _setDate(String key, DateTime? value) {
+    String? notice;
     setState(() {
-      _dates[key] = DateTime(picked.year, picked.month, picked.day);
-      _dateErrors = const {};
+      _dates[key] = value;
+      if (_isHarvestKey(key)) _harvestManual = true;
+      if (key == _plantingStart) _applyHarvestEstimate();
+      if (value != null) notice = _fixLaterDates(key);
+      _dateErrors = _validateDates();
       _saveError = null;
     });
+    final message = notice;
+    if (message != null) showSheetSnack(context, message, error: true);
+  }
+
+  /// After [changedKey] changed, a later step that now comes before an
+  /// earlier one is re-estimated (harvest) or cleared, so an invalid pair is
+  /// never kept silently. Returns a message for the farmer, or null when
+  /// nothing had to change. Call inside setState.
+  String? _fixLaterDates(String changedKey) {
+    final from = _stepOrder.indexOf(changedKey);
+    if (from < 0) return null;
+    final later = _stepOrder.sublist(from + 1);
+    final before = {for (final key in later) key: _dates[key]};
+
+    for (final key in later) {
+      final value = _dates[key];
+      final earlier = _latestEarlierStep(key);
+      if (value == null || earlier == null || !value.isBefore(earlier.date)) continue;
+      // Harvest dates the farmer typed in: try the estimate from the new
+      // planting date first (not when the farmer is editing harvest itself).
+      if (_isHarvestKey(key) && _harvestManual && !_isHarvestKey(changedKey)) {
+        _harvestManual = false;
+        _applyHarvestEstimate();
+        final again = _dates[key];
+        if (again != null && !again.isBefore(earlier.date)) continue;
+      }
+      _dates[key] = null;
+    }
+    // An estimate based on a planting date that was just cleared is dropped.
+    if (before[_plantingStart] != null && _dates[_plantingStart] == null) _applyHarvestEstimate();
+
+    final cleared = [
+      for (final key in later)
+        if (before[key] != null && _dates[key] == null) _labelFor(key),
+    ];
+    final moved = [
+      for (final key in later)
+        if (before[key] != null && _dates[key] != null && _dates[key] != before[key]) _labelFor(key),
+    ];
+    if (cleared.isEmpty && moved.isEmpty) return null;
+
+    String were(List<String> labels) => '${labels.join(', ')} ${labels.length == 1 ? 'was' : 'were'}';
+    final what = [
+      if (cleared.isNotEmpty) '${were(cleared)} cleared',
+      if (moved.isNotEmpty) '${were(moved)} re-estimated',
+    ].join(' and ');
+    final they = cleared.length + moved.length == 1 ? 'it' : 'they';
+    return '$what because $they came before the new ${_labelFor(changedKey).toLowerCase()}. '
+        'Please check the dates before saving.';
   }
 
   /// A sensible month to open the picker on when the field is empty.
@@ -326,11 +521,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
 
   void _clearDate(String key) {
     if (_saving) return;
-    setState(() {
-      _dates[key] = null;
-      _dateErrors = const {};
-      _saveError = null;
-    });
+    _setDate(key, null);
   }
 
   void _discard() {
@@ -389,7 +580,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
         unreadable(_leadTimeCtrl, decimal: false) ||
         unreadable(_packingCtrl, decimal: false)) {
       setState(() => _saveError = 'Some numbers can\'t be read. Use digits only, and whole days for '
-          'lead time and packing duration (open "Land preparation & packing" if needed).');
+          'packing duration (open "Land preparation & packing" if needed).');
       return;
     }
 
@@ -485,7 +676,8 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
             Expanded(
               child: Text(
                 'Buyers see this crop as Upcoming before planting, Growing until harvest, '
-                'and Ready from the harvest date, based on the dates below.',
+                'and Ready from the harvest date, based on the dates below. Dates go in order '
+                '(land preparation, planting, then harvest), and new dates can\'t be in the past.',
                 style: TextStyle(fontSize: 12, color: kSheetGreenDark),
               ),
             ),
@@ -506,7 +698,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
       const SizedBox(height: 20),
       const SheetSectionTitle('Harvest'),
       const SizedBox(height: 10),
-      _datePair(_harvestStart, _harvestEnd),
+      _harvestEstimateCard(),
       const SizedBox(height: 12),
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -514,41 +706,25 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
           Expanded(
             child: _numberField(
               controller: _expectedCtrl,
-              label: 'Expected harvest',
+              label: 'Estimated yield (optional)',
               suffix: 'kg',
               decimal: true,
               validator: (v) => _validateDecimal(v, mustBePositive: true),
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _numberField(
-              controller: _actualCtrl,
-              label: 'Actual harvested',
-              suffix: 'kg',
-              decimal: true,
-              validator: (v) => _validateDecimal(v, mustBePositive: false),
+          // Only once the harvest has begun (or a figure is already saved).
+          if (_harvestHasStarted || server.actualHarvestedKg != null) ...[
+            const SizedBox(width: 12),
+            Expanded(
+              child: _numberField(
+                controller: _actualCtrl,
+                label: 'Actual harvested',
+                suffix: 'kg',
+                decimal: true,
+                validator: (v) => _validateDecimal(v, mustBePositive: false),
+              ),
             ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 20),
-      const SheetSectionTitle('Pre-orders & delivery'),
-      const SizedBox(height: 10),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: _numberField(
-              controller: _leadTimeCtrl,
-              label: 'Pre-order lead time',
-              suffix: 'days',
-              decimal: false,
-              validator: _validateDays,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: _dateTile(_deliveryDate, optional: true)),
+          ],
         ],
       ),
       const SizedBox(height: 12),
@@ -619,6 +795,135 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
     ];
   }
 
+  bool get _harvestHasStarted {
+    final start = _dates[_harvestStart];
+    return start != null && !start.isAfter(DateTime.now());
+  }
+
+  /// Estimated harvest from planting date + usual growing days, with a way
+  /// to set exact dates for farmers who know them.
+  Widget _harvestEstimateCard() {
+    final planting = _dates[_plantingStart];
+    final start = _dates[_harvestStart];
+    final end = _dates[_harvestEnd];
+    final growth = _growth;
+    final crop = widget.cropName.trim();
+
+    final String headline;
+    if (start != null) {
+      headline = end != null && end != start
+          ? '${formatSheetDate(start)} – ${formatSheetDate(end)}'
+          : formatSheetDate(start);
+    } else if (planting == null) {
+      headline = 'Set the planting start date';
+    } else {
+      headline = 'Enter the days to harvest';
+    }
+
+    final String caption;
+    if (_harvestManual) {
+      caption = 'You set these harvest dates yourself.';
+    } else if (planting == null) {
+      caption = 'We\'ll estimate the harvest day from when you plant.';
+    } else if (growth != null) {
+      caption = '${crop.isEmpty ? 'This crop' : crop} is usually ready ${growth.rangeLabel} after planting.';
+    } else {
+      caption = 'How many days does this crop usually take from planting to harvest?';
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kSheetGreen.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.event_available, color: kSheetGreen),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _harvestManual ? 'Harvest dates' : 'Estimated harvest',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      headline,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: start != null ? kSheetGreenDark : Colors.grey.shade600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(caption, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                    // The exact-date fields may be folded away, so say which date is wrong.
+                    for (final key in const [_harvestStart, _harvestEnd])
+                      if (_dateErrors[key] != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          '${_labelFor(key)}: ${_dateErrors[key]}',
+                          style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                        ),
+                      ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (!_harvestManual) ...[
+            const SizedBox(height: 12),
+            _numberField(
+              controller: _daysToHarvestCtrl,
+              label: 'Days from planting to harvest',
+              suffix: 'days',
+              decimal: false,
+              validator: _validateDaysToHarvest,
+              onChanged: (_) => setState(() {
+                _applyHarvestEstimate();
+                _dateErrors = _validateDates();
+              }),
+            ),
+          ],
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              key: ValueKey('harvest-exact-$_harvestManual'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 4),
+              initiallyExpanded: _harvestManual,
+              title: const Text(
+                'I know the exact harvest dates',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kSheetGreenDark),
+              ),
+              children: [
+                _datePair(_harvestStart, _harvestEnd),
+                if (_harvestManual && planting != null && _daysToHarvest != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _saving ? null : _useEstimate,
+                      icon: const Icon(Icons.auto_fix_high, size: 16),
+                      label: const Text('Use the estimate instead'),
+                      style: TextButton.styleFrom(foregroundColor: kSheetGreenDark),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _datePair(String startKey, String endKey) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -671,10 +976,12 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
     required String suffix,
     required bool decimal,
     required FormFieldValidator<String> validator,
+    ValueChanged<String>? onChanged,
   }) {
     return TextFormField(
       controller: controller,
       enabled: !_saving,
+      onChanged: onChanged,
       keyboardType: TextInputType.numberWithOptions(decimal: decimal),
       validator: validator,
       autovalidateMode: AutovalidateMode.onUserInteraction,

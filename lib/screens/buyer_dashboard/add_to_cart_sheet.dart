@@ -6,6 +6,7 @@ import '../../providers/cart_provider.dart';
 import '../../services/crop_service.dart';
 import '../../utils/crop_status.dart';
 import 'cart_screen.dart';
+import 'listing_names.dart';
 import 'marketplace_widgets.dart';
 
 /// Parses a kg text field value; null when empty or not a number.
@@ -113,7 +114,10 @@ class KgQuantityField extends StatelessWidget {
 
 /// Opens the "how many kg?" sheet for [crop] and puts the choice in the
 /// cart. Listings that can't be ordered get a message instead.
-Future<void> showAddToCartSheet(BuildContext context, CropData crop) async {
+///
+/// [initialKg] pre-fills the amount (e.g. "Buy again" with the last order's
+/// kg); it is capped at the stock available now.
+Future<void> showAddToCartSheet(BuildContext context, CropData crop, {double? initialKg}) async {
   final messenger = ScaffoldMessenger.of(context);
   final reason = CartProvider.unavailableReason(crop);
   if (reason != null) {
@@ -129,7 +133,7 @@ Future<void> showAddToCartSheet(BuildContext context, CropData crop) async {
     useSafeArea: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (_) => _AddToCartSheet(crop: crop),
+    builder: (_) => _AddToCartSheet(crop: crop, initialKg: initialKg),
   );
   if (result == null || !context.mounted) return;
 
@@ -140,6 +144,8 @@ Future<void> showAddToCartSheet(BuildContext context, CropData crop) async {
         content: Text(result.message),
         backgroundColor: result.added ? null : Colors.red[700],
         duration: const Duration(seconds: 3),
+        // A SnackBar with an action would otherwise stay until it is closed.
+        persist: false,
         action: result.added
             ? SnackBarAction(
                 label: 'VIEW CART',
@@ -156,7 +162,11 @@ Future<void> showAddToCartSheet(BuildContext context, CropData crop) async {
 
 class _AddToCartSheet extends StatefulWidget {
   final CropData crop;
-  const _AddToCartSheet({required this.crop});
+
+  /// Amount to start with (see [showAddToCartSheet]).
+  final double? initialKg;
+
+  const _AddToCartSheet({required this.crop, this.initialKg});
 
   @override
   State<_AddToCartSheet> createState() => _AddToCartSheetState();
@@ -167,12 +177,27 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
   late final double _max;
   late final double _inCart;
 
+  /// The requested start amount when it was more than the stock left.
+  double? _cappedFromKg;
+
   @override
   void initState() {
     super.initState();
     _max = CartProvider.maxKgFor(widget.crop);
     _inCart = Provider.of<CartProvider>(context, listen: false).quantityFor(widget.crop.listingId);
-    _controller = TextEditingController(text: _inCart > 0 ? BuyerFormat.kgNumber(math.min(_inCart, _max)) : '');
+
+    // Start with the requested amount (capped at the stock), else what is
+    // already in the cart, else empty.
+    final requested = widget.initialKg;
+    double? start;
+    if (requested != null && requested.isFinite && requested > 0) {
+      final rounded = (requested * 100).roundToDouble() / 100;
+      start = math.min(rounded, _max);
+      if (rounded > _max) _cappedFromKg = rounded;
+    } else if (_inCart > 0) {
+      start = math.min(_inCart, _max);
+    }
+    _controller = TextEditingController(text: (start != null && start > 0) ? BuyerFormat.kgNumber(start) : '');
   }
 
   @override
@@ -216,6 +241,8 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
     final subtotal = (_isValid && value != null) ? crop.price * value : null;
     final quick = <double>[10, 50, 100].where((q) => q < _max).toList();
     final seller = crop.farmerName ?? crop.farmName;
+    // The crop type is the title; the farmer's listing title goes under it.
+    final description = crop.buyerDescription;
 
     final String buttonLabel;
     if (_inCart > 0) {
@@ -241,6 +268,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
             ),
             const SizedBox(height: 16),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
@@ -251,9 +279,26 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(crop.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      Text(
+                        crop.buyerTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                      if (description != null)
+                        Text(
+                          description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.grey[800], fontSize: 13.5),
+                        ),
                       if (seller != null)
-                        Text(seller, style: TextStyle(color: Colors.grey[600], fontSize: 12.5)),
+                        Text(
+                          seller,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+                        ),
                       Text(
                         BuyerFormat.pricePerKg(crop.price),
                         style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
@@ -261,8 +306,14 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                     ],
                   ),
                 ),
-                CropStatusBadge(status: status),
               ],
+            ),
+            const SizedBox(height: 8),
+            // On its own line (and shrunk if needed) so it never squeezes the
+            // title when the phone uses very large text.
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(fit: BoxFit.scaleDown, child: CropStatusBadge(status: status)),
             ),
             const SizedBox(height: 12),
             if (status != CropStatus.ready)
@@ -283,6 +334,22 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
               '${_inCart > 0 ? '   •   In your cart: ${BuyerFormat.kg(_inCart)}' : ''}',
               style: TextStyle(color: Colors.grey[700], fontSize: 13),
             ),
+            if (_cappedFromKg != null)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: BuyerColors.cream,
+                  border: Border.all(color: BuyerColors.creamBorder),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'You asked for ${BuyerFormat.kg(_cappedFromKg!)}, but only ${BuyerFormat.kg(_max)} '
+                  'is available now, so we filled in ${BuyerFormat.kg(_max)}.',
+                  style: TextStyle(color: Colors.brown[700], fontSize: 12.5),
+                ),
+              ),
             const SizedBox(height: 12),
             const Text('How many kg?', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
@@ -315,12 +382,18 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
             ),
             const Divider(height: 28),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Subtotal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                Text(
-                  subtotal == null ? '—' : BuyerFormat.peso(subtotal),
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.orange),
+                const Expanded(
+                  child: Text('Subtotal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(width: 12),
+                // Flexible: a big amount wraps instead of overflowing.
+                Flexible(
+                  child: Text(
+                    subtotal == null ? '—' : BuyerFormat.peso(subtotal),
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.orange),
+                  ),
                 ),
               ],
             ),
@@ -330,21 +403,21 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
               style: TextStyle(color: Colors.grey[600], fontSize: 11.5),
             ),
             const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                onPressed: _isValid ? _submit : null,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.orange,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: Colors.grey[300],
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                child: Text(
-                  _isValid ? '$buttonLabel • ${BuyerFormat.kg(value!)}' : 'ENTER KG TO CONTINUE',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                ),
+            // A minimum (not fixed) height, so large text can wrap to two lines.
+            ElevatedButton(
+              onPressed: _isValid ? _submit : null,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.grey[300],
+                minimumSize: const Size(double.infinity, 50),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text(
+                _isValid ? '$buttonLabel • ${BuyerFormat.kg(value!)}' : 'ENTER KG TO CONTINUE',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
               ),
             ),
           ],

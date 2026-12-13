@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../models/opex_item.dart';
 import '../../services/listing_management_service.dart';
+import 'add_expenses_sheet.dart';
 import 'crop_sheet_common.dart';
 
 /// "Pricing" tab of the crop detail sheet: suggested price, markup, a profit
@@ -34,7 +36,8 @@ class ListingPricingSection extends StatefulWidget {
   State<ListingPricingSection> createState() => _ListingPricingSectionState();
 }
 
-const List<String> _quickTags = ['Seeds', 'Fertilizer', 'Labor', 'Irrigation', 'Transport', 'Packaging', 'Other'];
+/// Same categories as the "Add expenses" form.
+final List<String> _quickTags = kExpenseQuickTags;
 
 IconData _iconForTag(String tag) {
   final t = tag.toLowerCase();
@@ -187,6 +190,22 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
   }
 
   Future<void> _openExpenseForm({ListingExpense? existing}) async {
+    // Adding uses the shared form with every category at once; editing one
+    // saved line keeps the single-expense form below.
+    if (existing == null) {
+      await showAddExpensesSheet(
+        context,
+        crops: () => [ExpenseCropOption(id: widget.listingId, name: '')],
+        cropId: widget.listingId,
+        onSaved: (count, total) {
+          if (!mounted) return;
+          showSheetSnack(context, count == 1 ? 'Expense added.' : '$count expenses added.');
+          widget.onChanged();
+          _loadAll();
+        },
+      );
+      return;
+    }
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -735,12 +754,15 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
   }
 
   Future<void> _pickDate() async {
+    // An expense is money already spent, so future dates can't be picked.
+    // An older saved future date starts the picker at today.
     final now = DateTime.now();
-    final last = DateTime(now.year + 1, now.month, now.day);
-    final first = DateTime(now.year - 10);
-    var initial = _date ?? now;
+    final last = DateTime(now.year, now.month, now.day);
+    final current = _date;
+    var initial = current == null ? last : DateTime(current.year, current.month, current.day);
+    var first = DateTime(now.year - 10);
     if (initial.isAfter(last)) initial = last;
-    if (initial.isBefore(first)) initial = first;
+    if (initial.isBefore(first)) first = initial;
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,

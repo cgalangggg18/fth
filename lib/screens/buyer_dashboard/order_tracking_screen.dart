@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../models/buyer_order.dart';
 import '../../providers/order_provider.dart';
 import '../../services/crop_service.dart' show MarketplaceException;
+import '../../utils/crop_icons.dart';
+import 'buyer_order_notifications.dart';
 import 'buyer_session.dart';
 import 'marketplace_widgets.dart';
 
@@ -37,47 +39,6 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     });
   }
 
-  Future<void> _confirmCancel(BuyerOrder order) async {
-    final provider = Provider.of<OrderProvider>(context, listen: false);
-    final messenger = ScaffoldMessenger.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cancel this order?'),
-        content: Text(
-          'Order ${order.displayCode}'
-          '${order.title != null ? ' for ${order.title}' : ''}'
-          '${order.quantityKg != null ? ' (${BuyerFormat.kg(order.quantityKg!)})' : ''}'
-          ' will be cancelled and the reserved stock released.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep order')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade600, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Cancel order'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    final result = await provider.cancel(order);
-    if (!mounted) return;
-    if (result.authExpired) {
-      await BuyerSession.showSessionExpired(context, message: result.message);
-      return;
-    }
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(result.message),
-          backgroundColor: result.success ? null : Colors.red[700],
-        ),
-      );
-  }
-
   @override
   Widget build(BuildContext context) {
     final provider = Provider.of<OrderProvider>(context);
@@ -90,6 +51,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         elevation: 0,
         automaticallyImplyLeading: false,
         actions: [
+          const BuyerNotificationBell(),
           IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh, color: Colors.orange),
@@ -157,11 +119,119 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           _OrderCard(
             order: order,
             cancelling: provider.isCancelling(order),
-            onCancel: () => _confirmCancel(order),
+            onCancel: () => _confirmCancelOrder(context, order),
           ),
       ],
     );
   }
+}
+
+/// Asks the buyer to confirm, cancels [order] on the server and shows the
+/// result. Returns true when it was cancelled.
+Future<bool> _confirmCancelOrder(BuildContext context, BuyerOrder order) async {
+  final provider = Provider.of<OrderProvider>(context, listen: false);
+  final messenger = ScaffoldMessenger.of(context);
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Cancel this order?'),
+      content: Text(
+        'Order ${order.displayCode}'
+        '${order.title != null ? ' for ${order.title}' : ''}'
+        '${order.quantityKg != null ? ' (${BuyerFormat.kg(order.quantityKg!)})' : ''}'
+        ' will be cancelled and the reserved stock released.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep order')),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade600, foregroundColor: Colors.white),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Cancel order'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return false;
+
+  final result = await provider.cancel(order);
+  if (!context.mounted) return result.success;
+  if (result.authExpired) {
+    await BuyerSession.showSessionExpired(context, message: result.message);
+    return false;
+  }
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        backgroundColor: result.success ? null : Colors.red[700],
+      ),
+    );
+  return result.success;
+}
+
+/// Opens one order in a bottom sheet, e.g. when the buyer taps an order
+/// notification. Reloads the orders first when it isn't loaded yet.
+Future<void> showBuyerOrderSheet(BuildContext context, int orderId) async {
+  final provider = Provider.of<OrderProvider>(context, listen: false);
+  if (provider.orderById(orderId) == null) await provider.refresh();
+  if (!context.mounted) return;
+  if (provider.orderById(orderId) == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(provider.error ?? 'Order #$orderId is no longer in your orders.')),
+    );
+    return;
+  }
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: BuyerColors.cream,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (sheetContext) => SafeArea(
+      child: Consumer<OrderProvider>(
+        // Rebuilds when the order changes, e.g. after cancelling it here.
+        builder: (sheetContext, provider, _) {
+          final order = provider.orderById(orderId);
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2)),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (order == null)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Text('This order is no longer in your list.', textAlign: TextAlign.center),
+                  )
+                else
+                  _OrderCard(
+                    order: order,
+                    cancelling: provider.isCancelling(order),
+                    onCancel: () async {
+                      final cancelled = await _confirmCancelOrder(sheetContext, order);
+                      if (cancelled && sheetContext.mounted) Navigator.pop(sheetContext);
+                    },
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(sheetContext),
+                  child: const Text('See all orders', style: TextStyle(color: BuyerColors.orange)),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    ),
+  );
 }
 
 class _OrderCard extends StatelessWidget {
@@ -244,7 +314,16 @@ class _OrderCard extends StatelessWidget {
               ),
             ),
           const SizedBox(height: 10),
-          Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          Row(
+            children: [
+              // The crop's icon, the same one the marketplace and cart show.
+              if (order.title != null) ...[
+                CropIconBox(icon: CropIcons.cropIconFor(order.title!), size: 32, radius: 8),
+                const SizedBox(width: 10),
+              ],
+              Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+            ],
+          ),
           if (seller.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2),

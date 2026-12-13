@@ -13,8 +13,10 @@ import 'providers/cart_provider.dart';
 import 'providers/order_provider.dart';
 import 'screens/language_selection_screen.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Load the saved Font Size first so the first screen already uses it.
+  final settings = await SettingsProvider.load();
   runApp(
     MultiProvider(
       providers: [
@@ -23,7 +25,7 @@ void main() {
         ChangeNotifierProvider(create: (_) => FarmerRegistrationProvider()),
         ChangeNotifierProvider(create: (_) => LogisticsRegistrationProvider()),
         ChangeNotifierProvider(create: (_) => BulkBuyerRegistrationProvider()),
-        ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider(create: (_) => CartProvider()),
         ChangeNotifierProvider(create: (_) => OrderProvider()),
       ],
@@ -62,11 +64,14 @@ class AgriGrowApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      // Font Size setting: multiplies the phone's own text size and applies
+      // to every screen. Rebuilds right away when the setting changes.
       builder: (context, child) {
         final settingsProvider = Provider.of<SettingsProvider>(context);
+        final mediaQuery = MediaQuery.of(context);
         return MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            textScaler: TextScaler.linear(settingsProvider.textScaleFactor),
+          data: mediaQuery.copyWith(
+            textScaler: settingsProvider.textScalerFor(mediaQuery.textScaler),
           ),
           child: child ?? const SizedBox.shrink(),
         );

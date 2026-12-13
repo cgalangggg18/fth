@@ -41,6 +41,7 @@ class FarmerRegistrationModel {
   String? validIDPath;
   String? ownersAddressDocPath;
   String? ownershipDocsPath;
+  String? profilePhotoPath;
 
   bool isVerified = false; // Added to track verification status
 
@@ -48,6 +49,33 @@ class FarmerRegistrationModel {
   bool get validIDUploaded => validIDPath != null;
   bool get ownersAddressDocUploaded => ownersAddressDocPath != null;
   bool get ownershipDocsUploaded => ownershipDocsPath != null;
+  bool get profilePhotoUploaded => profilePhotoPath != null;
+
+  /// The five doc_type values /api/farmers/v2/register/ requires, one upload
+  /// each (backend: farmers/registration_v2.py DOCUMENT_TYPES).
+  static const List<String> requiredDocumentTypes = [
+    'Utility Bills',
+    'Valid_ID',
+    'Owner_Address',
+    'Farm_Ownership',
+    'Profile_Photo',
+  ];
+
+  /// Local file path captured for each required doc_type (null = missing).
+  Map<String, String?> get documentPathsByType => {
+        'Utility Bills': utilityBillPath,
+        'Valid_ID': validIDPath,
+        'Owner_Address': ownersAddressDocPath,
+        'Farm_Ownership': ownershipDocsPath,
+        'Profile_Photo': profilePhotoPath,
+      };
+
+  /// Required doc_types that have no captured file yet.
+  List<String> get missingDocumentTypes => requiredDocumentTypes
+      .where((type) => (documentPathsByType[type] ?? '').isEmpty)
+      .toList();
+
+  bool get allDocumentsUploaded => missingDocumentTypes.isEmpty;
 
   bool get isComplete {
     return phoneNumber.isNotEmpty &&
@@ -61,10 +89,7 @@ class FarmerRegistrationModel {
         farmSize.isNotEmpty &&
         farmBarangay.isNotEmpty &&
         farmMunicipality.isNotEmpty &&
-        utilityBillUploaded &&
-        validIDUploaded &&
-        ownersAddressDocUploaded &&
-        ownershipDocsUploaded;
+        allDocumentsUploaded;
   }
 
   String get fullName => '$firstName $middleName $lastName'.trim().replaceAll('  ', ' ');
@@ -74,25 +99,15 @@ class FarmerRegistrationModel {
     final List<String> httpDocUrls = [];
     final List<String> docTypes = [];
 
-    if (utilityBillPath != null && utilityBillPath!.isNotEmpty) {
-      localDocPaths.add(utilityBillPath!);
-      httpDocUrls.add(utilityBillPath!.startsWith('http') ? utilityBillPath! : '${ApiConstants.baseUrl}/media/documents/doc_1.jpg');
-      docTypes.add('Utility Bills');
-    }
-    if (validIDPath != null && validIDPath!.isNotEmpty) {
-      localDocPaths.add(validIDPath!);
-      httpDocUrls.add(validIDPath!.startsWith('http') ? validIDPath! : '${ApiConstants.baseUrl}/media/documents/doc_2.jpg');
-      docTypes.add('Valid_ID');
-    }
-    if (ownersAddressDocPath != null && ownersAddressDocPath!.isNotEmpty) {
-      localDocPaths.add(ownersAddressDocPath!);
-      httpDocUrls.add(ownersAddressDocPath!.startsWith('http') ? ownersAddressDocPath! : '${ApiConstants.baseUrl}/media/documents/doc_3.jpg');
-      docTypes.add('Owner_Address');
-    }
-    if (ownershipDocsPath != null && ownershipDocsPath!.isNotEmpty) {
-      localDocPaths.add(ownershipDocsPath!);
-      httpDocUrls.add(ownershipDocsPath!.startsWith('http') ? ownershipDocsPath! : '${ApiConstants.baseUrl}/media/documents/doc_4.jpg');
-      docTypes.add('Farm_Ownership');
+    // One entry per required doc_type, in the same order, so
+    // document_paths[i] is always the file for document_types[i].
+    final paths = documentPathsByType;
+    for (final type in requiredDocumentTypes) {
+      final path = paths[type];
+      if (path == null || path.isEmpty) continue;
+      localDocPaths.add(path);
+      httpDocUrls.add(path.startsWith('http') ? path : '${ApiConstants.baseUrl}/media/documents/doc_${localDocPaths.length}.jpg');
+      docTypes.add(type);
     }
 
     // Guarantee at least 4 valid http/https URLs in documents array

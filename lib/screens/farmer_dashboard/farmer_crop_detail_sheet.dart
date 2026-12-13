@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../models/farmer_listing_model.dart';
 import '../../services/farmer_service.dart';
+import '../../services/opex_service.dart' show OpexService;
 import '../../utils/crop_icons.dart';
+import '../../utils/number_input.dart';
 import 'crop_calendar_editor.dart';
 import 'crop_sheet_common.dart';
 import 'crop_stage_photos_section.dart';
@@ -40,6 +44,9 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
   int _writeCount = 0;
 
   bool _togglingActive = false;
+
+  /// True while the crop photo is being uploaded or removed.
+  bool _photoBusy = false;
 
   /// Bumped when the calendar is saved so the pricing tab re-reads pricing.
   int _pricingRevision = 0;
@@ -160,6 +167,105 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     });
     widget.onRefreshNeeded();
     _snack('Listing updated.');
+    // Show what the server actually saved (e.g. its rounding).
+    _refreshListing();
+  }
+
+  // --- Crop photo ------------------------------------------------------
+
+  /// Lets the farmer replace or remove the crop's main photo.
+  Future<void> _changePhoto() async {
+    if (_photoBusy) return;
+    final cropId = _listing.cropId?.trim();
+    if (cropId == null || cropId.isEmpty) {
+      _snack('This listing is not linked to a crop record, so its photo can\'t be changed here.', error: true);
+      return;
+    }
+    final hasPhoto = resolveMediaUrl(_listing.imageUrl) != null;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined, color: kSheetGreenDark),
+              title: const Text('Take a photo'),
+              onTap: () => Navigator.pop(ctx, 'camera'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined, color: kSheetGreenDark),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+            if (hasPhoto)
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: Colors.red.shade700),
+                title: Text('Remove photo', style: TextStyle(color: Colors.red.shade700)),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+
+    if (choice == 'remove') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Remove this photo?'),
+          content: const Text('Buyers will see the crop icon instead until you add a new photo.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Remove'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true && mounted) await _savePhoto(() => sheetRemoveCropPhoto(cropId), removed: true);
+      return;
+    }
+
+    final source = choice == 'camera' ? ImageSource.camera : ImageSource.gallery;
+    final XFile? file;
+    try {
+      file = await ImagePicker().pickImage(source: source, imageQuality: 80, maxWidth: 2048, maxHeight: 2048);
+    } catch (_) {
+      _snack(
+        source == ImageSource.camera
+            ? 'Couldn\'t open the camera. Check that the app is allowed to use it.'
+            : 'Couldn\'t open your photos. Check that the app is allowed to access them.',
+        error: true,
+      );
+      return;
+    }
+    if (file == null || !mounted) return;
+    await _savePhoto(() => sheetUploadCropPhoto(cropId, file!.path));
+  }
+
+  /// Runs a photo change with a spinner, then reloads the listing so the
+  /// sheet shows the photo the server now has.
+  Future<void> _savePhoto(Future<SheetOpResult> Function() save, {bool removed = false}) async {
+    setState(() => _photoBusy = true);
+    final result = await save();
+    if (!mounted) return;
+    if (result.success) {
+      setState(() {
+        _writeCount++;
+        if (removed) _listing = _listing.copyWith(clearImageUrl: true);
+      });
+      widget.onRefreshNeeded();
+      await _refreshListing();
+      if (!mounted) return;
+    }
+    setState(() => _photoBusy = false);
+    _snack(result.success ? result.message : 'Photo not changed. ${result.message}', error: !result.success);
   }
 
   /// Used by the pricing tab's "Use suggested price".
@@ -179,6 +285,14 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     if (!mounted) return;
     setState(() => _pricingRevision++);
     widget.onRefreshNeeded();
+  }
+
+  /// The pricing tab saved an expense or the markup. Its expense edits and
+  /// deletes don't go through the shared OPEX cache, so re-read this crop's
+  /// expenses there too: the Crops tab and Expenses screen totals then update.
+  void _onPricingChanged() {
+    widget.onRefreshNeeded();
+    OpexService.instance.refreshListingTotals(_listing.listingId);
   }
 
   // --- UI --------------------------------------------------------------
@@ -224,6 +338,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                       _KeepAlive(
                         child: CropCalendarEditor(
                           listingId: _listing.listingId,
+                          cropName: _listing.cropName.trim().isNotEmpty ? _listing.cropName : _listing.title,
                           onSaved: _onCalendarSaved,
                         ),
                       ),
@@ -234,7 +349,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                           availableStockKg: _listing.availableStockKg,
                           revision: _pricingRevision,
                           onApplyPrice: _applyPrice,
-                          onChanged: widget.onRefreshNeeded,
+                          onChanged: _onPricingChanged,
                         ),
                       ),
                       _KeepAlive(
@@ -266,7 +381,12 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
       padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
       child: Row(
         children: [
-          _ListingThumbnail(imageUrl: _listing.imageUrl, emoji: CropIcons.cropEmojiFor(_listing.cropName)),
+          _ListingThumbnail(
+            imageUrl: _listing.imageUrl,
+            crop: _listing.cropIcon,
+            busy: _photoBusy,
+            onTap: _changePhoto,
+          ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -422,6 +542,12 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
               'Record costs, set your markup and get a suggested price.'),
           _navTile(tabContext, 3, Icons.photo_library_outlined, 'Growth photos',
               'Show buyers each stage of the crop.'),
+          _manageTile(
+            Icons.add_a_photo_outlined,
+            'Crop photo',
+            _photoBusy ? 'Saving the photo…' : 'The main photo buyers see. Change or remove it.',
+            _photoBusy ? null : _changePhoto,
+          ),
         ],
       ),
     );
@@ -485,7 +611,10 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     );
   }
 
-  Widget _navTile(BuildContext tabContext, int tabIndex, IconData icon, String title, String subtitle) {
+  Widget _navTile(BuildContext tabContext, int tabIndex, IconData icon, String title, String subtitle) =>
+      _manageTile(icon, title, subtitle, () => DefaultTabController.of(tabContext).animateTo(tabIndex));
+
+  Widget _manageTile(IconData icon, String title, String subtitle, VoidCallback? onTap) {
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 8),
@@ -499,7 +628,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => DefaultTabController.of(tabContext).animateTo(tabIndex),
+        onTap: onTap,
       ),
     );
   }
@@ -525,32 +654,80 @@ class _KeepAliveState extends State<_KeepAlive> with AutomaticKeepAliveClientMix
   }
 }
 
+/// The crop photo in the sheet header. Tapping it changes the photo; a
+/// spinner covers it while a change is being saved.
 class _ListingThumbnail extends StatelessWidget {
   final String? imageUrl;
-  final String emoji;
+  final CropIconData crop;
+  final bool busy;
+  final VoidCallback onTap;
 
-  const _ListingThumbnail({required this.imageUrl, required this.emoji});
+  const _ListingThumbnail({required this.imageUrl, required this.crop, required this.busy, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final url = resolveMediaUrl(imageUrl);
+    // No photo: the crop's emoji on its own tint (same as the other screens).
     final fallback = Container(
-      color: kSheetGreenLight,
+      color: crop.color.withValues(alpha: 0.12),
       alignment: Alignment.center,
-      child: Text(emoji, style: const TextStyle(fontSize: 30)),
+      child: Text(crop.emoji, style: const TextStyle(fontSize: 30)),
     );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: SizedBox(
-        width: 58,
-        height: 58,
-        child: url == null
-            ? fallback
-            : Image.network(url, fit: BoxFit.cover, errorBuilder: (context, error, stack) => fallback),
+    return Tooltip(
+      message: 'Change photo',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: busy ? null : onTap,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: SizedBox(
+                width: 58,
+                height: 58,
+                child: url == null
+                    ? fallback
+                    : Image.network(url, fit: BoxFit.cover, errorBuilder: (context, error, stack) => fallback),
+              ),
+            ),
+            if (busy)
+              Positioned.fill(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Center(child: ButtonSpinner()),
+                ),
+              )
+            else
+              Positioned(
+                right: -4,
+                bottom: -4,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: kSheetGreen,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                  child: const Icon(Icons.photo_camera, size: 12, color: Colors.white),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
 }
+
+/// Price and stock are saved with 2 decimals in a 12-digit field on the
+/// server, so allow at most 10 digits before the dot and 2 after it.
+final TextInputFormatter _amountFormatter = DecimalInput.formatter(decimals: 2, maxIntegerDigits: 10);
+
+/// Title and batch number are at most 255 characters on the server.
+final TextInputFormatter _textLimit = LengthLimitingTextInputFormatter(255);
 
 /// Fields a successful edit PATCH sent. Null means "not changed"; an empty
 /// [batchNumber] means the batch number was cleared.
@@ -597,8 +774,8 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
 
     final before = widget.listing;
     final title = _titleCtrl.text.trim();
-    final price = double.parse(parseAmount(_priceCtrl.text)!.toStringAsFixed(2));
-    final stock = double.parse(parseAmount(_stockCtrl.text)!.toStringAsFixed(2));
+    final price = double.parse(DecimalInput.parse(_priceCtrl.text)!.toStringAsFixed(2));
+    final stock = double.parse(DecimalInput.parse(_stockCtrl.text)!.toStringAsFixed(2));
     final batch = _batchCtrl.text.trim();
 
     final titleChanged = title != before.title;
@@ -681,6 +858,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
                   controller: _titleCtrl,
                   enabled: !_saving,
                   textCapitalization: TextCapitalization.sentences,
+                  inputFormatters: [_textLimit],
                   validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a listing title' : null,
                   decoration: _decoration('Listing title'),
                 ),
@@ -692,13 +870,10 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
                       child: TextFormField(
                         controller: _priceCtrl,
                         enabled: !_saving,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        validator: (v) {
-                          final value = parseAmount(v ?? '');
-                          if (value == null) return 'Enter a price';
-                          if (roundedToCents(value) <= 0) return 'Price must be at least ₱0.01';
-                          return null;
-                        },
+                        keyboardType: DecimalInput.keyboard,
+                        inputFormatters: [_amountFormatter],
+                        // Required, more than 0, at most 2 decimals.
+                        validator: DecimalInput.validator(fieldName: 'Price per kg'),
                         decoration: _decoration('Price per kg', prefix: '₱ '),
                       ),
                     ),
@@ -707,13 +882,10 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
                       child: TextFormField(
                         controller: _stockCtrl,
                         enabled: !_saving,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        validator: (v) {
-                          final value = parseAmount(v ?? '');
-                          if (value == null) return 'Enter the stock';
-                          if (value < 0) return 'Stock can\'t be negative';
-                          return null;
-                        },
+                        keyboardType: DecimalInput.keyboard,
+                        inputFormatters: [_amountFormatter],
+                        // Required, 0 or more (0 = sold out).
+                        validator: DecimalInput.validator(fieldName: 'Available stock', allowZero: true),
                         decoration: _decoration('Available stock', suffix: 'kg'),
                       ),
                     ),
@@ -723,6 +895,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
                 TextFormField(
                   controller: _batchCtrl,
                   enabled: !_saving,
+                  inputFormatters: [_textLimit],
                   decoration: _decoration('Batch number (optional)', hint: 'e.g. BATCH-2026-04'),
                 ),
                 if (_serverError != null) ...[

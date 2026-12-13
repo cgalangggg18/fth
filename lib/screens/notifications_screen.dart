@@ -3,27 +3,67 @@ import 'package:intl/intl.dart';
 import '../models/notification_model.dart';
 import '../services/notification_service.dart';
 
-/// Farmer alerts derived from real listings, orders and crop calendars.
+/// Colours of the notifications screen and bell: the farmer green by
+/// default; the bulk buyer screens pass their orange and cream.
+class NotificationPalette {
+  /// Icons and the bell while there are unread alerts.
+  final Color accent;
+
+  /// Text links, times and the refresh spinner.
+  final Color dark;
+
+  /// The circle behind the empty-state icon.
+  final Color light;
+
+  /// Page background.
+  final Color background;
+
+  const NotificationPalette({
+    required this.accent,
+    required this.dark,
+    required this.light,
+    required this.background,
+  });
+
+  /// The farmer dashboard's green theme.
+  static const NotificationPalette farmer = NotificationPalette(
+    accent: Color(0xFF4CAF50),
+    dark: Color(0xFF2E7D32),
+    light: Color(0xFFE8F5E9),
+    background: Color(0xFFF9FBF9),
+  );
+}
+
+/// In-app alerts of one role: farmer alerts from real listings, orders and
+/// crop calendars, or bulk buyer order updates.
 ///
 /// When [canOpenAlerts] is true, tapping an alert marks it read and pops this
 /// route with the [NotificationModel] so the caller (the dashboard) can open
-/// the Orders tab or the listing. Otherwise tapping only marks it read.
+/// the order or the listing. Otherwise tapping only marks it read.
 class NotificationsScreen extends StatefulWidget {
   final bool canOpenAlerts;
 
-  const NotificationsScreen({super.key, this.canOpenAlerts = false});
+  /// Whose alerts to show; the farmer's when null.
+  final NotificationService? service;
+  final NotificationPalette palette;
+
+  const NotificationsScreen({
+    super.key,
+    this.canOpenAlerts = false,
+    this.service,
+    this.palette = NotificationPalette.farmer,
+  });
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  static const Color _primaryGreen = Color(0xFF4CAF50);
-  static const Color _darkGreen = Color(0xFF2E7D32);
-  static const Color _lightGreenBg = Color(0xFFE8F5E9);
-
-  final NotificationService _service = NotificationService.instance;
+  late final NotificationService _service = widget.service ?? NotificationService.instance;
   bool _isRefreshing = false;
+
+  NotificationPalette get _palette => widget.palette;
+  bool get _isBuyer => _service.role == NotificationService.roleBuyer;
 
   Future<void> _refresh() async {
     final handler = _service.refreshHandler;
@@ -66,7 +106,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF9FBF9),
+      backgroundColor: _palette.background,
       appBar: AppBar(
         title: const Text('Notifications', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         backgroundColor: Colors.white,
@@ -83,9 +123,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               if (_service.unreadCount == 0) return const SizedBox.shrink();
               return TextButton(
                 onPressed: _service.markAllAsRead,
-                child: const Text(
+                child: Text(
                   'Mark all read',
-                  style: TextStyle(color: _darkGreen, fontWeight: FontWeight.bold, fontSize: 12),
+                  style: TextStyle(color: _palette.dark, fontWeight: FontWeight.bold, fontSize: 12),
                 ),
               );
             },
@@ -115,7 +155,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           );
 
           if (!canRefresh) return list;
-          return RefreshIndicator(color: _darkGreen, onRefresh: _refresh, child: list);
+          return RefreshIndicator(color: _palette.dark, onRefresh: _refresh, child: list);
         },
       ),
     );
@@ -154,11 +194,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         children: [
           Container(
             padding: const EdgeInsets.all(20),
-            decoration: const BoxDecoration(color: _lightGreenBg, shape: BoxShape.circle),
+            decoration: BoxDecoration(
+              // A cream circle wouldn't show on the cream buyer background.
+              color: _palette.light == _palette.background ? Colors.white : _palette.light,
+              shape: BoxShape.circle,
+            ),
             child: Icon(
               checked ? Icons.done_all_rounded : Icons.notifications_none_rounded,
               size: 48,
-              color: _darkGreen,
+              color: _palette.dark,
             ),
           ),
           const SizedBox(height: 16),
@@ -170,10 +214,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Text(
-              checked
-                  ? 'New orders, sold-out or low-stock listings and harvests in the next '
-                      '${NotificationService.harvestAlertDays} days will show up here.'
-                  : 'Alerts appear once your listings and orders have loaded on the Home screen.',
+              _emptyHint(checked),
               style: const TextStyle(fontSize: 12, color: Colors.grey),
               textAlign: TextAlign.center,
             ),
@@ -183,7 +224,27 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
+  String _emptyHint(bool checked) {
+    if (_isBuyer) {
+      return checked
+          ? 'Order confirmations, delivery trips, deliveries and cancellations will show up here.'
+          : 'Updates appear once your orders have loaded.';
+    }
+    return checked
+        ? 'New orders, sold-out or low-stock listings and harvests in the next '
+            '${NotificationService.harvestAlertDays} days will show up here.'
+        : 'Alerts appear once your listings and orders have loaded on the Home screen.';
+  }
+
   ({IconData icon, Color color}) _styleFor(NotificationModel n) {
+    // Order updates: the id ends with the status they report.
+    if (n.type == AlertType.order) {
+      if (n.id.endsWith(':cancelled')) return (icon: Icons.cancel_rounded, color: Colors.red.shade600);
+      if (n.id.endsWith(':delivered')) return (icon: Icons.check_circle_rounded, color: const Color(0xFF2E7D32));
+      if (n.id.endsWith(':trip_assigned') || n.id.contains(':delivery_')) {
+        return (icon: Icons.local_shipping_rounded, color: Colors.blue.shade700);
+      }
+    }
     switch (n.type) {
       case AlertType.order:
         return (icon: Icons.shopping_bag_rounded, color: Colors.orange.shade800);
@@ -192,9 +253,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case AlertType.lowStock:
         return (icon: Icons.inventory_2_rounded, color: Colors.amber.shade800);
       case AlertType.harvest:
-        return (icon: Icons.agriculture_rounded, color: _darkGreen);
+        return (icon: Icons.agriculture_rounded, color: _palette.dark);
       default:
-        return (icon: Icons.notifications_active_rounded, color: _primaryGreen);
+        return (icon: Icons.notifications_active_rounded, color: _palette.accent);
     }
   }
 
@@ -254,7 +315,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             time,
                             style: TextStyle(
                               fontSize: 10,
-                              color: isUnread ? _darkGreen : Colors.grey,
+                              color: isUnread ? _palette.dark : Colors.grey,
                               fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
                             ),
                           ),
@@ -273,8 +334,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     if (canOpen) ...[
                       const SizedBox(height: 6),
                       Text(
-                        notification.opensOrders ? 'View orders ›' : 'Open listing ›',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: _darkGreen),
+                        notification.opensOrders
+                            ? (notification.orderId != null ? 'View order ›' : 'View orders ›')
+                            : 'Open listing ›',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: _palette.dark),
                       ),
                     ],
                   ],

@@ -72,13 +72,17 @@ class CropStatusResolver {
     if (stage.contains('ready') ||
         stage.contains('harvested') ||
         stage.contains('harvesting') ||
+        stage.contains('packing') ||
         stage.trim() == 'harvest') {
       return CropStatus.ready;
     }
     if (crop.hasHarvestDate && !_dateOnly(crop.harvestDate).isAfter(today)) {
       return CropStatus.ready;
     }
-    if (stage.contains('upcoming') || stage.contains('planned') || stage.contains('not planted')) {
+    if (stage.contains('upcoming') ||
+        stage.contains('planned') ||
+        stage.contains('not planted') ||
+        stage.contains('land prep')) {
       return CropStatus.upcoming;
     }
     if (crop.hasPlantingDate && _dateOnly(crop.plantingDate).isAfter(today)) {

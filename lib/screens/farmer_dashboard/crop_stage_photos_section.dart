@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../models/buyer_marketplace_models.dart';
 import '../../services/listing_management_service.dart' show apiDate;
+import '../../utils/crop_growth.dart' show clampDay, dayOf, serverToday;
 import 'crop_sheet_common.dart';
 
 /// "Photos" tab of the crop detail sheet: growth-stage photos of the crop
@@ -460,7 +461,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
   final TextEditingController _captionCtrl = TextEditingController();
 
   String _stage = 'growing';
-  DateTime _takenOn = DateTime.now();
+  late DateTime _takenOn = _latestTakenOn;
   String? _localPath;
   bool _picking = false;
   bool _uploading = false;
@@ -496,17 +497,29 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
     }
   }
 
+  /// Latest date a photo may have been taken: today, or the server's today
+  /// if that is earlier. The server runs on UTC and refuses future dates, and
+  /// before 8 AM in the Philippines its date is still yesterday.
+  DateTime get _latestTakenOn {
+    final local = dayOf(DateTime.now());
+    final server = serverToday();
+    return server.isBefore(local) ? server : local;
+  }
+
   Future<void> _pickDate() async {
     if (_uploading) return;
-    final now = DateTime.now();
+    // A photo records something that already happened: past dates are fine,
+    // only future dates are blocked.
+    final last = _latestTakenOn;
+    final first = DateTime(last.year - 10);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _takenOn.isAfter(now) ? now : _takenOn,
-      firstDate: DateTime(now.year - 10),
-      lastDate: now,
+      initialDate: clampDay(_takenOn, first, last),
+      firstDate: first,
+      lastDate: last,
       helpText: 'DATE TAKEN',
     );
-    if (picked != null && mounted) setState(() => _takenOn = picked);
+    if (picked != null && mounted) setState(() => _takenOn = dayOf(picked));
   }
 
   Future<void> _upload() async {
@@ -514,6 +527,11 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
     final path = _localPath;
     if (path == null) {
       setState(() => _error = 'Take or choose a photo first.');
+      return;
+    }
+    // Check again on upload, not only in the picker.
+    if (dayOf(_takenOn).isAfter(_latestTakenOn)) {
+      setState(() => _error = 'The date taken can\'t be in the future. Pick the date again.');
       return;
     }
     FocusScope.of(context).unfocus();

@@ -5,6 +5,119 @@ import '../../utils/crop_icons.dart';
 import '../../utils/crop_status.dart';
 import 'buyer_session.dart';
 
+/// Brand colours of the buyer screens.
+class BuyerColors {
+  BuyerColors._();
+
+  /// Accent orange (#F57C00): prices, links, buttons.
+  static const Color orange = Color(0xFFF57C00);
+
+  /// Cream (#FFF5E6): highlighted cards and backgrounds.
+  static const Color cream = Color(0xFFFFF5E6);
+
+  /// Soft border for cream cards.
+  static const Color creamBorder = Color(0xFFFFE0B2);
+
+  /// Green of the verified badge.
+  static const Color verified = Color(0xFF2E7D32);
+}
+
+/// Circular farmer photo with an initials avatar when there is none (or it
+/// fails to load).
+class FarmerAvatar extends StatelessWidget {
+  final String? photoUrl;
+  final String? name;
+  final double size;
+  final bool border;
+
+  const FarmerAvatar({super.key, this.photoUrl, this.name, this.size = 48, this.border = false});
+
+  static String initialsOf(String? name) {
+    final words = (name ?? '').trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) return '';
+    final first = words.first.characters.first;
+    final last = words.length > 1 ? words.last.characters.first : '';
+    return (first + last).toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final initials = initialsOf(name);
+    final fallback = Container(
+      color: BuyerColors.cream,
+      alignment: Alignment.center,
+      child: initials.isEmpty
+          ? Icon(Icons.person, size: size * 0.55, color: BuyerColors.orange)
+          : Text(
+              initials,
+              style: TextStyle(
+                color: BuyerColors.orange,
+                fontWeight: FontWeight.bold,
+                fontSize: size * 0.36,
+              ),
+            ),
+    );
+
+    final url = photoUrl;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: border ? Border.all(color: Colors.white, width: 3) : Border.all(color: BuyerColors.creamBorder),
+        boxShadow: border ? [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 8)] : null,
+      ),
+      child: ClipOval(
+        child: (url == null || url.isEmpty)
+            ? fallback
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                width: size,
+                height: size,
+                loadingBuilder: (context, child, progress) => progress == null ? child : fallback,
+                errorBuilder: (context, error, stackTrace) => fallback,
+              ),
+      ),
+    );
+  }
+}
+
+/// "Verified farmer" pill. [compact] shows only the check icon.
+class VerifiedBadge extends StatelessWidget {
+  final bool compact;
+  final String label;
+  const VerifiedBadge({super.key, this.compact = false, this.label = 'Verified'});
+
+  @override
+  Widget build(BuildContext context) {
+    if (compact) {
+      return const Tooltip(
+        message: 'Verified by FTH',
+        child: Icon(Icons.verified, size: 18, color: BuyerColors.verified),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: BuyerColors.verified.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.verified, size: 13, color: BuyerColors.verified),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(color: BuyerColors.verified, fontSize: 11, fontWeight: FontWeight.bold),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Shared number/date formats for the buyer screens.
 class BuyerFormat {
   BuyerFormat._();
@@ -24,6 +137,27 @@ class BuyerFormat {
 
   /// Dec 14, 2026
   static String date(DateTime value) => _date.format(value);
+
+  /// Dec 14
+  static String shortDate(DateTime value) => _short.format(value);
+  static final DateFormat _short = DateFormat('MMM d');
+
+  /// "today", "in 3 days", "2 weeks ago" — rough, for buyers.
+  static String relativeDays(int days) {
+    if (days == 0) return 'today';
+    if (days == 1) return 'tomorrow';
+    if (days == -1) return 'yesterday';
+    final n = days.abs();
+    final String span;
+    if (n < 14) {
+      span = '$n days';
+    } else if (n < 60) {
+      span = '${(n / 7).round()} weeks';
+    } else {
+      span = '${(n / 30).round()} months';
+    }
+    return days > 0 ? 'in $span' : '$span ago';
+  }
 
   static String pricePerKg(double price) => '${peso(price)}/kg';
 }
@@ -80,7 +214,8 @@ class _IconFallback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = CropIcons.cropIconFor(crop.name);
+    // The crop type ("Peanut") first, then the farmer's own listing title.
+    final icon = CropIcons.cropIconForAny([crop.cropTypeName, crop.name]);
     return Container(
       width: double.infinity,
       height: double.infinity,

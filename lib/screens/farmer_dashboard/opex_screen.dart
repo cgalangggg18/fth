@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import '../../models/crop_opex.dart';
 import '../../models/opex_item.dart';
+import '../../services/crop_opex_data_source.dart';
 import '../../services/farm_service.dart';
 import '../../services/listing_management_service.dart';
 import '../../services/opex_service.dart';
+import 'add_expenses_sheet.dart';
 
 const Color _primaryGreen = Color(0xFF4CAF50);
 const Color _darkGreen = Color(0xFF2E7D32);
@@ -41,6 +43,9 @@ class OpexScreen extends StatefulWidget {
 
 class _OpexScreenState extends State<OpexScreen> {
   final OpexService _service = OpexService.instance;
+
+  /// Saves expense edits the same way as the Crops tab.
+  late final ServerCropOpexDataSource _source = ServerCropOpexDataSource(_service);
 
   /// Farm filter; null means all farms. Starts from the farm selected
   /// elsewhere in the app.
@@ -87,27 +92,40 @@ class _OpexScreenState extends State<OpexScreen> {
 
   // --- Actions --------------------------------------------------------------
 
-  Future<void> _openExpenseSheet({
-    required List<OpexListingEntry> entries,
-    String? initialListingId,
-    ListingExpense? existing,
-  }) async {
-    final message = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      // The sheet must stay open until the server answers.
-      enableDrag: false,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => _ExpenseFormSheet(
-        entries: entries,
-        initialListingId: initialListingId,
-        existing: existing,
-      ),
+  /// Adding uses the shared form with every category at once.
+  Future<void> _openExpenseSheet({required List<OpexListingEntry> entries, String? initialListingId}) async {
+    await showAddExpensesSheet(
+      context,
+      crops: () => [
+        for (final e in entries)
+          ExpenseCropOption(id: e.listingId, name: e.displayName, emoji: e.listing.cropEmoji),
+      ],
+      cropId: initialListingId,
+      onSaved: (count, total) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(count == 1 ? 'Expense added.' : '$count expenses added.'),
+          backgroundColor: _darkGreen,
+          behavior: SnackBarBehavior.floating,
+        ));
+      },
     );
-    if (message == null || !mounted) return;
+  }
+
+  /// Editing uses the same "Edit expense" form as the Crops tab (category,
+  /// amount, date, note) and saves through the same shared cache, so both
+  /// screens' totals update as soon as the server accepts the change.
+  Future<void> _openEditSheet(OpexListingEntry entry, ListingExpense expense) async {
+    final before = OpexExpense.fromListingExpense(expense);
+    final saved = await showEditExpenseSheet(
+      context,
+      expense: before,
+      cropName: '${entry.listing.cropEmoji} ${entry.displayName}',
+      save: (draft) => _source.updateExpense(entry.listingId, before, draft),
+    );
+    if (!saved || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: _darkGreen, behavior: SnackBarBehavior.floating),
+      const SnackBar(content: Text('Expense updated.'), backgroundColor: _darkGreen, behavior: SnackBarBehavior.floating),
     );
   }
 
@@ -608,7 +626,7 @@ class _OpexScreenState extends State<OpexScreen> {
               width: 40,
               height: 40,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(color: _lightGreenBg, shape: BoxShape.circle),
+              decoration: BoxDecoration(color: e.listing.cropIcon.color.withValues(alpha: 0.12), shape: BoxShape.circle),
               child: Text(e.listing.cropEmoji, style: const TextStyle(fontSize: 20)),
             ),
             title: Row(
@@ -643,7 +661,7 @@ class _OpexScreenState extends State<OpexScreen> {
               const SizedBox(height: 14),
               const Text('EXPENSE LINES', style: _metricLabel),
               const SizedBox(height: 4),
-              ..._buildExpenseLines(e, pickable),
+              ..._buildExpenseLines(e),
               const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
@@ -754,7 +772,7 @@ class _OpexScreenState extends State<OpexScreen> {
     ];
   }
 
-  List<Widget> _buildExpenseLines(OpexListingEntry e, List<OpexListingEntry> pickable) {
+  List<Widget> _buildExpenseLines(OpexListingEntry e) {
     final expenses = e.expenses;
     if (expenses == null) {
       return [
@@ -786,11 +804,11 @@ class _OpexScreenState extends State<OpexScreen> {
       });
 
     return [
-      for (final expense in sorted) _buildExpenseRow(e, expense, pickable),
+      for (final expense in sorted) _buildExpenseRow(e, expense),
     ];
   }
 
-  Widget _buildExpenseRow(OpexListingEntry e, ListingExpense expense, List<OpexListingEntry> pickable) {
+  Widget _buildExpenseRow(OpexListingEntry e, ListingExpense expense) {
     final deleting = _deletingExpenseIds.contains(expense.id);
     final tag = expense.tag.trim().isEmpty ? 'Untagged' : expense.tag.trim();
     final date = expense.expenseDate;
@@ -831,7 +849,7 @@ class _OpexScreenState extends State<OpexScreen> {
               tooltip: 'Edit expense',
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.blueAccent),
-              onPressed: () => _openExpenseSheet(entries: pickable, initialListingId: e.listingId, existing: expense),
+              onPressed: () => _openEditSheet(e, expense),
             ),
             IconButton(
               tooltip: 'Delete expense',
@@ -1095,341 +1113,6 @@ class _ScrollableMessage extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-// --- Add / edit sheet -----------------------------------------------------------
-
-class _ExpenseFormSheet extends StatefulWidget {
-  const _ExpenseFormSheet({required this.entries, this.initialListingId, this.existing});
-
-  /// Listings the expense can be filed under.
-  final List<OpexListingEntry> entries;
-  final String? initialListingId;
-
-  /// The expense being edited, or null to add one.
-  final ListingExpense? existing;
-
-  @override
-  State<_ExpenseFormSheet> createState() => _ExpenseFormSheetState();
-}
-
-class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
-  late final TextEditingController _tagCtrl;
-  late final TextEditingController _amountCtrl;
-  String? _listingId;
-  DateTime? _date;
-  bool _saving = false;
-  String? _error;
-
-  bool get _isEditing => widget.existing != null;
-
-  @override
-  void initState() {
-    super.initState();
-    final existing = widget.existing;
-    _tagCtrl = TextEditingController(text: existing?.tag ?? '')..addListener(_onTagChanged);
-    _amountCtrl = TextEditingController(text: existing != null ? existing.amount.toStringAsFixed(2) : '');
-    _date = existing?.expenseDate;
-
-    final initial = widget.initialListingId;
-    if (initial != null && widget.entries.any((e) => e.listingId == initial)) {
-      _listingId = initial;
-    } else if (widget.entries.length == 1) {
-      _listingId = widget.entries.first.listingId;
-    }
-  }
-
-  @override
-  void dispose() {
-    _tagCtrl.removeListener(_onTagChanged);
-    _tagCtrl.dispose();
-    _amountCtrl.dispose();
-    super.dispose();
-  }
-
-  // Rebuild so the matching quick-tag chip shows as selected.
-  void _onTagChanged() {
-    if (mounted) setState(() {});
-  }
-
-  static bool _sameDay(DateTime? a, DateTime? b) {
-    if (a == null || b == null) return a == b;
-    return a.year == b.year && a.month == b.month && a.day == b.day;
-  }
-
-  Future<void> _pickDate() async {
-    final now = DateTime.now();
-    final current = _date ?? now;
-    var first = DateTime(2000);
-    var last = DateTime(now.year + 2, 12, 31);
-    if (current.isBefore(first)) first = current;
-    if (current.isAfter(last)) last = current;
-
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: current,
-      firstDate: first,
-      lastDate: last,
-    );
-    if (picked != null && mounted) setState(() => _date = picked);
-  }
-
-  Future<void> _save() async {
-    if (_saving) return;
-
-    final listingId = _listingId;
-    final tag = _tagCtrl.text.trim();
-    final amount = double.tryParse(_amountCtrl.text.trim().replaceAll(',', ''));
-
-    if (listingId == null) {
-      setState(() => _error = 'Choose which crop this expense is for.');
-      return;
-    }
-    if (tag.isEmpty) {
-      setState(() => _error = 'Enter a tag, e.g. Seeds or Labor.');
-      return;
-    }
-    if (amount == null || !amount.isFinite) {
-      setState(() => _error = 'Enter the amount in pesos, e.g. 1500.');
-      return;
-    }
-    if (double.parse(amount.toStringAsFixed(2)) <= 0) {
-      setState(() => _error = 'The amount must be more than ₱0.');
-      return;
-    }
-
-    final existing = widget.existing;
-    if (existing != null &&
-        tag == existing.tag.trim() &&
-        (amount - existing.amount).abs() < 0.005 &&
-        _sameDay(_date, existing.expenseDate)) {
-      Navigator.of(context).pop();
-      return;
-    }
-
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-
-    final ListingOpResult<ListingExpense> result = existing == null
-        ? await OpexService.instance.addExpense(listingId, tag: tag, amount: amount, date: _date)
-        : await OpexService.instance.updateExpense(listingId, existing.id, tag: tag, amount: amount, date: _date);
-    if (!mounted) return;
-
-    if (result.success) {
-      Navigator.of(context).pop(
-        result.message.isNotEmpty ? result.message : (existing == null ? 'Expense added.' : 'Expense updated.'),
-      );
-    } else {
-      setState(() {
-        _saving = false;
-        _error = result.message.isNotEmpty ? result.message : 'Couldn\'t save the expense. Please try again.';
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final existingDate = widget.existing?.expenseDate;
-    // The API can't clear a date once set, so only offer "remove" for new dates.
-    final canClearDate = _date != null && existingDate == null;
-    final selectedTag = _tagCtrl.text.trim().toLowerCase();
-    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(12));
-
-    return PopScope(
-      canPop: !_saving,
-      child: Padding(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 12,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _isEditing ? 'Edit expense' : 'Add expense',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close',
-                    icon: const Icon(Icons.close),
-                    onPressed: _saving ? null : () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // CROP LISTING
-              DropdownButtonFormField<String>(
-                initialValue: _listingId,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: 'Crop',
-                  border: border,
-                  helperText: _isEditing ? 'To move an expense to another crop, delete it and add it there.' : null,
-                  helperMaxLines: 2,
-                ),
-                hint: const Text('Choose a crop'),
-                items: [
-                  for (final e in widget.entries)
-                    DropdownMenuItem(
-                      value: e.listingId,
-                      child: Text(
-                        e.listing.isActive ? e.displayName : '${e.displayName} (hidden)',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (_isEditing || _saving) ? null : (value) => setState(() => _listingId = value),
-              ),
-              const SizedBox(height: 14),
-
-              // TAG
-              TextField(
-                controller: _tagCtrl,
-                enabled: !_saving,
-                textCapitalization: TextCapitalization.sentences,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  labelText: 'Tag',
-                  hintText: 'Tap a tag below or type your own',
-                  border: border,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final quick in kExpenseQuickTags)
-                    ChoiceChip(
-                      label: Text(quick),
-                      selected: selectedTag == quick.toLowerCase(),
-                      onSelected: _saving
-                          ? null
-                          : (_) {
-                              _tagCtrl.value = TextEditingValue(
-                                text: quick,
-                                selection: TextSelection.collapsed(offset: quick.length),
-                              );
-                            },
-                      selectedColor: _lightGreenBg,
-                      checkmarkColor: _darkGreen,
-                      labelStyle: TextStyle(
-                        fontSize: 12,
-                        color: selectedTag == quick.toLowerCase() ? _darkGreen : Colors.black87,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // AMOUNT
-              TextField(
-                controller: _amountCtrl,
-                enabled: !_saving,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-                decoration: InputDecoration(
-                  labelText: 'Amount',
-                  hintText: '0.00',
-                  prefixText: '₱ ',
-                  border: border,
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // DATE (optional)
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _saving ? null : _pickDate,
-                      icon: const Icon(Icons.calendar_today, size: 16, color: _darkGreen),
-                      label: Text(
-                        _date == null ? 'Add date (optional)' : 'Date: ${_dateFormat.format(_date!)}',
-                        style: const TextStyle(color: Colors.black87),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        alignment: Alignment.centerLeft,
-                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                    ),
-                  ),
-                  if (canClearDate)
-                    IconButton(
-                      tooltip: 'Remove date',
-                      icon: const Icon(Icons.close, size: 18),
-                      onPressed: _saving ? null : () => setState(() => _date = null),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              if (_error != null)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.red.shade200),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _error!,
-                          style: TextStyle(fontSize: 12, color: Colors.red.shade800, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: _saving ? null : _save,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _primaryGreen,
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor: _primaryGreen.withValues(alpha: 0.6),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: _saving
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                        )
-                      : Text(
-                          _isEditing ? 'Save changes' : 'Add expense',
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                        ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

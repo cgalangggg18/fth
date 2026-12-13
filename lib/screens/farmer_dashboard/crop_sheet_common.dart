@@ -122,6 +122,22 @@ Future<SheetOpResult> sheetUpdateListing(
   }
 }
 
+/// Replaces the crop's main photo (the one buyers see on the listing).
+Future<SheetOpResult> sheetUploadCropPhoto(String cropId, String localPath) async {
+  try {
+    final Object raw = await FarmerService().uploadCropPhoto(cropId: cropId, localPath: localPath);
+    return _normalise(raw, okMessage: 'Photo updated.', failMessage: 'The photo could not be uploaded.');
+  } catch (_) {
+    return const SheetOpResult(false, 'Couldn\'t reach the server. Check your connection and try again.');
+  }
+}
+
+/// Removes the crop's main photo.
+Future<SheetOpResult> sheetRemoveCropPhoto(String cropId) async {
+  final result = await ListingManagementService.instance.deleteCropPhoto(cropId);
+  return SheetOpResult(result.success, result.message);
+}
+
 Future<SheetOpResult> sheetUploadStagePhoto({
   required String cropId,
   required String localPath,

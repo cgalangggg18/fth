@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../services/farm_service.dart';
+import '../../utils/number_input.dart';
 
 Future<bool> showFarmFormSheet({
   required BuildContext context,
@@ -93,10 +93,9 @@ Future<bool> showFarmFormSheet({
                         flex: 3,
                         child: TextField(
                           controller: sizeCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
-                          ],
+                          // Numbers only, at most one dot and 2 decimals.
+                          keyboardType: DecimalInput.keyboard,
+                          inputFormatters: [FarmSizeInput.formatter],
                           decoration: InputDecoration(
                             labelText: 'Farm Size (Hectares)',
                             hintText: 'e.g. 12.30',
@@ -268,13 +267,13 @@ Future<bool> showFarmFormSheet({
                       onPressed: isSaving
                           ? null
                           : () async {
-                              final parsedSize = double.tryParse(sizeCtrl.text.trim());
-                              if (parsedSize == null || parsedSize <= 0) {
-                                setModalState(() {
-                                  errorMessage = 'Farm size must be greater than 0 ha (e.g. 12.30 ha).';
-                                });
+                              // Same farm size rule as sign-up: 0.1 to 1000 hectares.
+                              final sizeError = FarmSizeInput.check(sizeCtrl.text);
+                              if (sizeError != null) {
+                                setModalState(() => errorMessage = sizeError);
                                 return;
                               }
+                              final parsedSize = DecimalInput.parse(sizeCtrl.text)!;
 
                               setModalState(() {
                                 isSaving = true;

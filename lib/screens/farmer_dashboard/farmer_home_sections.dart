@@ -134,12 +134,19 @@ class SalesSummaryCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Text('SALES FROM ORDERS', style: _sectionLabel),
-                        if (showsAllFarms) ...[
-                          const SizedBox(width: 6),
-                          Text('• all farms', style: _sectionLabel.copyWith(letterSpacing: 0.2)),
-                        ],
-                        const Spacer(),
+                        // One Expanded text, so a large Font Size cuts it with "..." instead of overflowing.
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(children: [
+                              const TextSpan(text: 'SALES FROM ORDERS'),
+                              if (showsAllFarms)
+                                TextSpan(text: '  • all farms', style: _sectionLabel.copyWith(letterSpacing: 0.2)),
+                            ]),
+                            style: _sectionLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                         if (controller.isLoading && ready)
                           const SizedBox(
                             width: 12,

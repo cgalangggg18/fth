@@ -300,4 +300,20 @@ class ListingManagementService {
         'Couldn\'t delete the expense.',
         okMessage: 'Expense deleted.',
       );
+
+  // --- Crop photo -------------------------------------------------------
+  // Uploading a new photo is FarmerService.uploadCropPhoto (slot, upload,
+  // then PUT /api/farmers/v2/crops/{crop_id}/photo/).
+
+  /// DELETE /api/farmers/v2/crops/{crop_id}/photo/ removes the crop's main
+  /// photo (buyers then see the crop icon instead).
+  Future<ListingOpResult<void>> deleteCropPhoto(String cropId) => _run(
+        () => http.delete(
+          Uri.parse('${ApiConstants.baseUrl}/api/farmers/v2/crops/$cropId/photo/'),
+          headers: AuthService.authenticatedHeaders,
+        ),
+        (_) {},
+        'Couldn\'t remove the photo.',
+        okMessage: 'Photo removed.',
+      );
 }

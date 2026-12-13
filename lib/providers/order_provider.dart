@@ -24,8 +24,13 @@ class OrderProvider with ChangeNotifier {
   /// write its result into the next one.
   int _generation = 0;
 
-  List<BuyerOrder> get orders => List.unmodifiable(_orders);
+  /// The same list object until the next successful load, so listeners can
+  /// tell a new list from a plain notify (see BuyerOrderWatcher).
+  List<BuyerOrder> get orders => _orders;
   bool get isLoading => _isLoading;
+
+  /// The loaded order with this id, or null.
+  BuyerOrder? orderById(int id) => _orders.where((o) => o.id == id).firstOrNull;
 
   /// True once a load finished (successfully or not).
   bool get hasLoaded => _hasLoaded;
@@ -82,7 +87,7 @@ class OrderProvider with ChangeNotifier {
     if (generation != _generation) return;
 
     if (result.success) {
-      _orders = result.data ?? const [];
+      _orders = List.unmodifiable(result.data ?? const <BuyerOrder>[]);
       _error = null;
       _needsLogin = false;
     } else {

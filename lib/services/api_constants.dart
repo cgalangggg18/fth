@@ -8,7 +8,16 @@ class ApiConstants {
   static const String businessMeEndpoint = '/api/businesses/me/';
   // Buyer-facing feed of farmer listings (crop + calendar). Needs a business token.
   static const String businessListingsEndpoint = '/api/businesses/listings/';
+
+  /// Buyer view of one verified farmer: `GET /api/businesses/farmers/<id>/`
+  static String businessFarmerProfileEndpoint(String farmerId) =>
+      '/api/businesses/farmers/${Uri.encodeComponent(farmerId)}/';
   static const String farmerMeEndpoint = '/api/farmers/me/';
+
+  // The backend's Region III address list (the same files its address check
+  // reads), used for the buyer registration dropdowns.
+  static const String region3LocationsPath = '/static/dashboard/region3_locations.json';
+  static const String region3PostalCodesPath = '/static/dashboard/region3_postal_codes.json';
   static const String refreshTokenEndpoint = '/api/farmers/token/refresh/';
   
   // Verification & Registration V1

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/buyer_order.dart';
 import '../models/farmer_listing_model.dart';
 import '../models/farmer_order_model.dart';
 import '../models/notification_model.dart';
@@ -106,19 +107,41 @@ HarvestTiming? harvestTimingOf(ListingCalendar calendar, {int horizonDays = 60, 
       : null;
 }
 
-/// Farmer alerts derived from real data.
+/// In-app alerts for one role, derived from real data.
 ///
-/// There is no notifications route on the backend, so the dashboard pushes
-/// the farmer's listings, orders and crop calendars in here (see the
-/// `alertsFrom...` builders) and this service only keeps which alerts were
-/// read, stored on the phone per farmer account. Nothing here is invented:
-/// with no data there are no alerts.
+/// The backend has no notifications route and creates no notifications on
+/// order events, so everything is worked out on the phone:
+/// - the farmer dashboard pushes listings and crop calendars in here (see
+///   the `alertsFrom...` builders);
+/// - both dashboards pass their latest order list to [trackFarmerOrders] or
+///   [trackBuyerOrders], which compare it with the order statuses seen last
+///   time (stored on the phone per account) and add an alert for each new
+///   order or status change.
+/// Which alerts were read is stored on the phone per account as well.
+/// Nothing here is invented: with no data there are no alerts.
+///
+/// There is one service per role, [instance] for farmers and [buyer] for
+/// bulk buyers, so the two never mix.
 class NotificationService extends ChangeNotifier {
-  static final NotificationService _instance = NotificationService._internal();
-  factory NotificationService() => _instance;
-  NotificationService._internal();
+  NotificationService._(this.role);
 
-  static NotificationService get instance => _instance;
+  static const String roleFarmer = 'farmer';
+  static const String roleBuyer = 'buyer';
+
+  static final NotificationService _farmer = NotificationService._(roleFarmer);
+  static final NotificationService _buyer = NotificationService._(roleBuyer);
+
+  /// The farmer service.
+  factory NotificationService() => _farmer;
+
+  /// Farmer alerts.
+  static NotificationService get instance => _farmer;
+
+  /// Bulk buyer alerts.
+  static NotificationService get buyer => _buyer;
+
+  /// [roleFarmer] or [roleBuyer]. Part of every key stored on the phone.
+  final String role;
 
   static const String sourceListings = 'listings';
   static const String sourceOrders = 'orders';
@@ -130,8 +153,14 @@ class NotificationService extends ChangeNotifier {
   /// Harvests starting within this many days get an alert.
   static const int harvestAlertDays = 7;
 
-  /// Orders created within this many days get an alert.
+  /// Order updates older than this many days are dropped.
   static const int orderAlertDays = 30;
+
+  /// At most this many order updates are kept.
+  static const int _maxOrderAlerts = 50;
+
+  /// At most this many order statuses are remembered.
+  static const int _maxRememberedOrders = 1000;
 
   static const int _maxStoredReadIds = 500;
 
@@ -142,6 +171,19 @@ class NotificationService extends ChangeNotifier {
   String? _userId;
   bool _readLoaded = false;
   int _session = 0;
+  Future<void>? _attachInFlight;
+
+  /// Last seen status key of each order, by order id (oldest first).
+  final Map<String, String> _lastStatuses = {};
+
+  /// Order updates, newest first. Stored on the phone with [_lastStatuses].
+  final List<NotificationModel> _orderAlerts = [];
+
+  /// False until the account's order statuses were recorded once.
+  bool _hasStatusRecord = false;
+
+  /// Order comparisons run one after another (see [_trackOrders]).
+  Future<void> _trackQueue = Future.value();
 
   /// Set by the dashboard so the notifications screen can refresh the data
   /// the alerts come from. Cleared on [reset].
@@ -183,21 +225,36 @@ class NotificationService extends ChangeNotifier {
   /// Why some sources could not be loaded (alerts may be missing).
   List<String> get sourceErrors => List.unmodifiable(_sourceErrors.values);
 
-  static String _prefsKey(String userId) => 'farmer_alert_read_ids_v1_$userId';
+  // The farmer keys are the same as before, so earlier read marks carry over.
+  String _readKey(String userId) => '${role}_alert_read_ids_v1_$userId';
+  String _ordersKey(String userId) => '${role}_order_updates_v1_$userId';
 
-  /// Loads the stored read state of [userId]. Call before pushing alerts.
-  Future<void> attachUser(String? userId) async {
-    if (_readLoaded && userId == _userId) return;
+  /// Loads the stored read state and order updates of [userId]. Call it
+  /// before pushing alerts; calls for the same account share one load.
+  Future<void> attachUser(String? userId) {
+    if (_readLoaded && userId == _userId) return Future.value();
+    final running = _attachInFlight;
+    if (running != null && userId == _userId) return running;
+    late final Future<void> load;
+    load = _loadUser(userId).whenComplete(() {
+      if (identical(_attachInFlight, load)) _attachInFlight = null;
+    });
+    _attachInFlight = load;
+    return load;
+  }
+
+  Future<void> _loadUser(String? userId) async {
     final session = _session;
     _userId = userId;
     _readIds.clear();
     _readSet.clear();
     _readLoaded = false;
+    _clearOrderState();
     if (userId != null) {
       try {
         final prefs = await SharedPreferences.getInstance();
         if (session != _session || userId != _userId) return;
-        final stored = prefs.getStringList(_prefsKey(userId)) ?? const [];
+        final stored = prefs.getStringList(_readKey(userId)) ?? const [];
         // Overwrite (not add) so overlapping calls can't duplicate entries.
         _readIds
           ..clear()
@@ -205,13 +262,44 @@ class NotificationService extends ChangeNotifier {
         _readSet
           ..clear()
           ..addAll(stored);
+        _loadOrderRecord(prefs.getString(_ordersKey(userId)));
       } catch (e) {
         debugPrint('Couldn\'t read stored alert state: $e');
       }
     }
-    if (session != _session) return;
+    if (session != _session || userId != _userId) return;
     _readLoaded = true;
     notifyListeners();
+  }
+
+  /// Reads what [_saveOrderRecord] stored. An unreadable record is ignored,
+  /// so the next check just records the current statuses again.
+  void _loadOrderRecord(String? raw) {
+    if (raw == null) return;
+    try {
+      final record = jsonDecode(raw);
+      if (record is! Map) return;
+      final statuses = record['statuses'];
+      if (statuses is Map) {
+        statuses.forEach((id, key) => _lastStatuses['$id'] = '$key');
+      }
+      final alerts = record['alerts'];
+      if (alerts is List) {
+        _orderAlerts.addAll(alerts.map(NotificationModel.fromJson).whereType<NotificationModel>());
+      }
+      _hasStatusRecord = true;
+      if (_orderAlerts.isNotEmpty) _bySource[sourceOrders] = List.unmodifiable(_orderAlerts);
+    } catch (e) {
+      debugPrint('Couldn\'t read stored order updates: $e');
+      _clearOrderState();
+    }
+  }
+
+  void _clearOrderState() {
+    _lastStatuses.clear();
+    _orderAlerts.clear();
+    _hasStatusRecord = false;
+    _bySource.remove(sourceOrders);
   }
 
   /// Replaces the alerts that came from [source]. With [forgetResolved],
@@ -274,24 +362,118 @@ class NotificationService extends ChangeNotifier {
     }
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_prefsKey(userId), List.of(_readIds));
+      await prefs.setStringList(_readKey(userId), List.of(_readIds));
     } catch (e) {
       debugPrint('Couldn\'t store alert state: $e');
     }
   }
 
-  /// Forgets everything for the current account (call on logout). Stored
-  /// read state stays on the phone for when the same farmer logs in again.
+  /// Forgets everything of the current account in memory (call on logout),
+  /// so the next account never sees it. What is stored on the phone is kept
+  /// under this account's own id, so when the same account logs in again it
+  /// isn't flooded with old orders and still hears about changes made while
+  /// it was logged out.
   void reset() {
     _session++;
+    _attachInFlight = null;
     _bySource.clear();
     _sourceErrors.clear();
     _readIds.clear();
     _readSet.clear();
+    _clearOrderState();
     _userId = null;
     _readLoaded = false;
     refreshHandler = null;
     notifyListeners();
+  }
+
+  // --- Order updates: latest order list in, new alerts out -----------------
+
+  /// Compares the farmer's latest [orders] with the statuses seen last time
+  /// and adds an alert for each new order, cancellation or delivery.
+  /// Returns only the alerts that are new now (e.g. for a SnackBar).
+  Future<List<NotificationModel>> trackFarmerOrders(String? userId, List<FarmerOrderModel> orders) {
+    return _trackOrders(userId, [
+      for (final o in orders)
+        if (o.orderId.isNotEmpty)
+          _TrackedOrder(o.orderId, o.statusGroup.name, (isNew, now) => _farmerOrderAlert(o, isNew: isNew, now: now)),
+    ]);
+  }
+
+  /// Same as [trackFarmerOrders] for a bulk buyer: order placed, scheduled
+  /// for delivery (trip assigned), delivered and cancelled.
+  Future<List<NotificationModel>> trackBuyerOrders(String? userId, List<BuyerOrder> orders) {
+    return _trackOrders(userId, [
+      for (final o in orders)
+        if (o.id != null)
+          _TrackedOrder('${o.id}', buyerStatusKey(o), (isNew, now) => _buyerOrderAlert(o, isNew: isNew, now: now)),
+    ]);
+  }
+
+  /// Runs one comparison at a time, so two quick refreshes can't both
+  /// report the same change.
+  Future<List<NotificationModel>> _trackOrders(String? userId, List<_TrackedOrder> orders) {
+    final session = _session;
+    final run = _trackQueue.then((_) => _compareOrders(session, userId, orders));
+    _trackQueue = run.then((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<List<NotificationModel>> _compareOrders(int session, String? userId, List<_TrackedOrder> orders) async {
+    if (session != _session) return const []; // logged out meanwhile
+    await attachUser(userId);
+    if (session != _session || userId != _userId || !_readLoaded) return const [];
+
+    final now = DateTime.now();
+    // The first check for an account only records the current statuses, so
+    // existing orders don't all show up as new (e.g. right after install).
+    final firstCheck = !_hasStatusRecord;
+    var changed = firstCheck;
+    final fresh = <NotificationModel>[];
+    for (final o in orders) {
+      final before = _lastStatuses[o.id];
+      if (before == o.statusKey) continue;
+      changed = true;
+      _lastStatuses.remove(o.id); // re-added last, so it is kept longest
+      _lastStatuses[o.id] = o.statusKey;
+      if (firstCheck) continue;
+      final alert = o.describe(before == null, now);
+      final known = _readSet.contains(alert.id) || _orderAlerts.any((a) => a.id == alert.id);
+      if (!known) fresh.add(alert);
+    }
+    _hasStatusRecord = true;
+    while (_lastStatuses.length > _maxRememberedOrders) {
+      _lastStatuses.remove(_lastStatuses.keys.first);
+    }
+
+    // Newest first; drop old updates and keep the list short.
+    _orderAlerts.insertAll(0, fresh);
+    final countBefore = _orderAlerts.length;
+    final cutoff = now.subtract(const Duration(days: orderAlertDays));
+    _orderAlerts.removeWhere((a) => a.createdAt != null && a.createdAt!.isBefore(cutoff));
+    if (_orderAlerts.length > _maxOrderAlerts) _orderAlerts.removeRange(_maxOrderAlerts, _orderAlerts.length);
+    if (_orderAlerts.length != countBefore) changed = true;
+
+    _bySource[sourceOrders] = List.unmodifiable(_orderAlerts);
+    _sourceErrors.remove(sourceOrders);
+    notifyListeners();
+    if (changed) await _saveOrderRecord();
+    return fresh.where(_orderAlerts.contains).toList();
+  }
+
+  Future<void> _saveOrderRecord() async {
+    final userId = _userId;
+    if (userId == null) return; // unknown account: keep it in memory only
+    final record = jsonEncode({
+      'statuses': _lastStatuses,
+      'alerts': [for (final a in _orderAlerts) a.toJson()],
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_ordersKey(userId), record);
+    } catch (e) {
+      debugPrint('Couldn\'t store order updates: $e');
+    }
   }
 
   // --- Builders: real data in, alerts out -----------------------------------
@@ -325,47 +507,102 @@ class NotificationService extends ChangeNotifier {
     return alerts;
   }
 
-  /// One alert per recent order, re-raised when its status group changes
-  /// (e.g. reserved -> cancelled).
-  static List<NotificationModel> alertsFromOrders(List<FarmerOrderModel> orders, {DateTime? now}) {
-    final cutoff = (now ?? DateTime.now()).subtract(const Duration(days: orderAlertDays));
-    final alerts = <NotificationModel>[];
-    for (final o in orders) {
-      if (o.orderId.isEmpty) continue;
-      final group = o.statusGroup;
-      final created = o.createdAt;
-      final recent = created != null ? created.isAfter(cutoff) : group == OrderStatusGroup.open;
-      if (!recent) continue;
+  /// A farmer's order update: new order, cancelled by the buyer, delivered,
+  /// or any other status the server sends. The id ends with the status
+  /// group, so each change is its own alert (same ids as before).
+  static NotificationModel _farmerOrderAlert(FarmerOrderModel o, {required bool isNew, required DateTime now}) {
+    final group = o.statusGroup;
+    final buyer = o.buyerDisplayName;
+    final details = <String>[
+      o.cropName,
+      if (o.quantityKg != null) '${_kg.format(o.quantityKg)} kg',
+      if (o.totalPayment != null) _peso.format(o.totalPayment),
+    ].join(' • ');
 
-      final buyer = o.buyerDisplayName;
-      final details = <String>[
-        o.cropName,
-        if (o.quantityKg != null) '${_kg.format(o.quantityKg)} kg',
-        if (o.totalPayment != null) _peso.format(o.totalPayment),
-      ].join(' • ');
-
-      final String title;
-      switch (group) {
-        case OrderStatusGroup.open:
+    final String title;
+    var message = details;
+    switch (group) {
+      case OrderStatusGroup.open:
+        if (isNew) {
           title = buyer != null ? 'New order from $buyer' : 'New order (${o.displayId})';
-        case OrderStatusGroup.delivered:
-          title = '${o.displayId} delivered';
-        case OrderStatusGroup.cancelled:
-          title = '${o.displayId} was cancelled';
-        case OrderStatusGroup.other:
+        } else {
           title = '${o.displayId}: ${o.statusLabel}';
-      }
-
-      alerts.add(NotificationModel(
-        id: '${AlertType.order}:${o.orderId}:${group.name}',
-        type: AlertType.order,
-        title: title,
-        message: details,
-        orderId: o.orderId,
-        createdAt: created,
-      ));
+        }
+      case OrderStatusGroup.delivered:
+        title = '${o.displayId} delivered';
+        if (buyer != null) message = '$details • to $buyer';
+      case OrderStatusGroup.cancelled:
+        title = '${o.displayId} cancelled by the buyer';
+        message = '$details. The stock went back to your listing.';
+      case OrderStatusGroup.other:
+        title = '${o.displayId}: ${o.statusLabel}';
     }
-    return alerts;
+
+    return NotificationModel(
+      id: '${AlertType.order}:${o.orderId}:${group.name}',
+      type: AlertType.order,
+      title: title,
+      message: message,
+      orderId: o.orderId,
+      // A new order has its real date; a status change is dated when the
+      // app noticed it (the server doesn't send when it changed).
+      createdAt: isNew ? (o.createdAt ?? now) : now,
+    );
+  }
+
+  /// The part of a bulk buyer order the buyer is told about when it
+  /// changes. The server sends `reservation_status` (reserved, cancelled,
+  /// delivered) and `trip_id` (set once a delivery trip is assigned).
+  static String buyerStatusKey(BuyerOrder o) {
+    final s = o.status;
+    if (s.contains('cancel') || const {'rejected', 'declined', 'expired', 'failed'}.contains(s)) return 'cancelled';
+    if (const {'delivered', 'completed', 'fulfilled', 'received'}.contains(s)) return 'delivered';
+    // Not sent to buyers today; used if the server adds it later.
+    final delivery = o.deliveryStatus?.trim().toLowerCase().replaceAll(' ', '_');
+    if (delivery != null && delivery.isNotEmpty && !const {'not_assigned', 'unknown'}.contains(delivery)) {
+      return 'delivery_$delivery';
+    }
+    if (o.tripId != null && o.tripId!.isNotEmpty) return 'trip_assigned';
+    return s;
+  }
+
+  static NotificationModel _buyerOrderAlert(BuyerOrder o, {required bool isNew, required DateTime now}) {
+    final key = buyerStatusKey(o);
+    final code = o.displayCode;
+    final details = <String>[
+      o.title ?? 'Crop not specified',
+      if (o.quantityKg != null) '${_kg.format(o.quantityKg)} kg',
+      if (o.total != null) _peso.format(o.total),
+    ].join(' • ');
+
+    final String title;
+    var message = details;
+    if (key == 'cancelled') {
+      title = 'Order $code was cancelled';
+    } else if (key == 'delivered') {
+      title = 'Order $code delivered';
+    } else if (key == 'trip_assigned') {
+      title = 'Order $code scheduled for delivery';
+      final date = o.deliveryDate;
+      message = 'A delivery trip was assigned${date != null ? ' for ${DateFormat('MMM d').format(date)}' : ''}. $details';
+    } else if (isNew) {
+      title = 'Order $code placed';
+      final seller = o.farmName ?? o.farmerName;
+      if (seller != null) message = '$details • from $seller';
+    } else if (key.startsWith('delivery_')) {
+      title = 'Order $code: ${BuyerOrder.humanize(key.substring('delivery_'.length))}';
+    } else {
+      title = 'Order $code: ${o.statusLabel}';
+    }
+
+    return NotificationModel(
+      id: '${AlertType.order}:${o.id}:$key',
+      type: AlertType.order,
+      title: title,
+      message: message,
+      orderId: '${o.id}',
+      createdAt: isNew ? (o.createdAt ?? now) : now,
+    );
   }
 
   /// Harvests starting within [harvestAlertDays] days, from crop calendars.
@@ -392,7 +629,9 @@ class NotificationService extends ChangeNotifier {
     return alerts;
   }
 
-  /// Register FCM Device Token with backend: POST /api/devices/
+  /// Register an FCM device token with the backend: POST /api/devices/.
+  /// Not called anywhere: Firebase isn't set up in this app and the backend
+  /// (fth-web-v2) has no /api/devices/ route yet.
   static Future<bool> registerDeviceToken(String fcmToken) async {
     if (fcmToken.isEmpty) return false;
 
@@ -416,4 +655,14 @@ class NotificationService extends ChangeNotifier {
       return false;
     }
   }
+}
+
+/// One order as [NotificationService] compares it: its id, a short status
+/// key, and how to describe it when that key is new.
+class _TrackedOrder {
+  final String id;
+  final String statusKey;
+  final NotificationModel Function(bool isNew, DateTime now) describe;
+
+  const _TrackedOrder(this.id, this.statusKey, this.describe);
 }

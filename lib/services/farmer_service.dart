@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/buyer_marketplace_models.dart';
-import '../models/farmer_chat_model.dart';
 import '../models/farmer_listing_model.dart';
 import '../models/farmer_order_model.dart';
 import 'api_constants.dart';
@@ -469,120 +468,8 @@ class FarmerService {
   }
 
   // --- IN-APP CHAT ---
-
-  /// GET /api/farmers/conversations/
-  Future<List<ConversationModel>> fetchConversations() async {
-    final url = Uri.parse('${ApiConstants.baseUrl}/api/farmers/conversations/');
-    try {
-      final response = await _send(() => http.get(url, headers: AuthService.authenticatedHeaders));
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final rows = _page(jsonDecode(response.body)).rows;
-        return rows.whereType<Map>().map((e) => ConversationModel.fromJson(Map<String, dynamic>.from(e))).toList();
-      }
-    } catch (e) {
-      debugPrint('Fetch Conversations Error: $e');
-    }
-    return [];
-  }
-
-  /// Start or get conversation: POST /api/farmers/conversations/
-  Future<({String? conversationId, bool isMessagingAvailable, String message})> startConversation(String recipientId) async {
-    final url = Uri.parse('${ApiConstants.baseUrl}/api/farmers/conversations/');
-    try {
-      final response = await _send(
-        () => http.post(
-          url,
-          headers: AuthService.authenticatedHeaders,
-          body: jsonEncode({'recipient_id': int.tryParse(recipientId) ?? recipientId}),
-        ),
-      );
-
-      if (response.statusCode == 403) {
-        return (conversationId: null, isMessagingAvailable: false, message: 'Messaging is unavailable.');
-      }
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final decoded = jsonDecode(response.body);
-        final String? id = decoded is Map ? (decoded['id'] ?? decoded['conversation_id'])?.toString() : null;
-        return (conversationId: id, isMessagingAvailable: true, message: 'Conversation ready.');
-      }
-      return (
-        conversationId: null,
-        isMessagingAvailable: true,
-        message: ListingManagementService.errorFrom(response, 'Unable to start conversation.'),
-      );
-    } catch (e) {
-      debugPrint('Start Conversation Error: $e');
-    }
-    return (conversationId: null, isMessagingAvailable: true, message: 'Unable to start conversation.');
-  }
-
-  /// GET `/api/farmers/conversations/{id}/messages/?after=<id>`
-  Future<({List<ChatMessageModel> messages, bool isMessagingAvailable})> fetchMessages(String conversationId, {String? afterId}) async {
-    var uriStr = '${ApiConstants.baseUrl}/api/farmers/conversations/$conversationId/messages/';
-    if (afterId != null && afterId.isNotEmpty) {
-      uriStr += '?after=$afterId';
-    }
-
-    try {
-      final response = await _send(
-        () => http.get(Uri.parse(uriStr), headers: AuthService.authenticatedHeaders),
-      );
-
-      if (response.statusCode == 403) {
-        return (messages: <ChatMessageModel>[], isMessagingAvailable: false);
-      }
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final rows = _page(jsonDecode(response.body)).rows;
-        final me = AuthService.currentUserData;
-        final currentUserId = (me?['user_id'] ?? me?['id'] ?? '').toString();
-
-        final items = rows
-            .whereType<Map>()
-            .map((e) => ChatMessageModel.fromJson(Map<String, dynamic>.from(e), currentUserId))
-            .toList();
-
-        return (messages: items, isMessagingAvailable: true);
-      }
-    } catch (e) {
-      debugPrint('Fetch Messages Error: $e');
-    }
-
-    return (messages: <ChatMessageModel>[], isMessagingAvailable: true);
-  }
-
-  /// Send Message with optional image attachments (max 5)
-  Future<bool> sendMessage(String conversationId, String bodyText, List<String> imagePaths) async {
-    final url = Uri.parse('${ApiConstants.baseUrl}/api/farmers/conversations/$conversationId/messages/');
-
-    List<String> uploadedUrls = [];
-    if (imagePaths.isNotEmpty) {
-      for (int i = 0; i < imagePaths.length && i < 5; i++) {
-        final path = imagePaths[i];
-        if (File(path).existsSync()) {
-          final slot = await uploadCropPhoto(cropId: 'chat_temp', localPath: path);
-          if (slot.success) uploadedUrls.add(path);
-        }
-      }
-    }
-
-    final payload = {
-      'body': bodyText.trim(),
-      if (uploadedUrls.isNotEmpty) 'image_urls': uploadedUrls,
-    };
-
-    try {
-      final response = await _send(
-        () => http.post(url, headers: AuthService.authenticatedHeaders, body: jsonEncode(payload)),
-      );
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        return true;
-      }
-    } catch (e) {
-      debugPrint('Send Message Error: $e');
-    }
-    return false;
-  }
+  // Chat with buyers lives in ConversationService.farmer
+  // (lib/services/conversation_service.dart), shared with bulk buyers. The
+  // inbox and unread count are FarmerMessagesController
+  // (lib/screens/farmer_dashboard/farmer_messages_screen.dart).
 }

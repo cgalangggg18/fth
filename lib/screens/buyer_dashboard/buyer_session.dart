@@ -4,6 +4,7 @@ import '../../providers/cart_provider.dart';
 import '../../providers/order_provider.dart';
 import '../../providers/user_provider.dart';
 import '../../services/auth_service.dart';
+import '../../services/notification_service.dart';
 import '../authentication_screen.dart';
 import '../language_selection_screen.dart';
 import '../user_type_selection_screen.dart';
@@ -28,10 +29,11 @@ class BuyerSession {
 
   static bool _loggingOut = false;
 
-  /// Logs the buyer out: server logout, then clears the cart and orders so
-  /// the next account never sees them, and resets navigation to the app's
-  /// home. With [openLogin] the bulk buyer login screen is opened on top
-  /// of the normal Language -> Role stack, so its back arrow still works.
+  /// Logs the buyer out: server logout, then clears the cart, orders and
+  /// order notifications so the next account never sees them, and resets
+  /// navigation to the app's home. With [openLogin] the bulk buyer login
+  /// screen is opened on top of the normal Language -> Role stack, so its
+  /// back arrow still works.
   static Future<void> logout(BuildContext context, {bool openLogin = false}) async {
     if (_loggingOut) return;
     _loggingOut = true;
@@ -45,6 +47,9 @@ class BuyerSession {
     } finally {
       cart.clearCart();
       orders.clear();
+      // Order notifications of this account (its own saved copy on the
+      // phone is kept under its account id, so other accounts never see it).
+      NotificationService.buyer.reset();
       requestedTab.value = null;
       _loggingOut = false;
     }

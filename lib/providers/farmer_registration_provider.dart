@@ -90,11 +90,13 @@ class FarmerRegistrationProvider with ChangeNotifier {
     String? validID,
     String? ownersAddressDoc,
     String? ownershipDocs,
+    String? profilePhoto,
   }) {
     if (utilityBill != null) _model.utilityBillPath = utilityBill;
     if (validID != null) _model.validIDPath = validID;
     if (ownersAddressDoc != null) _model.ownersAddressDocPath = ownersAddressDoc;
     if (ownershipDocs != null) _model.ownershipDocsPath = ownershipDocs;
+    if (profilePhoto != null) _model.profilePhotoPath = profilePhoto;
     notifyListeners();
   }
 

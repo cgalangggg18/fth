@@ -106,7 +106,7 @@ class BuyerListing {
     required this.stagePhotos,
   });
 
-  String get cropEmoji => CropIcons.cropEmojiFor(cropName);
+  String get cropEmoji => CropIcons.cropIconForAny([cropName, title]).emoji;
 
   factory BuyerListing.fromJson(Map<String, dynamic> json) {
     // Parse numbers safely from int, double, or String

@@ -208,7 +208,10 @@ class _CalendarItem extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    [crop.farmerName ?? crop.farmName, crop.farmLocation].whereType<String>().join(' • '),
+                    [
+                      crop.farmerName ?? crop.farmName ?? (crop.farmerVerified ? 'Verified farmer' : null),
+                      crop.farmLocation,
+                    ].whereType<String>().join(' • ').ifEmpty('Farmer details not shared yet'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: Colors.grey[600], fontSize: 12),
@@ -223,18 +226,27 @@ class _CalendarItem extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  _DateRow(
-                    icon: Icons.grass,
-                    label: 'Planted',
-                    value: crop.hasPlantingDate ? fmt.format(crop.plantingDate) : 'Not set',
-                  ),
-                  _DateRow(
-                    icon: Icons.agriculture,
-                    label: 'Expected harvest',
-                    value: crop.hasHarvestDate ? fmt.format(crop.harvestDate) : 'Not set',
-                    emphasize: true,
-                    color: status.color,
-                  ),
+                  if (!crop.hasPlantingDate && !crop.hasHarvestDate)
+                    _DateRow(
+                      icon: Icons.event_busy_outlined,
+                      label: crop.growthStage.trim().isEmpty ? 'Schedule' : 'Latest update',
+                      value: crop.growthStage.trim().isEmpty ? 'Not shared yet' : crop.growthStage.trim(),
+                      color: crop.growthStage.trim().isEmpty ? Colors.grey[500] : status.color,
+                    )
+                  else ...[
+                    _DateRow(
+                      icon: Icons.grass,
+                      label: 'Planted',
+                      value: crop.hasPlantingDate ? fmt.format(crop.plantingDate) : 'Not shared',
+                    ),
+                    _DateRow(
+                      icon: Icons.agriculture,
+                      label: 'Expected harvest',
+                      value: crop.hasHarvestDate ? fmt.format(crop.harvestDate) : 'Not shared',
+                      emphasize: true,
+                      color: status.color,
+                    ),
+                  ],
                   if (countdown != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
@@ -290,4 +302,9 @@ class _DateRow extends StatelessWidget {
       ),
     );
   }
+}
+
+extension on String {
+  /// This text, or [fallback] when it is empty.
+  String ifEmpty(String fallback) => isEmpty ? fallback : this;
 }

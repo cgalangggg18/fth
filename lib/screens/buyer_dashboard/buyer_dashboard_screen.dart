@@ -4,12 +4,14 @@ import 'package:farmm/services/crop_service.dart';
 import 'package:farmm/providers/cart_provider.dart';
 import 'package:farmm/utils/crop_status.dart';
 import 'add_to_cart_sheet.dart';
+import 'buyer_order_notifications.dart';
 import 'buyer_session.dart';
 import 'cart_screen.dart';
 import 'crop_details_screen.dart';
 import 'crop_calendar_tab.dart';
 import 'marketplace_widgets.dart';
 import 'order_tracking_screen.dart';
+import '../settings_screen.dart';
 
 class BuyerDashboardScreen extends StatefulWidget {
   const BuyerDashboardScreen({super.key});
@@ -92,9 +94,12 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
       appBar: _selectedIndex == 0 ? _buildAppBar() : null,
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: tabs,
+      // Loads orders on open, on resume and every 60 s for notifications.
+      body: BuyerOrderWatcher(
+        child: IndexedStack(
+          index: _selectedIndex,
+          children: tabs,
+        ),
       ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _selectedIndex,
@@ -123,6 +128,11 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
         switch (value) {
           case 'orders':
             setState(() => _selectedIndex = BuyerSession.ordersTab);
+          case 'text_size':
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const SettingsScreen(forBuyer: true)),
+            );
           case 'logout':
             BuyerSession.confirmLogout(context);
         }
@@ -148,6 +158,14 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
             contentPadding: EdgeInsets.zero,
             leading: Icon(Icons.shopping_bag_outlined, color: Colors.orange),
             title: Text('My orders'),
+          ),
+        ),
+        const PopupMenuItem<String>(
+          value: 'text_size',
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.text_fields, color: Colors.orange),
+            title: Text('Font size'),
           ),
         ),
         const PopupMenuItem<String>(
@@ -203,6 +221,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
                   const _CartBadge(),
                 ],
               ),
+              const BuyerNotificationBell(),
               _buildAccountMenu(),
             ],
           ),
@@ -463,8 +482,14 @@ class CropCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 4),
-                  _InfoLine(icon: Icons.person_outline, text: crop.farmerName ?? crop.farmName ?? 'Farmer not provided'),
-                  _InfoLine(icon: Icons.place_outlined, text: crop.farmLocation ?? 'Location not provided'),
+                  _InfoLine(
+                    icon: crop.farmerVerified ? Icons.verified_outlined : Icons.person_outline,
+                    text: crop.farmerName ?? crop.farmName ?? (crop.farmerVerified ? 'Verified farmer' : 'Farmer not shared'),
+                    color: crop.farmerVerified && crop.farmerName == null && crop.farmName == null
+                        ? const Color(0xFF2E7D32)
+                        : null,
+                  ),
+                  _InfoLine(icon: Icons.place_outlined, text: crop.farmLocation ?? 'Location not shared yet'),
                   _InfoLine(
                     icon: Icons.inventory_2_outlined,
                     text: stockText,

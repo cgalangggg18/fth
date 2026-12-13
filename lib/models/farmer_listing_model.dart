@@ -35,10 +35,13 @@ class FarmerListingModel {
   });
 
   bool get isSoldOut => availableStockKg <= 0;
-  String get cropEmoji => CropIcons.cropEmojiFor(cropName);
+  /// Emoji and tint for this crop, from the crop name or else the title.
+  CropIconData get cropIcon => CropIcons.cropIconForAny([cropName, title]);
+  String get cropEmoji => cropIcon.emoji;
 
-  /// A copy with the given fields replaced. Pass [clearBatchNumber] to remove
-  /// the batch number (a null [batchNumber] means "keep the current one").
+  /// A copy with the given fields replaced. Pass [clearBatchNumber] or
+  /// [clearImageUrl] to remove that value (a null argument means "keep the
+  /// current one").
   FarmerListingModel copyWith({
     String? cropId,
     String? title,
@@ -48,6 +51,7 @@ class FarmerListingModel {
     double? availableStockKg,
     bool? isActive,
     String? imageUrl,
+    bool clearImageUrl = false,
     List<StagePhoto>? stagePhotos,
   }) {
     return FarmerListingModel(
@@ -63,7 +67,7 @@ class FarmerListingModel {
       pricePerKg: pricePerKg ?? this.pricePerKg,
       availableStockKg: availableStockKg ?? this.availableStockKg,
       isActive: isActive ?? this.isActive,
-      imageUrl: imageUrl ?? this.imageUrl,
+      imageUrl: clearImageUrl ? null : (imageUrl ?? this.imageUrl),
       stagePhotos: stagePhotos ?? this.stagePhotos,
     );
   }

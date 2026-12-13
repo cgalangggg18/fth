@@ -78,6 +78,20 @@ class BuyerOrder {
   final DateTime? createdAt;
   final String? tripId;
 
+  /// Crop calendar the order's stock came from. The live order list sends
+  /// it inside `items` instead of a listing id; listings carry the same
+  /// `calendar_id`, so it links an order back to its listing.
+  final int? calendarId;
+
+  /// The crop type ("Onion") when the server sent `crop_name`.
+  final String? cropTypeName;
+
+  /// The farmer's own listing title ("White") when the server sent it.
+  final String? listingTitle;
+
+  /// Id of the farmer who sold the order, when the server sent it.
+  final String? farmerId;
+
   /// The original JSON, for debugging unverified formats.
   final Map<String, dynamic> raw;
 
@@ -99,6 +113,10 @@ class BuyerOrder {
     this.farmName,
     this.createdAt,
     this.tripId,
+    this.calendarId,
+    this.cropTypeName,
+    this.listingTitle,
+    this.farmerId,
   });
 
   static const Set<String> _cancellableStatuses = {
@@ -143,10 +161,28 @@ class BuyerOrder {
         _asText(_pick(listing, const ['title', 'crop_name'])) ??
         _asText(_pick(crop, const ['crop_name', 'name']));
 
-    final double? quantity = _asDouble(_pick(json, const ['quantity_kg', 'quantity']));
+    // The live order list puts quantity, price and calendar in "items" (one
+    // item per order). Keys at the top level win when they are present.
+    final items = json['items'];
+    final Map<String, dynamic>? item = (items is List && items.length == 1) ? _asMap(items.first) : null;
+
+    final double? quantity = _asDouble(_pick(json, const ['quantity_kg', 'quantity'])) ??
+        _asDouble(_pick(item, const ['quantity_kg', 'quantity_ordered_kg', 'quantity']));
     final double? pricePerKg = _asDouble(json['price_per_kg']) ??
         _asDouble(json['unit_price']) ??
-        _asDouble(listing?['price_per_kg']);
+        _asDouble(listing?['price_per_kg']) ??
+        _asDouble(_pick(item, const ['price_per_kg', 'price_at_purchase']));
+
+    final int? calendarId =
+        _asInt(json['calendar_id']) ?? _asInt(item?['calendar_id']) ?? _asInt(listing?['calendar_id']);
+    final String? cropTypeName = _asText(json['crop_name']) ??
+        _asText(listing?['crop_name']) ??
+        _asText(_pick(crop, const ['crop_name', 'name']));
+    final String? listingTitle = _asText(json['listing_title']) ?? _asText(_pick(listing, const ['listing_title', 'title']));
+    final farmerMap = _asMap(json['farmer']) ?? _asMap(listing?['farmer']);
+    final String? farmerId = _asText(json['farmer_id']) ??
+        _asText(_pick(farmerMap, const ['farmer_id', 'user_id', 'id'])) ??
+        _asText(listing?['farmer_id']);
     double? total = _asDouble(_pick(json, const ['total_price', 'total_amount', 'total_payment', 'price']));
     if (total == null && quantity != null && pricePerKg != null) total = quantity * pricePerKg;
 
@@ -196,6 +232,10 @@ class BuyerOrder {
       farmName: farmName,
       createdAt: createdText == null ? null : DateTime.tryParse(createdText)?.toLocal(),
       tripId: tripId,
+      calendarId: calendarId,
+      cropTypeName: cropTypeName,
+      listingTitle: listingTitle,
+      farmerId: farmerId,
       raw: json,
     );
   }

@@ -1,18 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/settings_provider.dart';
+import 'buyer_dashboard/marketplace_widgets.dart' show BuyerColors;
 
+/// Settings & Accessibility: the Font Size picker with a live preview.
+/// Opened from the farmer Profile tab and the buyer account menu.
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key});
+  /// Uses the buyer orange/cream colours instead of the farmer green.
+  final bool forBuyer;
 
+  const SettingsScreen({super.key, this.forBuyer = false});
+
+  // Farmer colours (same as the farmer dashboard).
   static const Color _primaryGreen = Color(0xFF4CAF50);
   static const Color _darkGreen = Color(0xFF2E7D32);
   static const Color _lightGreenBg = Color(0xFFE8F5E9);
+
+  Color get _primary => forBuyer ? BuyerColors.orange : _primaryGreen;
+  Color get _dark => forBuyer ? BuyerColors.orange : _darkGreen;
+  Color get _lightBg => forBuyer ? BuyerColors.cream : _lightGreenBg;
 
   @override
   Widget build(BuildContext context) {
     final settingsProvider = Provider.of<SettingsProvider>(context);
     final currentOption = settingsProvider.fontSizeOption;
+    // Final size on this phone (phone text size x Font Size), e.g. 115%.
+    final percent = (MediaQuery.textScalerOf(context).scale(100)).round();
 
     return Scaffold(
       appBar: AppBar(
@@ -33,18 +46,19 @@ class SettingsScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'FONT SIZE & SENIOR ACCESSIBILITY',
+            Text(
+              'FONT SIZE',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w900,
-                color: _darkGreen,
+                color: _dark,
                 letterSpacing: 0.8,
               ),
             ),
             const SizedBox(height: 8),
             const Text(
-              'Choose your preferred font size for easy reading. Extra Large text sizes are specially designed for senior farmers and buyers.',
+              'Choose the text size that is easiest for you to read. It changes every screen right away '
+              'and also follows the text size set on your phone.',
               style: TextStyle(fontSize: 14, color: Colors.black87, height: 1.4),
             ),
             const SizedBox(height: 20),
@@ -58,43 +72,33 @@ class SettingsScreen extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  _buildOptionTile(
-                    title: 'Standard Medium (115%)',
-                    subtitle: 'Normal clear font size',
-                    option: FontSizeOption.medium,
-                    currentOption: currentOption,
-                    onSelect: () => settingsProvider.setFontSizeOption(FontSizeOption.medium),
-                  ),
-                  const Divider(height: 1),
-                  _buildOptionTile(
-                    title: 'Large - Senior Recommended (135%)',
-                    subtitle: 'Bigger text size for easy reading without glasses',
-                    option: FontSizeOption.large,
-                    currentOption: currentOption,
-                    onSelect: () => settingsProvider.setFontSizeOption(FontSizeOption.large),
-                  ),
-                  const Divider(height: 1),
-                  _buildOptionTile(
-                    title: 'Extra Large - Senior Comfort (155%)',
-                    subtitle: 'Maximum readability and high contrast text',
-                    option: FontSizeOption.seniorExtraLarge,
-                    currentOption: currentOption,
-                    onSelect: () => settingsProvider.setFontSizeOption(FontSizeOption.seniorExtraLarge),
-                  ),
+                  for (final option in FontSizeOption.values) ...[
+                    if (option != FontSizeOption.values.first) const Divider(height: 1),
+                    _buildOptionTile(
+                      option: option,
+                      currentOption: currentOption,
+                      onSelect: () => settingsProvider.setFontSizeOption(option),
+                    ),
+                  ],
                 ],
               ),
             ),
             const SizedBox(height: 24),
 
             // --- LIVE PREVIEW SECTION ---
-            const Text(
+            Text(
               'LIVE PREVIEW',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w900,
-                color: _darkGreen,
+                color: _dark,
                 letterSpacing: 0.8,
               ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Text size now: $percent%',
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
             ),
             const SizedBox(height: 10),
             Container(
@@ -102,10 +106,10 @@ class SettingsScreen extends StatelessWidget {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: _primaryGreen, width: 2),
+                border: Border.all(color: _primary, width: 2),
                 boxShadow: [
                   BoxShadow(
-                    color: _primaryGreen.withValues(alpha: 0.12),
+                    color: _primary.withValues(alpha: 0.12),
                     blurRadius: 10,
                     offset: const Offset(0, 4),
                   ),
@@ -119,10 +123,10 @@ class SettingsScreen extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: _lightGreenBg,
+                          color: _lightBg,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(Icons.eco, color: _darkGreen, size: 28),
+                        child: Icon(Icons.eco, color: _dark, size: 28),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -132,15 +136,11 @@ class SettingsScreen extends StatelessWidget {
                             const Text(
                               'Sample Crop - Yellow Corn',
                               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 2),
                             Text(
                               '5,000 kg available @ ₱24.50 / kg',
                               style: TextStyle(fontSize: 14, color: Colors.grey.shade800, fontWeight: FontWeight.w600),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
@@ -149,16 +149,26 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   Container(
+                    width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: _lightGreenBg,
+                      color: _lightBg,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: const [
-                        Text('Estimated Net Profit:', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-                        Text('₱61,250.00', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _darkGreen)),
+                    // Wrap lets the amount move to the next line when text is big.
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          forBuyer ? 'Order total:' : 'Estimated Net Profit:',
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          '₱61,250.00',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _dark),
+                        ),
                       ],
                     ),
                   ),
@@ -172,13 +182,12 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Widget _buildOptionTile({
-    required String title,
-    required String subtitle,
     required FontSizeOption option,
     required FontSizeOption currentOption,
     required VoidCallback onSelect,
   }) {
     final isSelected = option == currentOption;
+    final percent = (option.scale * 100).round();
     return InkWell(
       onTap: onSelect,
       borderRadius: BorderRadius.circular(12),
@@ -188,28 +197,27 @@ class SettingsScreen extends StatelessWidget {
           children: [
             Icon(
               isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? _primaryGreen : Colors.grey,
+              color: isSelected ? _primary : Colors.grey,
               size: 24,
             ),
             const SizedBox(width: 14),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: isSelected ? _darkGreen : Colors.black87,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(fontSize: 13, color: Colors.black54),
-                  ),
-                ],
+              child: Text(
+                '${option.label} ($percent%)',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: isSelected ? _dark : Colors.black87,
+                ),
+              ),
+            ),
+            // "Aa" drawn at this option's size, so the choices are easy to compare.
+            Text(
+              'Aa',
+              style: TextStyle(
+                fontSize: 18 * option.scale,
+                fontWeight: FontWeight.bold,
+                color: isSelected ? _dark : Colors.black54,
               ),
             ),
           ],

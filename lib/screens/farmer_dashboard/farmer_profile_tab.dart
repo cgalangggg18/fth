@@ -816,7 +816,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   subtitle: const Text(
-                    'Font size (Small, Medium, Large) & display preferences',
+                    'Font size (Small, Default, Large, Extra large)',
                     style: TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                   trailing: const Icon(Icons.chevron_right, color: Colors.grey),

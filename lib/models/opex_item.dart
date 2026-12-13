@@ -6,19 +6,13 @@
 // calendar as returned by the backend.
 
 import '../services/listing_management_service.dart';
+import 'crop_opex.dart';
 import 'farmer_listing_model.dart';
 
 /// Tags offered as one-tap chips when logging an expense. Any free text is
 /// accepted as a tag as well.
-const List<String> kExpenseQuickTags = [
-  'Seeds',
-  'Fertilizer',
-  'Labor',
-  'Irrigation',
-  'Transport',
-  'Packaging',
-  'Other',
-];
+/// Same categories as the "Add expenses" form ([OpexCategory]).
+final List<String> kExpenseQuickTags = [for (final c in OpexCategory.values) c.label];
 
 /// What the expected revenue of a listing is based on.
 enum RevenueBasis {
@@ -252,7 +246,8 @@ class OpexTagTotal {
 
     for (final entry in entries) {
       for (final expense in entry.expenses ?? const <ListingExpense>[]) {
-        final raw = expense.tag.trim();
+        // Group "Fertilizer — 2 sacks urea" (Crops tab note) under "Fertilizer".
+        final raw = OpexTag.parse(expense.tag).label;
         final key = raw.toLowerCase();
         labels.putIfAbsent(key, () {
           if (raw.isEmpty) return 'Untagged';

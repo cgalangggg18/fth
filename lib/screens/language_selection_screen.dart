@@ -62,58 +62,61 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
-              // Placeholder for the character image
-              const CircleAvatar(
-                radius: 50,
-                backgroundColor: Colors.transparent,
-                child: Icon(Icons.person, size: 80, color: Color(0xFF4CAF50)), // Replace with actual asset
-              ),
-              const SizedBox(height: 20),
-              Text(
-                l10n.translate('welcome'),
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 40.0),
-                child: Text(
-                  l10n.translate('choose_language'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 16, color: Colors.grey),
-                ),
-              ),
-              const SizedBox(height: 30),
               Expanded(
-                child: Padding(
+                // ListView: the welcome text and the options scroll when the
+                // text size is very large (on a short phone they don't fit).
+                child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 24.0),
-                  child: Column(
-                    children: [
-                      _buildLanguageOption(
-                        context,
-                        'fil',
-                        l10n.translate('filipino'),
-                        Icons.wb_sunny_outlined,
-                        const Color(0xFFFFCCBC),
+                  children: [
+                    const SizedBox(height: 20),
+                    // Placeholder for the character image
+                    const Center(
+                      child: CircleAvatar(
+                        radius: 50,
+                        backgroundColor: Colors.transparent,
+                        child: Icon(Icons.person, size: 80, color: Color(0xFF4CAF50)), // Replace with actual asset
                       ),
-                      const SizedBox(height: 12),
-                      _buildLanguageOption(
-                        context,
-                        'en',
-                        l10n.translate('english'),
-                        Icons.cloud_outlined,
-                        const Color(0xFFBBDEFB),
+                    ),
+                    const SizedBox(height: 20),
+                    Text(
+                      l10n.translate('welcome'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                      child: Text(
+                        l10n.translate('choose_language'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 16, color: Colors.grey),
                       ),
-                      const SizedBox(height: 12),
-                      _buildLanguageOption(
-                        context,
-                        'pam',
-                        l10n.translate('kapampangan'),
-                        Icons.eco_outlined,
-                        const Color(0xFFC8E6C9),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 30),
+                    _buildLanguageOption(
+                      context,
+                      'fil',
+                      l10n.translate('filipino'),
+                      Icons.wb_sunny_outlined,
+                      const Color(0xFFFFCCBC),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildLanguageOption(
+                      context,
+                      'en',
+                      l10n.translate('english'),
+                      Icons.cloud_outlined,
+                      const Color(0xFFBBDEFB),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildLanguageOption(
+                      context,
+                      'pam',
+                      l10n.translate('kapampangan'),
+                      Icons.eco_outlined,
+                      const Color(0xFFC8E6C9),
+                    ),
+                  ],
                 ),
               ),
               Padding(
@@ -177,11 +180,12 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
               child: Icon(icon, color: Colors.black87),
             ),
             const SizedBox(width: 16),
-            Text(
-              title,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
+              ),
             ),
-            const Spacer(),
             if (isSelected)
               const Icon(Icons.check_circle, color: Color(0xFF4CAF50))
             else
