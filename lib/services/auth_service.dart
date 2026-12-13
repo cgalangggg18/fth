@@ -129,6 +129,86 @@ class AuthService {
   static bool isAuthenticated = false;
   static Map<String, dynamic>? currentUserData;
 
+  /// True when the current session is a bulk buyer (business) login.
+  static bool isBusinessSession = false;
+
+  /// JWT refresh token from the last login, used to renew the access token
+  /// and to log out on the server. Kept in memory only.
+  static String? _refreshToken;
+
+  static String get _rolePrefix => isBusinessSession ? '/api/businesses' : '/api/farmers';
+
+  /// Sends a request built by [send]; on HTTP 401 it renews the access token
+  /// once and sends it again. [send] must read [authenticatedHeaders] when
+  /// called, e.g. `() => http.get(url, headers: AuthService.authenticatedHeaders)`.
+  static Future<http.Response> sendAuthorized(Future<http.Response> Function() send) async {
+    final response = await send();
+    if (response.statusCode != 401 || _refreshToken == null) return response;
+    final renewed = await refreshAccessToken();
+    return renewed ? send() : response;
+  }
+
+  static Future<bool>? _refreshInFlight;
+
+  /// Renews the access token with the stored refresh token. Concurrent
+  /// callers share one request. Returns false if there is no refresh token
+  /// or the server rejects it (the user must log in again).
+  static Future<bool> refreshAccessToken() {
+    return _refreshInFlight ??= _doRefresh().whenComplete(() => _refreshInFlight = null);
+  }
+
+  static Future<bool> _doRefresh() async {
+    final refresh = _refreshToken;
+    if (refresh == null) return false;
+    try {
+      final response = await http
+          .post(
+            Uri.parse('${ApiConstants.baseUrl}$_rolePrefix/token/refresh/'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({'refresh': refresh}),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) {
+        debugPrint('Token refresh rejected: HTTP ${response.statusCode}');
+        return false;
+      }
+      final data = jsonDecode(response.body);
+      final access = data is Map ? data['access']?.toString() : null;
+      if (access == null || access.isEmpty) return false;
+      authenticatedHeaders['Authorization'] = 'Bearer $access';
+      final rotated = data['refresh']?.toString();
+      if (rotated != null && rotated.isNotEmpty) _refreshToken = rotated;
+      return true;
+    } catch (e) {
+      debugPrint('Token refresh failed: $e');
+      return false;
+    }
+  }
+
+  /// Logs out on the server (best effort) and clears every piece of session
+  /// state held here. Callers should also reset their own screens/providers.
+  Future<void> logout() async {
+    final refresh = _refreshToken;
+    if (refresh != null && authenticatedHeaders.containsKey('Authorization')) {
+      try {
+        await http
+            .post(
+              Uri.parse('${ApiConstants.baseUrl}$_rolePrefix/logout/'),
+              headers: authenticatedHeaders,
+              body: jsonEncode({'refresh': refresh}),
+            )
+            .timeout(const Duration(seconds: 10));
+      } catch (e) {
+        debugPrint('Server logout failed (session cleared locally anyway): $e');
+      }
+    }
+    authenticatedHeaders.remove('Authorization');
+    _refreshToken = null;
+    isAuthenticated = false;
+    isBusinessSession = false;
+    currentUserData = null;
+  }
+
   static void saveRegisteredUser(Map<String, dynamic> data) {
     debugPrint('✅ Registration session data recorded: ${data['username'] ?? data['email'] ?? data['phonenumber']}');
   }
@@ -154,6 +234,8 @@ class AuthService {
     );
     // Never carry a previous account's token into a new login.
     authenticatedHeaders.remove('Authorization');
+    _refreshToken = null;
+    isBusinessSession = asBusiness;
     debugPrint('--- [REAL BACKEND LOGIN REQUEST] ---');
     debugPrint('POST URL: $url');
     debugPrint('Identifier: $cleanId');
@@ -174,8 +256,8 @@ class AuthService {
         }),
       ).timeout(const Duration(seconds: 15));
 
+      // The body holds the access/refresh tokens, so only the status is logged.
       debugPrint('Login Response Status: ${response.statusCode}');
-      debugPrint('Login Response Body: ${response.body}');
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         isAuthenticated = true;
@@ -184,19 +266,24 @@ class AuthService {
 
         try {
           final Map<String, dynamic> data = jsonDecode(response.body);
-          userPayload = data['user'] is Map<String, dynamic> 
-              ? Map<String, dynamic>.from(data['user']) 
+          userPayload = data['user'] is Map<String, dynamic>
+              ? Map<String, dynamic>.from(data['user'])
               : (data['data'] is Map<String, dynamic> ? Map<String, dynamic>.from(data['data']) : Map<String, dynamic>.from(data));
+          // The JWT login body is {access, refresh}: never keep tokens in the profile map.
+          userPayload.removeWhere((key, _) => const {'access', 'refresh', 'token', 'key', 'auth_token'}.contains(key));
 
-          authToken = (data['token'] ?? data['access'] ?? data['key'] ?? data['auth_token'])?.toString();
-
-          if (authToken != null && authToken.isNotEmpty) {
-            if (data['access'] != null) {
-              authenticatedHeaders['Authorization'] = 'Bearer $authToken';
-            } else {
+          final access = data['access']?.toString();
+          if (access != null && access.isNotEmpty) {
+            authToken = access;
+            authenticatedHeaders['Authorization'] = 'Bearer $access';
+          } else {
+            authToken = (data['token'] ?? data['key'] ?? data['auth_token'])?.toString();
+            if (authToken != null && authToken.isNotEmpty) {
               authenticatedHeaders['Authorization'] = 'Token $authToken';
             }
           }
+          final refresh = data['refresh']?.toString();
+          if (refresh != null && refresh.isNotEmpty) _refreshToken = refresh;
         } catch (jsonErr) {
           debugPrint('Error parsing login response JSON: $jsonErr');
         }
@@ -292,7 +379,6 @@ class AuthService {
       final meUrl = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.farmerMeEndpoint}');
       debugPrint('--- [FETCHING FARMER ME PROFILE] ---');
       debugPrint('GET URL: $meUrl');
-      debugPrint('Headers: $authenticatedHeaders');
 
       final meResponse = await http.get(
         meUrl,
@@ -417,29 +503,38 @@ class AuthService {
         await fetchFarmerProfileAndFarm();
         return (success: true, message: 'Profile updated successfully.', updatedUser: currentUserData);
       } else {
-        if (currentUserData != null) {
-          currentUserData!['full_name'] = fullName.trim();
-          currentUserData!['name'] = fullName.trim();
-          currentUserData!['username'] = username.trim();
-          currentUserData!['phone_number'] = formattedPhone;
-          currentUserData!['phone'] = formattedPhone;
-        }
-        String msg = response.body;
+        // The server refused the change: keep the saved profile as it is and
+        // pass the server's reason on, instead of pretending it was saved.
+        String? msg;
         if (bodyMap != null) {
-          msg = bodyMap['detail']?.toString() ?? bodyMap['error']?.toString() ?? bodyMap['message']?.toString() ?? msg;
+          msg = (bodyMap['detail'] ?? bodyMap['error'] ?? bodyMap['message'])?.toString();
+          if (msg == null) {
+            final parts = <String>[];
+            bodyMap.forEach((key, value) {
+              final text = value is List ? value.join(' ') : value?.toString() ?? '';
+              if (text.isNotEmpty) {
+                parts.add(key == 'non_field_errors' ? text : '${key.replaceAll('_', ' ')}: $text');
+              }
+            });
+            if (parts.isNotEmpty) msg = parts.join('\n');
+          }
         }
-        return (success: true, message: 'Profile updated locally (HTTP ${response.statusCode}).', updatedUser: currentUserData);
+        if (response.statusCode == 401 || response.statusCode == 403) {
+          msg ??= 'Your session has expired. Please log in again.';
+        }
+        return (
+          success: false,
+          message: msg ?? 'The server didn\'t save your changes (HTTP ${response.statusCode}). Please try again.',
+          updatedUser: currentUserData,
+        );
       }
     } catch (e) {
       debugPrint('❌ updateCngFarmerProfile Exception: $e');
-      if (currentUserData != null) {
-        currentUserData!['full_name'] = fullName.trim();
-        currentUserData!['name'] = fullName.trim();
-        currentUserData!['username'] = username.trim();
-        currentUserData!['phone_number'] = formattedPhone;
-        currentUserData!['phone'] = formattedPhone;
-      }
-      return (success: true, message: 'Profile updated locally.', updatedUser: currentUserData);
+      return (
+        success: false,
+        message: 'Couldn\'t reach the server, so your changes were not saved. Check your connection and try again.',
+        updatedUser: currentUserData,
+      );
     }
   }
 
