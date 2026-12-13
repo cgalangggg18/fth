@@ -1,158 +1,340 @@
+import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/farmer_order_model.dart';
 import '../../services/farmer_service.dart';
 import 'farmer_chat_screen.dart';
 
+const Color _primaryGreen = Color(0xFF4CAF50);
+const Color _darkGreen = Color(0xFF2E7D32);
+const Color _lightGreenBg = Color(0xFFE8F5E9);
+
+final NumberFormat _peso = NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 2);
+final NumberFormat _kg = NumberFormat.decimalPattern('en_PH');
+final DateFormat _dateTime = DateFormat('MMM d, y • h:mm a');
+final DateFormat _date = DateFormat('EEE, MMM d, y');
+
+/// Colours for an order status chip.
+({Color fg, Color bg}) orderStatusColors(OrderStatusGroup group) {
+  switch (group) {
+    case OrderStatusGroup.open:
+      return (fg: Colors.amber.shade900, bg: Colors.amber.shade50);
+    case OrderStatusGroup.delivered:
+      return (fg: _darkGreen, bg: _lightGreenBg);
+    case OrderStatusGroup.cancelled:
+      return (fg: Colors.red.shade700, bg: Colors.red.shade50);
+    case OrderStatusGroup.other:
+      return (fg: Colors.grey.shade700, bg: Colors.grey.shade200);
+  }
+}
+
+/// The farmer's orders, shared by the Home summary and the Orders tab so
+/// both always show the same data. Also remembers (per farmer, on the phone)
+/// the newest order the farmer has seen, to tell which orders are new.
+class FarmerOrdersController extends ChangeNotifier {
+  FarmerOrdersController({FarmerService? service}) : _service = service ?? FarmerService();
+
+  static const int pageSize = 50;
+
+  final FarmerService _service;
+
+  List<FarmerOrderModel> _orders = const [];
+  bool _isLoading = false;
+  bool _isLoadingMore = false;
+  bool _loadedOnce = false;
+  String? _error;
+  String? _next;
+  int _skippedRows = 0;
+  Future<void>? _reloadInFlight;
+  int _generation = 0;
+  bool _disposed = false;
+
+  List<FarmerOrderModel> get orders => _orders;
+  bool get isLoading => _isLoading;
+  bool get isLoadingMore => _isLoadingMore;
+
+  /// True once orders were loaded successfully at least once.
+  bool get loadedOnce => _loadedOnce;
+
+  /// Why the last load failed, or null. Orders already shown are kept.
+  String? get error => _error;
+  bool get hasMore => _next != null;
+
+  /// Rows the server sent that could not be read.
+  int get skippedRows => _skippedRows;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Reloads the first page (as many orders as are already shown). Calls made
+  /// while a reload is running share it.
+  Future<void> reload() => _reloadInFlight ??= _doReload().whenComplete(() => _reloadInFlight = null);
+
+  Future<void> _doReload() async {
+    final gen = ++_generation;
+    _isLoading = true;
+    _notify();
+
+    final result = await _service.fetchFarmerOrdersResult(limit: max(pageSize, _orders.length));
+    if (_disposed || gen != _generation) return;
+
+    _isLoading = false;
+    _isLoadingMore = false;
+    _error = result.error;
+    if (result.error == null) {
+      _orders = List.unmodifiable(result.page.results);
+      _next = result.page.next;
+      _skippedRows = result.skipped;
+      _loadedOnce = true;
+      await _ensureSeenBaseline();
+    }
+    _notify();
+  }
+
+  /// Loads the next page when the server reported one.
+  Future<String?> loadMore() async {
+    if (_isLoadingMore || _isLoading || _next == null) return null;
+    final gen = _generation;
+    _isLoadingMore = true;
+    _notify();
+
+    final next = _next!;
+    final result = next.startsWith('http')
+        ? await _service.fetchFarmerOrdersResult(pageUrl: next)
+        : await _service.fetchFarmerOrdersResult(limit: pageSize, offset: _orders.length);
+    if (_disposed || gen != _generation) return null;
+
+    _isLoadingMore = false;
+    if (result.error == null) {
+      final known = {for (final o in _orders) if (o.orderId.isNotEmpty) o.orderId};
+      _orders = List.unmodifiable([
+        ..._orders,
+        ...result.page.results.where((o) => o.orderId.isEmpty || !known.contains(o.orderId)),
+      ]);
+      _next = result.page.next;
+      _skippedRows += result.skipped;
+    }
+    _notify();
+    return result.error;
+  }
+
+  // --- "New since last seen" -----------------------------------------------
+
+  String? _userId;
+  bool _seenLoaded = false;
+  bool _hasSeenRecord = false;
+  int? _seenMaxId;
+  DateTime? _seenLatestAt;
+
+  /// Ids already seen, for orders that have neither a numeric id nor a date
+  /// to compare (insertion ordered, oldest dropped first).
+  final Set<String> _seenIds = {};
+  static const int _maxSeenIds = 1000;
+
+  static String _seenKey(String userId) => 'farmer_orders_seen_v1_$userId';
+
+  /// Loads which orders [userId] has already seen.
+  Future<void> attachUser(String? userId) async {
+    if (_seenLoaded && userId == _userId) return;
+    _userId = userId;
+    _seenLoaded = false;
+    _hasSeenRecord = false;
+    _seenMaxId = null;
+    _seenLatestAt = null;
+    _seenIds.clear();
+    if (userId != null) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (_disposed || userId != _userId) return;
+        final raw = prefs.getString(_seenKey(userId));
+        if (raw != null) {
+          final map = jsonDecode(raw);
+          if (map is Map) {
+            _hasSeenRecord = true;
+            _seenMaxId = map['max_id'] is int ? map['max_id'] as int : null;
+            _seenLatestAt = DateTime.tryParse(map['latest_at']?.toString() ?? '');
+            _seenIds
+              ..clear()
+              ..addAll(map['ids'] is List ? (map['ids'] as List).map((e) => e.toString()) : const <String>[]);
+          }
+        }
+      } catch (e) {
+        debugPrint('Couldn\'t read seen orders: $e');
+      }
+    }
+    _seenLoaded = true;
+    await _ensureSeenBaseline();
+    _notify();
+  }
+
+  /// The first time orders load for a farmer, what is already there counts
+  /// as seen, so only orders arriving afterwards are called new.
+  Future<void> _ensureSeenBaseline() async {
+    if (!_seenLoaded || !_loadedOnce || _hasSeenRecord) return;
+    await markAllSeen();
+  }
+
+  bool _isNew(FarmerOrderModel o) {
+    final id = o.numericId;
+    if (id != null && _seenMaxId != null) return id > _seenMaxId!;
+    final created = o.createdAt;
+    if (created != null && _seenLatestAt != null) return created.isAfter(_seenLatestAt!);
+    // Nothing to compare (e.g. the baseline was taken with no orders, or the
+    // ids aren't numbers and there is no date): new until its id was seen.
+    if (o.orderId.isNotEmpty) return !_seenIds.contains(o.orderId);
+    // No id and no date: it could never be marked seen, so don't call it new.
+    return false;
+  }
+
+  /// Non-cancelled orders the farmer hasn't seen yet.
+  List<FarmerOrderModel> get newOrders {
+    if (!_seenLoaded || !_loadedOnce || !_hasSeenRecord) return const [];
+    return _orders.where((o) => !o.isCancelled && _isNew(o)).toList();
+  }
+
+  /// Marks every loaded order as seen.
+  Future<void> markAllSeen() async {
+    var maxId = _seenMaxId;
+    var latest = _seenLatestAt;
+    var idsAdded = false;
+    for (final o in _orders) {
+      final id = o.numericId;
+      if (id != null && (maxId == null || id > maxId)) maxId = id;
+      final created = o.createdAt;
+      if (created != null && (latest == null || created.isAfter(latest))) latest = created;
+      if (o.orderId.isNotEmpty && _seenIds.add(o.orderId)) idsAdded = true;
+    }
+    while (_seenIds.length > _maxSeenIds) {
+      _seenIds.remove(_seenIds.first);
+    }
+    final changed = !_hasSeenRecord || idsAdded || maxId != _seenMaxId || latest != _seenLatestAt;
+    _hasSeenRecord = true;
+    _seenMaxId = maxId;
+    _seenLatestAt = latest;
+    if (!changed) return;
+    _notify();
+
+    final userId = _userId;
+    if (userId == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _seenKey(userId),
+        jsonEncode({
+          'max_id': maxId,
+          'latest_at': latest?.toUtc().toIso8601String(),
+          'ids': _seenIds.toList(),
+        }),
+      );
+    } catch (e) {
+      debugPrint('Couldn\'t store seen orders: $e');
+    }
+  }
+
+  /// Forgets the account's orders (logout).
+  void reset() {
+    _generation++;
+    _orders = const [];
+    _isLoading = false;
+    _isLoadingMore = false;
+    _loadedOnce = false;
+    _error = null;
+    _next = null;
+    _skippedRows = 0;
+    _userId = null;
+    _seenLoaded = false;
+    _hasSeenRecord = false;
+    _seenMaxId = null;
+    _seenLatestAt = null;
+    _seenIds.clear();
+    _notify();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+enum _OrderFilter {
+  all('All'),
+  open('Open'),
+  delivered('Delivered'),
+  cancelled('Cancelled');
+
+  const _OrderFilter(this.label);
+  final String label;
+
+  bool matches(FarmerOrderModel o) {
+    switch (this) {
+      case _OrderFilter.all:
+        return true;
+      case _OrderFilter.open:
+        return o.statusGroup == OrderStatusGroup.open;
+      case _OrderFilter.delivered:
+        return o.statusGroup == OrderStatusGroup.delivered;
+      case _OrderFilter.cancelled:
+        return o.statusGroup == OrderStatusGroup.cancelled;
+    }
+  }
+}
+
+/// Buyer reservations and orders, view only: the backend gives farmers no
+/// way to accept, reject or fulfil orders.
 class FarmerOrdersTab extends StatefulWidget {
-  const FarmerOrdersTab({super.key});
+  /// Shared with the dashboard, which reloads it when this tab is shown and
+  /// when the app resumes. When null the tab loads its own orders.
+  final FarmerOrdersController? controller;
+
+  const FarmerOrdersTab({super.key, this.controller});
 
   @override
   State<FarmerOrdersTab> createState() => _FarmerOrdersTabState();
 }
 
 class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
-  static const Color primaryGreen = Color(0xFF4CAF50);
-  static const Color lightGreenBg = Color(0xFFE8F5E9);
-
-  bool _isLoading = false;
-  String? _errorMessage;
-  List<FarmerOrderModel> _orders = [];
+  late final FarmerOrdersController _ctl;
+  late final bool _ownsController;
+  _OrderFilter _filter = _OrderFilter.all;
 
   @override
   void initState() {
     super.initState();
-    _loadFarmerOrders();
+    _ownsController = widget.controller == null;
+    _ctl = widget.controller ?? FarmerOrdersController();
+    if (_ownsController) _ctl.reload();
   }
 
-  Future<void> _loadFarmerOrders() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  @override
+  void dispose() {
+    if (_ownsController) _ctl.dispose();
+    super.dispose();
+  }
 
-    final result = await FarmerService().fetchFarmerOrders(limit: 20);
-
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
-        _orders = result.results;
-      });
+  Future<void> _loadMore() async {
+    final error = await _ctl.loadMore();
+    if (error != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), behavior: SnackBarBehavior.floating),
+      );
     }
   }
 
-  void _showOrderDetailSheet(FarmerOrderModel order) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+  void _messageBuyer(FarmerOrderModel order) {
+    final id = order.buyerId;
+    if (id == null || id.isEmpty) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => FarmerChatScreen(
+          recipientId: id,
+          recipientName: order.buyerDisplayName ?? 'Buyer',
+        ),
       ),
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Order #${order.orderId}',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: lightGreenBg,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      order.reservationStatus.toUpperCase(),
-                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: primaryGreen),
-                    ),
-                  ),
-                ],
-              ),
-              const Divider(height: 24),
-
-              Text(order.cropName, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              Text('Farm: ${order.farmName}', style: const TextStyle(fontSize: 13, color: Colors.grey)),
-              const SizedBox(height: 12),
-
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Quantity: ${order.quantityKg.toStringAsFixed(2)} kg', style: const TextStyle(fontSize: 13, color: Colors.black87)),
-                  Text('₱${order.totalPayment.toStringAsFixed(2)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: primaryGreen)),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              Text('Buyer: ${order.buyerName ?? "Commercial Buyer"}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-              Text('Delivery Status: ${order.deliveryStatusLabel}', style: const TextStyle(fontSize: 13, color: Colors.black87)),
-              if (order.deliveryDate != null && order.deliveryDate!.isNotEmpty)
-                Text('Scheduled Delivery: ${order.deliveryDate}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              const SizedBox(height: 16),
-
-              // VIEW-ONLY NOTICE
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.grey.shade300),
-                ),
-                child: Row(
-                  children: const [
-                    Icon(Icons.info_outline, color: Colors.grey, size: 20),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Orders are reserved directly by buyers. There is no manual accept/reject step required.',
-                        style: TextStyle(fontSize: 11, color: Colors.black87, height: 1.3),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // MESSAGE BUYER BUTTON
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: primaryGreen,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => FarmerChatScreen(
-                          recipientId: order.buyerId ?? 'buyer_1',
-                          recipientName: order.buyerName ?? 'Commercial Buyer',
-                        ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.chat_bubble_outline),
-                  label: const Text('Message Buyer', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 
@@ -163,90 +345,239 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
+        scrolledUnderElevation: 0,
         title: const Text(
           'Buyer Reservations & Orders',
           style: TextStyle(color: Colors.black87, fontSize: 18, fontWeight: FontWeight.bold),
         ),
       ),
-      body: RefreshIndicator(
-        color: primaryGreen,
-        onRefresh: _loadFarmerOrders,
-        child: _buildBody(),
+      body: AnimatedBuilder(
+        animation: _ctl,
+        builder: (context, _) {
+          return Column(
+            children: [
+              if (_ctl.orders.isNotEmpty) _buildFilterChips(),
+              Expanded(
+                child: RefreshIndicator(
+                  color: _primaryGreen,
+                  onRefresh: _ctl.reload,
+                  child: _buildList(),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildBody() {
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: primaryGreen));
-    }
-
-    if (_errorMessage != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.error_outline_rounded, color: Colors.redAccent, size: 48),
-              const SizedBox(height: 12),
-              Text(
-                _errorMessage!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 14, color: Colors.black87, fontWeight: FontWeight.bold),
+  Widget _buildFilterChips() {
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        children: [
+          for (final f in _OrderFilter.values) ...[
+            ChoiceChip(
+              label: Text('${f.label} (${_ctl.orders.where(f.matches).length})'),
+              selected: _filter == f,
+              onSelected: (_) => setState(() => _filter = f),
+              selectedColor: _lightGreenBg,
+              labelStyle: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: _filter == f ? _darkGreen : Colors.black54,
               ),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: primaryGreen,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: _loadFarmerOrders,
-                icon: const Icon(Icons.refresh, color: Colors.white),
-                label: const Text('Retry Loading Orders', style: TextStyle(color: Colors.white)),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (_orders.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: const [
-              Icon(Icons.shopping_bag_outlined, color: Colors.grey, size: 56),
-              SizedBox(height: 12),
-              Text('No Buyer Reservations Yet', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
-              SizedBox(height: 6),
-              Text(
-                'When commercial buyers reserve your published produce, orders will appear here automatically.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: Colors.grey),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(20),
-      itemCount: _orders.length,
-      itemBuilder: (context, index) {
-        final order = _orders[index];
-        return _buildOrderCard(order);
-      },
+              side: BorderSide(color: _filter == f ? _primaryGreen : Colors.grey.shade300),
+              showCheckmark: false,
+            ),
+            const SizedBox(width: 8),
+          ],
+        ],
+      ),
     );
   }
 
+  /// Always scrollable so pull-to-refresh works in every state.
+  Widget _scrollableMessage(Widget child) {
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(
+              child: Padding(padding: const EdgeInsets.all(32), child: child),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildList() {
+    final orders = _ctl.orders;
+
+    if (!_ctl.loadedOnce && _ctl.error == null) {
+      return _scrollableMessage(const CircularProgressIndicator(color: _primaryGreen));
+    }
+
+    if (!_ctl.loadedOnce && _ctl.error != null) {
+      return _scrollableMessage(Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.cloud_off_rounded, color: Colors.red.shade400, size: 48),
+          const SizedBox(height: 12),
+          const Text(
+            'Couldn\'t load your orders',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _ctl.error!,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _primaryGreen,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: _ctl.isLoading ? null : _ctl.reload,
+            icon: const Icon(Icons.refresh, color: Colors.white),
+            label: Text(
+              _ctl.isLoading ? 'Loading…' : 'Try again',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ));
+    }
+
+    if (orders.isEmpty) {
+      return _scrollableMessage(const Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.shopping_bag_outlined, color: Colors.grey, size: 56),
+          SizedBox(height: 12),
+          Text(
+            'No buyer reservations yet',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
+          ),
+          SizedBox(height: 6),
+          Text(
+            'When commercial buyers reserve your published produce, their orders will appear here.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: Colors.grey),
+          ),
+        ],
+      ));
+    }
+
+    final visible = orders.where(_filter.matches).toList();
+
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
+      children: [
+        if (_ctl.error != null) _buildStaleBanner(_ctl.error!),
+        if (_ctl.skippedRows > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              '${_ctl.skippedRows} order(s) from the server couldn\'t be read and are not shown.',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+            ),
+          ),
+        if (visible.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 40),
+            child: Column(
+              children: [
+                Icon(Icons.filter_alt_off_outlined, color: Colors.grey.shade400, size: 40),
+                const SizedBox(height: 8),
+                Text(
+                  'No ${_filter.label.toLowerCase()} orders.',
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black54),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _filter = _OrderFilter.all),
+                  child: const Text('Show all orders', style: TextStyle(color: _darkGreen)),
+                ),
+              ],
+            ),
+          )
+        else
+          ...visible.map(_buildOrderCard),
+        if (_ctl.hasMore)
+          Center(
+            child: _ctl.isLoadingMore
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: CircularProgressIndicator(color: _primaryGreen, strokeWidth: 2),
+                  )
+                : OutlinedButton(
+                    onPressed: _loadMore,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _darkGreen,
+                      side: const BorderSide(color: _primaryGreen),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: const Text('Load more orders', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildStaleBanner(String message) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(10)),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: 16, color: Colors.amber.shade900),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '$message Showing your last loaded orders.',
+              style: TextStyle(fontSize: 11, color: Colors.amber.shade900),
+            ),
+          ),
+          TextButton(onPressed: _ctl.isLoading ? null : _ctl.reload, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusChip(FarmerOrderModel order, {double fontSize = 10}) {
+    final colors = orderStatusColors(order.statusGroup);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: colors.bg, borderRadius: BorderRadius.circular(8)),
+      child: Text(
+        order.statusLabel.toUpperCase(),
+        style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.bold, color: colors.fg),
+      ),
+    );
+  }
+
+  String _itemLine(FarmerOrderItem item) {
+    final parts = <String>[
+      item.cropName ?? 'Crop not specified',
+      if (item.quantityKg != null) '${_kg.format(item.quantityKg)} kg',
+    ];
+    return parts.join(' — ');
+  }
+
   Widget _buildOrderCard(FarmerOrderModel order) {
+    final buyer = order.buyerDisplayName;
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -255,82 +586,300 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
           BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 6, offset: const Offset(0, 2)),
         ],
       ),
-      child: InkWell(
-        onTap: () => _showOrderDetailSheet(order),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _showOrderDetailSheet(order),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    'Order #${order.orderId}',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        [
+                          order.displayId,
+                          if (order.createdAt != null) _dateTime.format(order.createdAt!),
+                        ].join(' • '),
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _statusChip(order),
+                  ],
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: lightGreenBg,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    order.reservationStatus.toUpperCase(),
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: primaryGreen),
-                  ),
+                const SizedBox(height: 8),
+                if (order.items.isEmpty)
+                  const Text(
+                    'Crop not specified',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black54),
+                  )
+                else
+                  for (final item in order.items)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Text(
+                        _itemLine(item),
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87),
+                      ),
+                    ),
+                if (order.farmName != null)
+                  Text('Farm: ${order.farmName}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                const Divider(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        buyer ?? 'Buyer name not provided',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: buyer != null ? Colors.black87 : Colors.grey,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      order.totalPayment != null ? _peso.format(order.totalPayment) : 'Total not set',
+                      style: TextStyle(
+                        fontSize: order.totalPayment != null ? 17 : 12,
+                        fontWeight: FontWeight.w900,
+                        color: order.totalPayment != null ? _primaryGreen : Colors.grey,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            Text(
-              order.cropName,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
-            ),
-            Text('Farm: ${order.farmName}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
-            const Divider(height: 20),
-
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('${order.quantityKg.toStringAsFixed(0)} kg', style: const TextStyle(fontSize: 13, color: Colors.black87)),
-                Text('₱${order.totalPayment.toStringAsFixed(2)}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: primaryGreen)),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
+                const SizedBox(height: 6),
                 Row(
                   children: [
                     const Icon(Icons.local_shipping_outlined, size: 14, color: Colors.grey),
                     const SizedBox(width: 4),
-                    Text(order.deliveryStatusLabel, style: const TextStyle(fontSize: 11, color: Colors.black87)),
-                  ],
-                ),
-                TextButton.icon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => FarmerChatScreen(
-                          recipientId: order.buyerId ?? 'buyer_1',
-                          recipientName: order.buyerName ?? 'Commercial Buyer',
+                    Expanded(
+                      child: Text(
+                        [
+                          order.deliveryStatusLabel,
+                          if (order.deliveryDate != null)
+                            DateFormat('MMM d').format(order.deliveryDate!)
+                          else if (order.deliveryDateRaw != null)
+                            order.deliveryDateRaw!,
+                        ].join(' • '),
+                        style: const TextStyle(fontSize: 11, color: Colors.black87),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (order.canMessageBuyer)
+                      TextButton.icon(
+                        onPressed: () => _messageBuyer(order),
+                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        icon: const Icon(Icons.chat_bubble_outline, size: 14, color: _primaryGreen),
+                        label: const Text(
+                          'Message buyer',
+                          style: TextStyle(fontSize: 11, color: _primaryGreen, fontWeight: FontWeight.bold),
                         ),
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.chat_bubble_outline, size: 14, color: primaryGreen),
-                  label: const Text('Message Buyer', style: TextStyle(fontSize: 11, color: primaryGreen, fontWeight: FontWeight.bold)),
+                  ],
                 ),
               ],
             ),
-          ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _detailRow(String label, String value, {bool muted = false}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(label, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: muted ? Colors.grey : Colors.black87,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showOrderDetailSheet(FarmerOrderModel order) {
+    final buyer = order.buyerDisplayName;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          order.displayId,
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      _statusChip(order, fontSize: 11),
+                    ],
+                  ),
+                  if (order.createdAt != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Placed ${_dateTime.format(order.createdAt!)}',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                    ),
+                  ],
+                  const Divider(height: 24),
+                  const Text(
+                    'ITEMS',
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
+                  ),
+                  const SizedBox(height: 8),
+                  if (order.items.isEmpty)
+                    const Text('The server sent no crop details for this order.', style: TextStyle(color: Colors.grey))
+                  else
+                    for (final item in order.items) _buildItemRow(item),
+                  const Divider(height: 24),
+                  _detailRow(
+                    'Total quantity',
+                    order.quantityKg != null ? '${_kg.format(order.quantityKg)} kg' : 'Not set',
+                    muted: order.quantityKg == null,
+                  ),
+                  _detailRow(
+                    'Order total',
+                    order.totalPayment != null ? _peso.format(order.totalPayment) : 'Not set',
+                    muted: order.totalPayment == null,
+                  ),
+                  _detailRow('Buyer', buyer ?? 'Not provided', muted: buyer == null),
+                  if (order.farmName != null) _detailRow('Farm', order.farmName!),
+                  _detailRow('Delivery', order.deliveryStatusLabel, muted: order.deliveryStatus == null),
+                  _detailRow(
+                    'Delivery date',
+                    order.deliveryDate != null ? _date.format(order.deliveryDate!) : (order.deliveryDateRaw ?? 'Not set'),
+                    muted: order.deliveryDateRaw == null,
+                  ),
+                  const SizedBox(height: 12),
+
+                  // VIEW-ONLY NOTICE
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.info_outline, color: Colors.grey, size: 20),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Orders are reserved directly by buyers. There is no manual accept/reject step: '
+                            'this screen is view only.',
+                            style: TextStyle(fontSize: 11, color: Colors.black87, height: 1.3),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  if (order.canMessageBuyer)
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _primaryGreen,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _messageBuyer(order);
+                        },
+                        icon: const Icon(Icons.chat_bubble_outline),
+                        label: const Text('Message Buyer', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      ),
+                    )
+                  else
+                    Text(
+                      'Messaging isn\'t available for this order because the server didn\'t send the buyer\'s account.',
+                      style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildItemRow(FarmerOrderItem item) {
+    final details = <String>[
+      if (item.quantityKg != null) '${_kg.format(item.quantityKg)} kg',
+      if (item.pricePerKg != null) '${_peso.format(item.pricePerKg)}/kg',
+    ];
+    final total = item.lineTotal;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.cropName ?? 'Crop not specified',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: item.cropName != null ? Colors.black87 : Colors.grey,
+                  ),
+                ),
+                Text(
+                  details.isEmpty ? 'Quantity not set' : details.join(' × '),
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                ),
+              ],
+            ),
+          ),
+          if (total != null)
+            Text(
+              _peso.format(total),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _primaryGreen),
+            ),
+        ],
       ),
     );
   }

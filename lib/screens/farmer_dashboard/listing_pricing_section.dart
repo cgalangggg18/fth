@@ -1,0 +1,929 @@
+import 'package:flutter/material.dart';
+
+import '../../services/listing_management_service.dart';
+import 'crop_sheet_common.dart';
+
+/// "Pricing" tab of the crop detail sheet: suggested price, markup, a profit
+/// estimate and the expense list for one listing.
+class ListingPricingSection extends StatefulWidget {
+  final String listingId;
+  final double currentPricePerKg;
+  final double availableStockKg;
+
+  /// Bump this to make the tab re-read pricing (e.g. after the calendar's
+  /// expected harvest changed).
+  final int revision;
+
+  /// Sets the listing's price; the sheet owns the listing PATCH.
+  final Future<SheetOpResult> Function(double newPricePerKg) onApplyPrice;
+
+  /// Called after an expense or markup change was saved.
+  final VoidCallback onChanged;
+
+  const ListingPricingSection({
+    super.key,
+    required this.listingId,
+    required this.currentPricePerKg,
+    required this.availableStockKg,
+    required this.revision,
+    required this.onApplyPrice,
+    required this.onChanged,
+  });
+
+  @override
+  State<ListingPricingSection> createState() => _ListingPricingSectionState();
+}
+
+const List<String> _quickTags = ['Seeds', 'Fertilizer', 'Labor', 'Irrigation', 'Transport', 'Packaging', 'Other'];
+
+IconData _iconForTag(String tag) {
+  final t = tag.toLowerCase();
+  if (t.contains('seed')) return Icons.grass;
+  if (t.contains('fertili')) return Icons.science_outlined;
+  if (t.contains('labor') || t.contains('labour') || t.contains('wage')) return Icons.groups_outlined;
+  if (t.contains('irrigat') || t.contains('water')) return Icons.water_drop_outlined;
+  if (t.contains('transport') || t.contains('fuel') || t.contains('delivery')) return Icons.local_shipping_outlined;
+  if (t.contains('pack')) return Icons.inventory_2_outlined;
+  return Icons.receipt_long_outlined;
+}
+
+class _ListingPricingSectionState extends State<ListingPricingSection> {
+  final _service = ListingManagementService.instance;
+
+  ListingPricing? _pricing;
+  bool _loadingPricing = true;
+  String? _pricingError;
+
+  List<ListingExpense>? _expenses;
+  bool _loadingExpenses = true;
+  String? _expensesError;
+
+  bool _applyingPrice = false;
+  int? _deletingExpenseId;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAll();
+  }
+
+  @override
+  void didUpdateWidget(covariant ListingPricingSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.revision != widget.revision) _loadPricing();
+  }
+
+  Future<void> _loadAll() => Future.wait([_loadPricing(), _loadExpenses()]);
+
+  Future<void> _loadPricing() async {
+    // Called from initState with _loadingPricing already true.
+    if (!_loadingPricing) {
+      setState(() {
+        _loadingPricing = true;
+        _pricingError = null;
+      });
+    }
+    final result = await _service.fetchPricing(widget.listingId);
+    if (!mounted) return;
+    setState(() {
+      _loadingPricing = false;
+      if (result.success && result.data != null) {
+        _pricing = result.data;
+        _pricingError = null;
+      } else {
+        _pricingError = result.message;
+      }
+    });
+  }
+
+  Future<void> _loadExpenses() async {
+    if (!_loadingExpenses) {
+      setState(() {
+        _loadingExpenses = true;
+        _expensesError = null;
+      });
+    }
+    final result = await _service.fetchExpenses(widget.listingId);
+    if (!mounted) return;
+    setState(() {
+      _loadingExpenses = false;
+      if (result.success && result.data != null) {
+        _expenses = result.data;
+        _expensesError = null;
+      } else {
+        _expensesError = result.message;
+      }
+    });
+  }
+
+  // --- actions ---------------------------------------------------------
+
+  Future<void> _editMarkup() async {
+    final pricing = _pricing;
+    if (pricing == null) return;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _MarkupDialog(listingId: widget.listingId, currentMarkup: pricing.markupPerKg),
+    );
+    if (saved != true || !mounted) return;
+    showSheetSnack(context, 'Markup saved.');
+    widget.onChanged();
+    await _loadPricing();
+  }
+
+  Future<void> _useSuggestedPrice(double suggested) async {
+    if (_applyingPrice) return;
+    final newPrice = roundedToCents(suggested);
+    if (newPrice <= 0) return;
+    final oldPrice = widget.currentPricePerKg;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Use the suggested price?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _comparisonRow('Current price', '${formatPeso(oldPrice)} / kg', Colors.grey.shade700),
+            const SizedBox(height: 8),
+            _comparisonRow('New price', '${formatPeso(newPrice)} / kg', kSheetGreenDark),
+            const SizedBox(height: 12),
+            Text(
+              'This changes the price buyers see on this listing.',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: kSheetGreen, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Update price'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _applyingPrice = true);
+    final result = await widget.onApplyPrice(newPrice);
+    if (!mounted) return;
+    setState(() => _applyingPrice = false);
+    if (result.success) {
+      showSheetSnack(context, 'Price updated to ${formatPeso(newPrice)} / kg.');
+    } else {
+      showSheetSnack(context, result.message, error: true);
+    }
+  }
+
+  Widget _comparisonRow(String label, String value, Color color) {
+    return Row(
+      children: [
+        Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
+        Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
+      ],
+    );
+  }
+
+  Future<void> _openExpenseForm({ListingExpense? existing}) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => _ExpenseFormSheet(
+        listingId: widget.listingId,
+        existing: existing,
+        onSaved: (saved) => _onExpenseSaved(saved, existing),
+      ),
+    );
+  }
+
+  /// Runs even if the form was swiped away while its request was in flight.
+  Future<void> _onExpenseSaved(ListingExpense? saved, ListingExpense? existing) async {
+    if (!mounted) return;
+    final current = _expenses;
+    final patchLocally = saved != null && current != null;
+    if (patchLocally) {
+      setState(() {
+        final list = List<ListingExpense>.from(current);
+        final index = existing == null ? -1 : list.indexWhere((e) => e.id == existing.id);
+        if (index >= 0) {
+          list[index] = saved;
+        } else {
+          list.insert(0, saved);
+        }
+        _expenses = list;
+      });
+    }
+    showSheetSnack(context, existing == null ? 'Expense added.' : 'Expense updated.');
+    widget.onChanged();
+    // The list was never loaded (or the server sent nothing back): re-read it
+    // rather than show a partial list as if it were complete.
+    await Future.wait([_loadPricing(), if (!patchLocally) _loadExpenses()]);
+  }
+
+  Future<void> _deleteExpense(ListingExpense expense) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this expense?'),
+        content: Text(
+          '${expense.tag.isEmpty ? 'Expense' : expense.tag} · ${formatPeso(expense.amount)}\n\n'
+          'It will be removed from this crop\'s costs and the suggested price will be recalculated.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deletingExpenseId = expense.id);
+    final result = await _service.deleteExpense(widget.listingId, expense.id);
+    if (!mounted) return;
+    setState(() {
+      _deletingExpenseId = null;
+      if (result.success) {
+        _expenses = (_expenses ?? const <ListingExpense>[]).where((e) => e.id != expense.id).toList();
+      }
+    });
+    if (!result.success) {
+      showSheetSnack(context, result.message, error: true);
+      return;
+    }
+    showSheetSnack(context, 'Expense deleted.');
+    widget.onChanged();
+    await _loadPricing();
+  }
+
+  // --- UI --------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      color: kSheetGreen,
+      onRefresh: _loadAll,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        children: [
+          const SheetSectionTitle('Suggested price'),
+          const SizedBox(height: 10),
+          _buildPricingCard(),
+          if (_pricing != null) ...[
+            const SizedBox(height: 20),
+            const SheetSectionTitle('Profit estimate'),
+            const SizedBox(height: 10),
+            _buildProfitCard(_pricing!),
+          ],
+          const SizedBox(height: 20),
+          SheetSectionTitle(
+            _expenses == null || _expenses!.isEmpty ? 'Expenses' : 'Expenses (${_expenses!.length})',
+            trailing: TextButton.icon(
+              onPressed: () => _openExpenseForm(),
+              icon: const Icon(Icons.add, size: 18, color: kSheetGreenDark),
+              label: const Text('ADD', style: TextStyle(fontWeight: FontWeight.bold, color: kSheetGreenDark)),
+            ),
+          ),
+          const SizedBox(height: 6),
+          _buildExpenses(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPricingCard() {
+    final pricing = _pricing;
+    if (pricing == null) {
+      if (_loadingPricing) {
+        return const SheetCard(
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.all(12),
+              child: CircularProgressIndicator(color: kSheetGreen),
+            ),
+          ),
+        );
+      }
+      return SheetErrorState(
+        message: _pricingError ?? 'Couldn\'t load pricing.',
+        onRetry: _loadPricing,
+        compact: true,
+      );
+    }
+
+    final suggested = pricing.suggestedPricePerKg;
+    final current = widget.currentPricePerKg;
+    final matches = suggested != null && (suggested - current).abs() < 0.005;
+
+    return SheetCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_loadingPricing) ...[
+            const LinearProgressIndicator(color: kSheetGreen, minHeight: 2),
+            const SizedBox(height: 10),
+          ],
+          if (_pricingError != null) ...[
+            Text(
+              'Showing the last loaded figures. $_pricingError',
+              style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+            ),
+            const SizedBox(height: 8),
+          ],
+          _infoRow('Your current price', '${formatPeso(current)} / kg'),
+          _infoRow(
+            'Total expenses',
+            pricing.totalExpenses == null ? 'None recorded' : formatPeso(pricing.totalExpenses!),
+          ),
+          _infoRow(
+            'Expected harvest',
+            pricing.expectedQuantityKg == null ? 'Not set' : formatKg(pricing.expectedQuantityKg!),
+            hint: pricing.expectedQuantityKg == null ? 'Set it in the Calendar tab' : null,
+          ),
+          Row(
+            children: [
+              Expanded(child: _infoRow('Markup per kg', formatPeso(pricing.markupPerKg))),
+              IconButton(
+                tooltip: 'Edit markup',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.edit_outlined, size: 18, color: kSheetGreenDark),
+                onPressed: _loadingPricing ? null : _editMarkup,
+              ),
+            ],
+          ),
+          const Divider(height: 20),
+          if (suggested != null) ...[
+            const Text('SUGGESTED PRICE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
+            const SizedBox(height: 2),
+            Text(
+              '${formatPeso(suggested)} / kg',
+              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: kSheetGreenDark),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Calculated by the server from your expenses, expected harvest and markup.',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                // Never offer a price that would be saved as ₱0.00.
+                onPressed: (_applyingPrice || matches || roundedToCents(suggested) <= 0)
+                    ? null
+                    : () => _useSuggestedPrice(suggested),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kSheetGreen,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(46),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: _applyingPrice ? const ButtonSpinner() : const Icon(Icons.price_check),
+                label: Text(
+                  matches ? 'Your price matches the suggestion' : 'Use suggested price',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.lightbulb_outline, size: 18, color: Colors.orange.shade700),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    pricing.unavailableExplanation ?? 'A suggested price is not available yet.',
+                    style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoRow(String label, String value, {String? hint}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+                if (hint != null) Text(hint, style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+              ],
+            ),
+          ),
+          Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProfitCard(ListingPricing pricing) {
+    final price = widget.currentPricePerKg;
+    final expectedKg = pricing.expectedQuantityKg;
+    final stockKg = widget.availableStockKg;
+    final costs = pricing.totalExpenses ?? 0;
+
+    final bool useExpected = expectedKg != null && expectedKg > 0;
+    final double? basisKg = useExpected ? expectedKg : (stockKg > 0 ? stockKg : null);
+
+    if (basisKg == null || price <= 0) {
+      return SheetCard(
+        child: Text(
+          price <= 0
+              ? 'Set a price above ₱0 to estimate profit.'
+              : 'Set the expected harvest in the Calendar tab (or add stock) to estimate profit.',
+          style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+        ),
+      );
+    }
+
+    final revenue = basisKg * price;
+    final profit = revenue - costs;
+    final positive = profit >= 0;
+
+    return SheetCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _infoRow(
+            useExpected ? 'Expected revenue' : 'Revenue from available stock',
+            formatPeso(revenue),
+            hint: '${formatKg(basisKg)} × ${formatPeso(price)} / kg',
+          ),
+          _infoRow('Total expenses', '− ${formatPeso(costs)}'),
+          const Divider(height: 16),
+          Row(
+            children: [
+              const Expanded(
+                child: Text('Estimated profit', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+              ),
+              Text(
+                formatPeso(profit),
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  color: positive ? kSheetGreenDark : Colors.red.shade700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            useExpected
+                ? 'Estimate only: assumes the whole expected harvest sells at your current price, '
+                    'and counts only the expenses recorded here.'
+                : 'Estimate only: expected harvest is not set, so this uses your available stock at your '
+                    'current price and counts only the expenses recorded here.',
+            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExpenses() {
+    final expenses = _expenses;
+    if (expenses == null) {
+      if (_loadingExpenses) {
+        return const Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: CircularProgressIndicator(color: kSheetGreen)),
+        );
+      }
+      return SheetErrorState(
+        message: _expensesError ?? 'Couldn\'t load expenses.',
+        onRetry: _loadExpenses,
+        compact: true,
+      );
+    }
+
+    if (expenses.isEmpty) {
+      return SheetEmptyState(
+        icon: Icons.receipt_long_outlined,
+        title: 'No expenses recorded yet',
+        message: 'Add seeds, fertilizer, labor and other costs to get a suggested price and a profit estimate.',
+        action: OutlinedButton.icon(
+          onPressed: () => _openExpenseForm(),
+          icon: const Icon(Icons.add),
+          label: const Text('Add expense'),
+          style: OutlinedButton.styleFrom(foregroundColor: kSheetGreenDark),
+        ),
+      );
+    }
+
+    return SheetCard(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        children: [
+          if (_loadingExpenses) const LinearProgressIndicator(color: kSheetGreen, minHeight: 2),
+          if (_expensesError != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                'Showing the last loaded list. $_expensesError',
+                style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+              ),
+            ),
+          for (int i = 0; i < expenses.length; i++) ...[
+            if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+            _expenseTile(expenses[i]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _expenseTile(ListingExpense expense) {
+    final deleting = _deletingExpenseId == expense.id;
+    final busy = _deletingExpenseId != null;
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: kSheetGreenLight,
+        child: Icon(_iconForTag(expense.tag), color: kSheetGreenDark, size: 20),
+      ),
+      title: Text(
+        expense.tag.isEmpty ? 'Untitled expense' : expense.tag,
+        style: const TextStyle(fontWeight: FontWeight.w600),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        expense.expenseDate == null ? 'No date' : formatSheetDate(expense.expenseDate!),
+        style: const TextStyle(fontSize: 12),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(formatPeso(expense.amount), style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (deleting)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: ButtonSpinner(color: kSheetGreen),
+            )
+          else
+            PopupMenuButton<String>(
+              enabled: !busy,
+              tooltip: 'Expense actions',
+              onSelected: (action) {
+                if (action == 'edit') _openExpenseForm(existing: expense);
+                if (action == 'delete') _deleteExpense(expense);
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('Edit')),
+                PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
+              ],
+            ),
+        ],
+      ),
+      onTap: busy ? null : () => _openExpenseForm(existing: expense),
+    );
+  }
+}
+
+/// Edits the markup per kg. Stays open with a spinner until the PATCH
+/// finishes; pops `true` only when the server accepted it.
+class _MarkupDialog extends StatefulWidget {
+  final String listingId;
+  final double currentMarkup;
+
+  const _MarkupDialog({required this.listingId, required this.currentMarkup});
+
+  @override
+  State<_MarkupDialog> createState() => _MarkupDialogState();
+}
+
+class _MarkupDialogState extends State<_MarkupDialog> {
+  late final TextEditingController _ctrl = TextEditingController(text: widget.currentMarkup.toStringAsFixed(2));
+  String? _fieldError;
+  String? _serverError;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final value = parseAmount(_ctrl.text);
+    if (value == null) {
+      setState(() => _fieldError = 'Enter an amount');
+      return;
+    }
+    if (value < 0) {
+      setState(() => _fieldError = 'Markup can\'t be negative');
+      return;
+    }
+    setState(() {
+      _fieldError = null;
+      _serverError = null;
+      _saving = true;
+    });
+    final result = await ListingManagementService.instance.updateMarkup(widget.listingId, value);
+    if (!mounted) return;
+    if (result.success) {
+      Navigator.pop(context, true);
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _serverError = result.message;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        title: const Text('Markup per kg'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Profit you add on top of your cost per kg when the suggested price is worked out.',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _ctrl,
+              enabled: !_saving,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                prefixText: '₱ ',
+                suffixText: '/ kg',
+                errorText: _fieldError,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onSubmitted: (_) => _saving ? null : _save(),
+            ),
+            if (_serverError != null) ...[
+              const SizedBox(height: 12),
+              FormErrorBanner(_serverError!),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: _saving ? null : _save,
+            style: ElevatedButton.styleFrom(backgroundColor: kSheetGreen, foregroundColor: Colors.white),
+            child: _saving ? const ButtonSpinner() : const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Add or edit one expense. Stays open (keeping the input) until the server
+/// accepts it, reports the saved expense through [onSaved], then closes.
+class _ExpenseFormSheet extends StatefulWidget {
+  final String listingId;
+  final ListingExpense? existing;
+  /// The saved expense, or null when the server accepted it without echoing
+  /// it back (the list is then re-read).
+  final ValueChanged<ListingExpense?> onSaved;
+
+  const _ExpenseFormSheet({required this.listingId, this.existing, required this.onSaved});
+
+  @override
+  State<_ExpenseFormSheet> createState() => _ExpenseFormSheetState();
+}
+
+class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _tagCtrl = TextEditingController(text: widget.existing?.tag ?? '');
+  late final TextEditingController _amountCtrl = TextEditingController(
+    text: widget.existing == null ? '' : widget.existing!.amount.toStringAsFixed(2),
+  );
+  late DateTime? _date = widget.existing?.expenseDate;
+  bool _saving = false;
+  String? _serverError;
+
+  bool get _isEdit => widget.existing != null;
+
+  /// The expense endpoint can't clear a date once set, so only allow clearing
+  /// one the farmer picked in this form.
+  bool get _canClearDate => !_isEdit || widget.existing!.expenseDate == null;
+
+  @override
+  void dispose() {
+    _tagCtrl.dispose();
+    _amountCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final last = DateTime(now.year + 1, now.month, now.day);
+    final first = DateTime(now.year - 10);
+    var initial = _date ?? now;
+    if (initial.isAfter(last)) initial = last;
+    if (initial.isBefore(first)) initial = first;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: first,
+      lastDate: last,
+      helpText: 'EXPENSE DATE',
+    );
+    if (picked != null && mounted) setState(() => _date = picked);
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final tag = _tagCtrl.text.trim();
+    final amount = parseAmount(_amountCtrl.text)!;
+    final service = ListingManagementService.instance;
+    final ListingOpResult<ListingExpense> result;
+
+    if (_isEdit) {
+      final before = widget.existing!;
+      final tagChanged = tag != before.tag;
+      final amountChanged = amount.toStringAsFixed(2) != before.amount.toStringAsFixed(2);
+      final beforeDate = before.expenseDate == null ? null : apiDate(before.expenseDate!);
+      final afterDate = _date == null ? null : apiDate(_date!);
+      final dateChanged = afterDate != beforeDate && _date != null;
+      if (!tagChanged && !amountChanged && !dateChanged) {
+        Navigator.pop(context);
+        return;
+      }
+      setState(() {
+        _saving = true;
+        _serverError = null;
+      });
+      result = await service.updateExpense(
+        widget.listingId,
+        before.id,
+        tag: tagChanged ? tag : null,
+        amount: amountChanged ? amount : null,
+        date: dateChanged ? _date : null,
+      );
+    } else {
+      setState(() {
+        _saving = true;
+        _serverError = null;
+      });
+      result = await service.addExpense(widget.listingId, tag: tag, amount: amount, date: _date);
+    }
+
+    // Report a saved expense even if this sheet was swiped away meanwhile.
+    if (result.success) widget.onSaved(result.data);
+    if (!mounted) return;
+    if (result.success) {
+      Navigator.pop(context);
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _serverError = result.message;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentTag = _tagCtrl.text.trim().toLowerCase();
+    return PopScope(
+      canPop: !_saving,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _isEdit ? 'EDIT EXPENSE' : 'ADD EXPENSE',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kSheetGreenDark),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final tag in _quickTags)
+                      ChoiceChip(
+                        label: Text(tag),
+                        selected: currentTag == tag.toLowerCase(),
+                        selectedColor: kSheetGreenLight,
+                        onSelected: _saving
+                            ? null
+                            : (_) => setState(() {
+                                  _tagCtrl.text = tag;
+                                  _serverError = null;
+                                }),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _tagCtrl,
+                  enabled: !_saving,
+                  maxLength: 100,
+                  textCapitalization: TextCapitalization.sentences,
+                  onChanged: (_) => setState(() => _serverError = null),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Pick a tag or type what it was for' : null,
+                  decoration: InputDecoration(
+                    labelText: 'What was it for?',
+                    hintText: 'e.g. Seeds, or "Hired tractor"',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextFormField(
+                  controller: _amountCtrl,
+                  enabled: !_saving,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) => setState(() => _serverError = null),
+                  validator: (v) {
+                    final value = parseAmount(v ?? '');
+                    if (value == null) return 'Enter the amount';
+                    if (roundedToCents(value) <= 0) return 'Amount must be at least ₱0.01';
+                    return null;
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Amount',
+                    prefixText: '₱ ',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _saving ? null : _pickDate,
+                  child: InputDecorator(
+                    decoration: InputDecoration(
+                      labelText: 'Date (optional)',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      suffixIcon: (_date != null && _canClearDate)
+                          ? IconButton(
+                              tooltip: 'Clear date',
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: _saving ? null : () => setState(() => _date = null),
+                            )
+                          : const Icon(Icons.calendar_month, color: kSheetGreen),
+                    ),
+                    child: Text(
+                      _date == null ? 'Not set' : formatSheetDate(_date!),
+                      style: TextStyle(color: _date == null ? Colors.grey.shade500 : Colors.black87),
+                    ),
+                  ),
+                ),
+                if (_serverError != null) ...[
+                  const SizedBox(height: 12),
+                  FormErrorBanner(_serverError!),
+                ],
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton(
+                    onPressed: _saving ? null : _save,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kSheetGreen,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: _saving
+                        ? const ButtonSpinner()
+                        : Text(
+                            _isEdit ? 'Save expense' : 'Add expense',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

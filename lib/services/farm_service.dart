@@ -178,6 +178,15 @@ class FarmService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Forgets the logged-out account's farms and dashboard selection.
+  void resetSession() {
+    _farms = [];
+    _selectedFarm = null;
+    _isLoading = false;
+    _lastError = null;
+    notifyListeners();
+  }
+
   Future<List<FarmModel>> fetchFarms({bool keepSelectionIfPossible = true}) async {
     _isLoading = true;
     _lastError = null;

@@ -1,7 +1,8 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../../models/farmer_listing_model.dart';
+import '../../models/notification_model.dart';
 import '../../services/auth_service.dart';
-import '../../services/crop_service.dart';
 import '../../services/farm_service.dart';
 import '../../widgets/notification_bell_button.dart';
 import '../settings_screen.dart';
@@ -12,11 +13,20 @@ class FarmerProfileTab extends StatefulWidget {
   final VoidCallback onLogout;
   final VoidCallback? onFarmsChanged;
 
+  /// The dashboard's real listings, or null while they haven't loaded yet.
+  /// Active-crop counts come from these.
+  final List<FarmerListingModel>? listings;
+
+  /// Lets the bell open the Orders tab or a listing from an alert.
+  final ValueChanged<NotificationModel>? onAlertSelected;
+
   const FarmerProfileTab({
     super.key,
     this.initialUser,
     required this.onLogout,
     this.onFarmsChanged,
+    this.listings,
+    this.onAlertSelected,
   });
 
   @override
@@ -68,30 +78,55 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     return trimmed.substring(0, min(2, trimmed.length)).toUpperCase();
   }
 
-  int _getCngFarmActiveCropsCount(int farmId, int fallbackCount, int totalFarms) {
-    final savedCrops = CropService.savedCrops;
-    final matchingCrops = savedCrops.where((c) => c.farmId == farmId).length;
-    if (matchingCrops > 0) return matchingCrops;
-    
-    // Fallback: if only 1 farm exists or farmId is null/unlinked, assign saved crops
-    if (totalFarms == 1 && savedCrops.isNotEmpty) {
-      return savedCrops.length;
-    }
-    return max(fallbackCount, matchingCrops);
+  /// Listings visible to buyers, optionally only on [farmId]. Null while the
+  /// dashboard's listings haven't loaded, so the UI shows a dash, not a guess.
+  int? _activeListingsCount({int? farmId}) {
+    final listings = widget.listings;
+    if (listings == null) return null;
+    return listings.where((l) => l.isActive && (farmId == null || l.farmId == farmId)).length;
   }
 
-  int _getCngTotalActiveCrops(List<FarmModel> farms) {
-    final savedCrops = CropService.savedCrops;
-    if (savedCrops.isNotEmpty) {
-      return savedCrops.length;
-    }
-    return farms.fold(0, (sum, f) => sum + f.activeCropsCount);
+  /// is_verified from /api/farmers/me/ (1/0 or true/false); null when absent.
+  static bool? _isVerified(Map<String, dynamic> user) {
+    final raw = user['is_verified'] ?? user['verified'];
+    if (raw == null) return null;
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    final text = raw.toString().trim().toLowerCase();
+    if (text == 'true' || text == '1') return true;
+    if (text == 'false' || text == '0') return false;
+    return null;
+  }
+
+  static String _displayName(Map<String, dynamic> user) {
+    final full = (user['full_name'] ?? user['name'] ?? '').toString().trim();
+    if (full.isNotEmpty) return full;
+    final first = (user['first_name'] ?? '').toString().trim();
+    final last = (user['last_name'] ?? '').toString().trim();
+    final joined = '$first $last'.trim();
+    if (joined.isNotEmpty) return joined;
+    final username = (user['username'] ?? '').toString().trim();
+    return username.isNotEmpty ? username : 'Farmer';
+  }
+
+  Future<void> _addFarm() async {
+    // Adding a farm selects it in FarmService; keep the farmer's own Home filter.
+    final previous = FarmService.instance.selectedFarm;
+    final added = await showFarmFormSheet(context: context);
+    if (!added || !mounted) return;
+    FarmService.instance.selectFarm(previous);
+    widget.onFarmsChanged?.call();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('New farm added to your account.'),
+        backgroundColor: _darkGreen,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   void _showEditCngProfileSheet(BuildContext context, Map<String, dynamic> user) {
-    final nameCtrl = TextEditingController(
-      text: (user['full_name'] ?? user['name'] ?? user['username'] ?? '').toString().trim(),
-    );
+    final nameCtrl = TextEditingController(text: _displayName(user) == 'Farmer' ? '' : _displayName(user));
     final usernameCtrl = TextEditingController(
       text: (user['username'] ?? '').toString().trim(),
     );
@@ -230,15 +265,29 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                                   cngError = null;
                                 });
 
+                                // If the save fails, put the old profile back in place: this
+                                // tab and the dashboard hold the same currentUserData map, so
+                                // restore its contents (not just the reference).
+                                final original = AuthService.currentUserData;
+                                final before = original == null ? null : Map<String, dynamic>.from(original);
                                 final result = await AuthService().updateCngFarmerProfile(
                                   fullName: nameVal,
                                   username: usernameCtrl.text.trim(),
                                   phoneNumber: phoneCtrl.text.trim(),
                                 );
+                                final savedOnServer = result.success;
+                                if (!savedOnServer) {
+                                  if (original != null && before != null) {
+                                    original
+                                      ..clear()
+                                      ..addAll(before);
+                                  }
+                                  AuthService.currentUserData = original;
+                                }
 
-                                if (!sheetCtx.mounted) return;
+                                if (!sheetCtx.mounted || !mounted) return;
 
-                                if (result.success) {
+                                if (savedOnServer) {
                                   setModalState(() => isSavingCng = false);
                                   setState(() {
                                     _userData = result.updatedUser ?? AuthService.currentUserData;
@@ -293,13 +342,12 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
         ? Map<String, dynamic>.from(rawUser['user'] as Map)
         : rawUser;
 
-    final fullName = (user['full_name'] ?? user['name'] ?? user['username'] ?? 'Farmer')
-        .toString()
-        .trim();
+    final fullName = _displayName(user);
     final username = (user['username'] ?? '').toString().trim();
     final email = (user['email'] ?? '').toString().trim();
     final phone = (user['phone_number'] ?? user['phone'] ?? '').toString().trim();
     final initials = _getCngInitials(fullName);
+    final verified = _isVerified(user);
 
     return AnimatedBuilder(
       animation: FarmService.instance,
@@ -312,19 +360,20 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
           totalArea += f.size;
         }
 
-        final totalActiveCrops = _getCngTotalActiveCrops(farms);
+        final totalActiveCrops = _activeListingsCount();
 
         return RefreshIndicator(
           color: _darkGreen,
           onRefresh: () async {
             await Future.wait([
               farmService.fetchFarms(),
-              CropService.loadCrops(),
               _refreshProfile(),
             ]);
+            // Lets the dashboard reload listings, which the crop counts use.
             widget.onFarmsChanged?.call();
           },
           child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
             children: [
               // --- 1. REDESIGNED CLICKABLE PROFILE HEADER CARD WITH EDIT PENCIL & CHEVRON ---
@@ -396,22 +445,24 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: _lightGreenBg,
-                                          borderRadius: BorderRadius.circular(12),
-                                        ),
-                                        child: const Text(
-                                          'Verified',
-                                          style: TextStyle(
-                                            color: _darkGreen,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
+                                      // From is_verified on /api/farmers/me/; hidden when unknown.
+                                      if (verified != null)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: verified ? _lightGreenBg : Colors.orange.shade50,
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          child: Text(
+                                            verified ? 'Verified' : 'Not verified',
+                                            style: TextStyle(
+                                              color: verified ? _darkGreen : Colors.orange.shade800,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      const NotificationBellButton(),
+                                      NotificationBellButton(onAlertSelected: widget.onAlertSelected),
                                     ],
                                   ),
                                   const SizedBox(height: 2),
@@ -454,7 +505,12 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                             Container(height: 28, width: 1, color: Colors.grey.shade200),
                             _buildCngSummaryCol('TOTAL AREA', '${totalArea.toStringAsFixed(2)} ha', Icons.square_foot, Colors.blue.shade700),
                             Container(height: 28, width: 1, color: Colors.grey.shade200),
-                            _buildCngSummaryCol('ACTIVE CROPS', '$totalActiveCrops', Icons.eco_outlined, Colors.orange.shade800),
+                            _buildCngSummaryCol(
+                              'ACTIVE CROPS',
+                              totalActiveCrops != null ? '$totalActiveCrops' : '—',
+                              Icons.eco_outlined,
+                              Colors.orange.shade800,
+                            ),
                           ],
                         ),
                       ],
@@ -492,19 +548,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                     ],
                   ),
                   ElevatedButton.icon(
-                    onPressed: () async {
-                      final added = await showFarmFormSheet(context: context);
-                      if (added && context.mounted) {
-                        widget.onFarmsChanged?.call();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('New farm added to your account.'),
-                            backgroundColor: _darkGreen,
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      }
-                    },
+                    onPressed: _addFarm,
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('Add Farm'),
                     style: ElevatedButton.styleFrom(
@@ -522,6 +566,29 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   child: Padding(
                     padding: EdgeInsets.all(24),
                     child: CircularProgressIndicator(color: _primaryGreen),
+                  ),
+                )
+              else if (farms.isEmpty && farmService.lastError != null)
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.red.shade100),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        'Couldn\'t load your farms. ${farmService.lastError}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                      ),
+                      TextButton.icon(
+                        onPressed: farmService.isLoading ? null : farmService.fetchFarms,
+                        icon: const Icon(Icons.refresh, size: 18),
+                        label: const Text('Try again'),
+                      ),
+                    ],
                   ),
                 )
               else if (farms.isEmpty)
@@ -542,11 +609,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 ...farms.map((farm) {
                   final isSelected = farmService.selectedFarmId == farm.id;
                   final isActiveStatus = farm.status.toLowerCase() == 'active';
-                  final dynamicCropCount = _getCngFarmActiveCropsCount(
-                    farm.id,
-                    farm.activeCropsCount,
-                    farms.length,
-                  );
+                  final farmCropCount = _activeListingsCount(farmId: farm.id);
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -577,11 +640,15 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                             Expanded(
                               child: Row(
                                 children: [
-                                  Text(
-                                    farm.name.isNotEmpty ? farm.name : 'Farm #${farm.id}',
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
+                                  Flexible(
+                                    child: Text(
+                                      farm.name.isNotEmpty ? farm.name : 'Farm #${farm.id}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
@@ -635,9 +702,12 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                             const SizedBox(width: 16),
                             Icon(Icons.eco_outlined, size: 16, color: Colors.grey.shade700),
                             const SizedBox(width: 4),
-                            Text(
-                              '$dynamicCropCount active crop(s)',
-                              style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                            Flexible(
+                              child: Text(
+                                farmCropCount != null ? '$farmCropCount active crop(s)' : 'Crops loading…',
+                                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ],
                         ),
@@ -648,11 +718,13 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                             if (!isSelected)
                               TextButton.icon(
                                 onPressed: () {
+                                  // The dashboard listens to FarmService and filters Home.
                                   farmService.selectFarm(farm);
-                                  widget.onFarmsChanged?.call();
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
-                                      content: Text('Active farm switched to ${farm.name} (#${farm.id}).'),
+                                      content: Text(
+                                        'Home now shows listings from ${farm.name.isNotEmpty ? farm.name : 'Farm #${farm.id}'}.',
+                                      ),
                                       behavior: SnackBarBehavior.floating,
                                     ),
                                   );
@@ -661,27 +733,38 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                                 label: const Text('Use on Dashboard', style: TextStyle(color: _darkGreen)),
                               )
                             else
-                              Container(
-                                margin: const EdgeInsets.only(right: 8),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Material(
                                   color: _primaryGreen,
                                   borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.check_circle, color: Colors.white, size: 14),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'Selected on Dashboard',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 11,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () => farmService.selectFarm(null),
+                                    child: const Tooltip(
+                                      message: 'Show all farms on Home',
+                                      child: Padding(
+                                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.check_circle, color: Colors.white, size: 14),
+                                            SizedBox(width: 4),
+                                            Text(
+                                              'Selected on Dashboard',
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                            SizedBox(width: 4),
+                                            Icon(Icons.close, color: Colors.white, size: 14),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             OutlinedButton.icon(
