@@ -360,60 +360,133 @@ class RegistrationService {
   }
 
   /// Strictly verifies the admin portal-issued code against the backend API
-  static Future<bool> verifyMailboxCode(String code, {String? identifier}) async {
+  ///
+  /// Set [isBusiness] for bulk buyers: their codes live on the business
+  /// request and are checked by /api/businesses/verify-code/.
+  static Future<bool> verifyMailboxCode(
+    String code, {
+    String? identifier,
+    String? email,
+    bool isBusiness = false,
+  }) async {
+    lastError = null;
     final String inputCode = code.trim().toUpperCase();
     if (inputCode.isEmpty) return false;
 
-    final cleanId = identifier != null ? _cleanIdentifier(identifier) : null;
+    final String endpoint = isBusiness
+        ? ApiConstants.verifyBusinessCodeEndpoint
+        : ApiConstants.verifyMailboxEndpoint;
+    final String? cleanEmail = (email != null && email.contains('@'))
+        ? email.trim()
+        : ((identifier != null && identifier.contains('@')) ? identifier.trim() : null);
+
+    // POST /api/verify-code/ requires exactly {phone_number, verification_code}
+    // and looks the code up by phone number, so the number must match the
+    // format stored at registration. Registration saves "+639XXXXXXXXX"
+    // (JSON path) but the multipart fallback saves "639XXXXXXXXX", and a user
+    // arriving from login may have typed "09XXXXXXXXX" — try each format.
+    final phoneVariants = List<String?>.of(_phoneVariants(identifier ?? ''));
     debugPrint('--- [VERIFY MAILBOX CODE AGAINST BACKEND] ---');
-    debugPrint('Identifier: $cleanId | Entered Code: $inputCode');
+    debugPrint('Endpoint: $endpoint | Phone variants: $phoneVariants | Email: $cleanEmail | Entered Code: $inputCode');
 
-    final Map<String, dynamic> body = {
-      'phone_number': cleanId,
-      'phonenumber': cleanId,
-      'identifier': cleanId,
-      'verification_code': inputCode,
-      'code': inputCode,
-      'otp': inputCode,
-    };
-
-    if (cleanId != null && cleanId.contains('@')) {
-      body['email'] = cleanId;
+    if (phoneVariants.isEmpty) {
+      if (cleanEmail == null) {
+        lastError = 'No phone number or email available to verify this code.';
+        return false;
+      }
+      phoneVariants.add(null); // one email-only attempt
     }
 
-    const int maxRetries = 2;
-    for (int attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        final response = await http.post(
-          Uri.parse('${ApiConstants.baseUrl}${ApiConstants.verifyMailboxEndpoint}'),
-          body: jsonEncode(body),
-          headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-        ).timeout(const Duration(seconds: 15));
-
-        debugPrint('Verify Code Server Status: ${response.statusCode}');
-        debugPrint('Verify Code Server Response: ${response.body}');
-
-        if (response.statusCode == 200 || response.statusCode == 201) {
-          final bodyLower = response.body.toLowerCase();
-          if (!bodyLower.contains('invalid') && !bodyLower.contains('error') && !bodyLower.contains('failed')) {
-            debugPrint('✅ Backend confirmed admin-issued code is valid!');
-            return true;
-          }
-        } else {
-          try {
-            final Map<String, dynamic> errMap = jsonDecode(response.body);
-            lastError = (errMap['detail'] ?? errMap['error'] ?? errMap['message'] ?? errMap['verification_code']?.first)?.toString();
-          } catch (_) {}
-        }
-      } catch (e) {
-        debugPrint('Verify Code Exception (Attempt $attempt): $e');
+    for (final phone in phoneVariants) {
+      final body = <String, dynamic>{
+        if (phone != null) 'phone_number': phone,
+        'verification_code': inputCode,
+      };
+      if (isBusiness) {
+        // The business endpoint doesn't advertise its fields; send the email
+        // and common code aliases too (DRF ignores unknown fields).
+        if (cleanEmail != null) body['email'] = cleanEmail;
+        body['code'] = inputCode;
+        body['otp'] = inputCode;
       }
-      if (attempt < maxRetries) {
-        await Future.delayed(const Duration(seconds: 1));
+
+      const int maxRetries = 2;
+      for (int attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          final response = await http.post(
+            Uri.parse('${ApiConstants.baseUrl}$endpoint'),
+            body: jsonEncode(body),
+            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+          ).timeout(const Duration(seconds: 30));
+
+          debugPrint('Verify Code [$phone] Status: ${response.statusCode}');
+          debugPrint('Verify Code [$phone] Response: ${response.body}');
+
+          if (response.statusCode == 200 || response.statusCode == 201) {
+            // The backend answers HTTP 200 for both right and wrong codes
+            // ({"valid": false}), so only accept an explicit confirmation.
+            Map<String, dynamic>? data;
+            try {
+              final decoded = jsonDecode(response.body);
+              if (decoded is Map<String, dynamic>) data = decoded;
+            } catch (_) {}
+
+            if (data != null && _isExplicitlyValid(data)) {
+              debugPrint('✅ Backend confirmed the verification code is valid.');
+              return true;
+            }
+
+            lastError = (data?['detail'] ?? data?['error'] ?? data?['message'])?.toString();
+            break; // definitive "no" for this phone format; try the next one
+          } else {
+            try {
+              final Map<String, dynamic> errMap = jsonDecode(response.body);
+              lastError = (errMap['detail'] ?? errMap['error'] ?? errMap['message'] ?? errMap['verification_code']?.first)?.toString();
+            } catch (_) {}
+            break;
+          }
+        } catch (e) {
+          // Network error / timeout (e.g. Render cold start): retry same format.
+          debugPrint('Verify Code Exception [$phone] (Attempt $attempt): $e');
+          if (attempt < maxRetries) {
+            await Future.delayed(const Duration(seconds: 1));
+          }
+        }
       }
     }
 
     lastError ??= 'Invalid or expired verification code. Please enter the code issued by admin.';
+    return false;
+  }
+
+  /// Philippine mobile number in every format the backend may have stored,
+  /// most likely first: +639XXXXXXXXX, 639XXXXXXXXX, 09XXXXXXXXX.
+  static List<String> _phoneVariants(String raw) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    String? local; // 9XXXXXXXXX (10 digits)
+    if (digits.length == 12 && digits.startsWith('63')) {
+      local = digits.substring(2);
+    } else if (digits.length == 11 && digits.startsWith('0')) {
+      local = digits.substring(1);
+    } else if (digits.length == 10 && digits.startsWith('9')) {
+      local = digits;
+    }
+    if (local == null) {
+      return raw.trim().isEmpty || raw.contains('@') ? [] : [raw.trim()];
+    }
+    return ['+63$local', '63$local', '0$local'];
+  }
+
+  /// True only when the verify-code response positively confirms the code,
+  /// e.g. {"valid": true}. Anything missing, false, or unrecognised is rejected.
+  static bool _isExplicitlyValid(Map<String, dynamic> data) {
+    bool isTrue(dynamic v) => v == true || v?.toString().toLowerCase() == 'true';
+
+    for (final key in const ['valid', 'is_valid', 'verified', 'is_verified']) {
+      if (data.containsKey(key)) return isTrue(data[key]);
+    }
+    final nested = data['data'];
+    if (nested is Map<String, dynamic>) return _isExplicitlyValid(nested);
     return false;
   }
 }

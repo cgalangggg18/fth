@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:farmm/services/auth_service.dart';
 import 'package:farmm/services/crop_service.dart';
 import 'package:farmm/providers/cart_provider.dart';
 import 'package:farmm/providers/order_provider.dart';
+import 'package:farmm/utils/crop_status.dart';
 import 'cart_screen.dart';
 import 'crop_details_screen.dart';
 import 'crop_calendar_tab.dart';
+import 'marketplace_widgets.dart';
 import 'order_tracking_screen.dart';
 
 class BuyerDashboardScreen extends StatefulWidget {
@@ -20,16 +24,48 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
 
+  /// One feed of farmer listings shared by the Browse and Calendar tabs.
+  late Future<List<CropData>> _listingsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _listingsFuture = CropService.loadMarketplaceListings();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshListings() async {
+    final future = CropService.loadMarketplaceListings();
+    setState(() => _listingsFuture = future);
+    try {
+      await future;
+    } catch (_) {
+      // Shown by the tabs' error state.
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ordersProvider = Provider.of<OrderProvider>(context);
     final hasOrders = ordersProvider.orders.isNotEmpty;
 
     final List<Widget> tabs = [
-      BrowseCropsTab(searchQuery: _searchQuery),
-      const CropCalendarTab(),
+      BrowseCropsTab(
+        searchQuery: _searchQuery,
+        listingsFuture: _listingsFuture,
+        onRefresh: _refreshListings,
+      ),
+      CropCalendarTab(
+        listingsFuture: _listingsFuture,
+        onRefresh: _refreshListings,
+      ),
     ];
-    
+
     if (hasOrders) {
       tabs.add(const OrderTrackingScreen());
     }
@@ -67,6 +103,12 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
     );
   }
 
+  String get _subtitle {
+    final user = AuthService.currentUserData;
+    final name = (user?['business_name'] ?? user?['company_name'] ?? user?['name'])?.toString().trim();
+    return (name != null && name.isNotEmpty) ? name.toUpperCase() : 'FARM-FRESH LISTINGS';
+  }
+
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
       backgroundColor: Colors.white,
@@ -78,26 +120,21 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Fresh Picks',
-                    style: TextStyle(
-                      color: Colors.black,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 24,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Fresh Picks',
+                      style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 24),
                     ),
-                  ),
-                  Text(
-                    'THE GOURMET GRILL',
-                    style: TextStyle(
-                      color: Colors.grey,
-                      fontSize: 12,
-                      letterSpacing: 1.2,
+                    Text(
+                      _subtitle,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.grey, fontSize: 12, letterSpacing: 1.2),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               Stack(
                 children: [
@@ -110,7 +147,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
                       );
                     },
                   ),
-                  PositionDetector(),
+                  const _CartBadge(),
                 ],
               ),
             ],
@@ -126,7 +163,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
               controller: _searchController,
               onChanged: (value) => setState(() => _searchQuery = value),
               decoration: const InputDecoration(
-                hintText: 'Search for crops or farmers...',
+                hintText: 'Search crops, farmers or locations...',
                 prefixIcon: Icon(Icons.search, color: Colors.grey),
                 border: InputBorder.none,
                 contentPadding: EdgeInsets.symmetric(vertical: 10),
@@ -139,7 +176,9 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
   }
 }
 
-class PositionDetector extends StatelessWidget {
+class _CartBadge extends StatelessWidget {
+  const _CartBadge();
+
   @override
   Widget build(BuildContext context) {
     final cart = Provider.of<CartProvider>(context);
@@ -166,141 +205,146 @@ class PositionDetector extends StatelessWidget {
 
 class BrowseCropsTab extends StatefulWidget {
   final String searchQuery;
-  const BrowseCropsTab({super.key, required this.searchQuery});
+  final Future<List<CropData>> listingsFuture;
+  final Future<void> Function() onRefresh;
+
+  const BrowseCropsTab({
+    super.key,
+    required this.searchQuery,
+    required this.listingsFuture,
+    required this.onRefresh,
+  });
 
   @override
   State<BrowseCropsTab> createState() => _BrowseCropsTabState();
 }
 
 class _BrowseCropsTabState extends State<BrowseCropsTab> {
-  late Future<List<CropData>> _cropsFuture;
-  late Future<List<String>> _categoriesFuture;
-  String _selectedCategory = 'ALL PRODUCE';
+  /// Null = show all statuses.
+  CropStatus? _statusFilter;
 
-  @override
-  void initState() {
-    super.initState();
-    _cropsFuture = CropService.loadCrops();
-    _categoriesFuture = CropService.fetchCropTypes();
+  bool _matchesSearch(CropData crop) {
+    final query = widget.searchQuery.trim().toLowerCase();
+    if (query.isEmpty) return true;
+    return [crop.name, crop.batchNumber, crop.farmerName, crop.farmName, crop.farmLocation]
+        .whereType<String>()
+        .any((field) => field.toLowerCase().contains(query));
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        _buildCategories(),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () async {
-              setState(() {
-                _cropsFuture = CropService.loadCrops();
-                _categoriesFuture = CropService.fetchCropTypes();
-              });
-            },
-            child: FutureBuilder<List<CropData>>(
-              future: _cropsFuture,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snapshot.hasError) {
-                  return Center(child: Text('Error loading crops: ${snapshot.error}'));
-                }
-                var crops = snapshot.data ?? [];
-                
-                // Category filtering
-                if (_selectedCategory != 'ALL PRODUCE') {
-                  crops = crops.where((crop) => 
-                    crop.name.toLowerCase().contains(_selectedCategory.toLowerCase())
-                  ).toList();
-                }
+    return FutureBuilder<List<CropData>>(
+      future: widget.listingsFuture,
+      builder: (context, snapshot) {
+        final loading = snapshot.connectionState == ConnectionState.waiting;
+        final all = snapshot.data ?? const <CropData>[];
 
-                // Search filtering
-                if (widget.searchQuery.isNotEmpty) {
-                  final query = widget.searchQuery.toLowerCase();
-                  crops = crops.where((crop) => 
-                    crop.name.toLowerCase().contains(query) ||
-                    crop.batchNumber.toLowerCase().contains(query)
-                  ).toList();
-                }
+        final counts = <CropStatus, int>{for (final s in CropStatus.values) s: 0};
+        for (final crop in all) {
+          counts[CropStatusResolver.of(crop)] = counts[CropStatusResolver.of(crop)]! + 1;
+        }
 
-                if (crops.isEmpty) {
-                  return ListView( // To allow RefreshIndicator to work on empty list
-                    children: [
-                      SizedBox(height: MediaQuery.of(context).size.height * 0.3),
-                      const Center(child: Text('No crops found matching your criteria.')),
-                    ],
-                  );
-                }
-
-                return GridView.builder(
-                  padding: const EdgeInsets.all(16),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    childAspectRatio: 0.75,
-                    crossAxisSpacing: 16,
-                    mainAxisSpacing: 16,
-                  ),
-                  itemCount: crops.length,
-                  itemBuilder: (context, index) {
-                    return CropCard(crop: crops[index]);
-                  },
-                );
-              },
+        return Column(
+          children: [
+            _buildStatusFilters(all.length, counts, enabled: !loading && !snapshot.hasError),
+            Expanded(
+              child: RefreshIndicator(
+                color: Colors.orange,
+                onRefresh: widget.onRefresh,
+                child: _buildBody(context, snapshot, all, loading),
+              ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
-  Widget _buildCategories() {
-    return FutureBuilder<List<String>>(
-      future: _categoriesFuture,
-      builder: (context, snapshot) {
-        final List<String> categories = ['ALL PRODUCE'];
-        if (snapshot.hasData) {
-          // Take top categories to avoid too many chips
-          categories.addAll(snapshot.data!.take(10));
-        }
+  Widget _buildBody(BuildContext context, AsyncSnapshot<List<CropData>> snapshot, List<CropData> all, bool loading) {
+    if (loading) return const MarketplaceLoading();
+    if (snapshot.hasError) {
+      return MarketplaceError(error: snapshot.error, onRetry: widget.onRefresh);
+    }
+    if (all.isEmpty) {
+      return const MarketplaceMessage(
+        icon: Icons.eco_outlined,
+        title: 'No crops listed yet',
+        message: 'Farmers haven\'t listed any crops right now. Pull down to refresh or check back later.',
+      );
+    }
 
-        return Container(
-          height: 60,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
-          ),
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            itemCount: categories.length,
-            itemBuilder: (context, index) {
-              final cat = categories[index].toUpperCase();
-              final isSelected = _selectedCategory == cat;
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(cat),
-                  selected: isSelected,
-                  onSelected: (selected) {
-                    setState(() => _selectedCategory = cat);
-                  },
-                  selectedColor: Colors.orange,
-                  backgroundColor: Colors.grey[100],
-                  labelStyle: TextStyle(
-                    color: isSelected ? Colors.white : Colors.black87,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    fontSize: 12,
-                  ),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  elevation: isSelected ? 2 : 0,
-                  pressElevation: 4,
+    final crops = all
+        .where((c) => _statusFilter == null || CropStatusResolver.of(c) == _statusFilter)
+        .where(_matchesSearch)
+        .toList();
+
+    if (crops.isEmpty) {
+      return MarketplaceMessage(
+        icon: Icons.search_off,
+        title: 'No matching crops',
+        message: 'Try a different search or status filter.',
+        action: TextButton(
+          onPressed: () => setState(() => _statusFilter = null),
+          child: const Text('Show all crops', style: TextStyle(color: Colors.orange)),
+        ),
+      );
+    }
+
+    return GridView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        childAspectRatio: 0.56,
+        crossAxisSpacing: 14,
+        mainAxisSpacing: 14,
+      ),
+      itemCount: crops.length,
+      itemBuilder: (context, index) => CropCard(crop: crops[index]),
+    );
+  }
+
+  Widget _buildStatusFilters(int total, Map<CropStatus, int> counts, {required bool enabled}) {
+    final options = <(CropStatus?, String)>[
+      (null, 'All ($total)'),
+      (CropStatus.ready, 'Ready (${counts[CropStatus.ready]})'),
+      (CropStatus.growing, 'Growing (${counts[CropStatus.growing]})'),
+      (CropStatus.upcoming, 'Upcoming (${counts[CropStatus.upcoming]})'),
+    ];
+
+    return Container(
+      height: 56,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
+      ),
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        children: [
+          for (final (status, label) in options)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(enabled ? label : label.split(' (').first),
+                selected: _statusFilter == status,
+                onSelected: enabled ? (_) => setState(() => _statusFilter = status) : null,
+                avatar: status == null
+                    ? null
+                    : Icon(status.icon, size: 16, color: _statusFilter == status ? Colors.white : status.color),
+                selectedColor: status?.color ?? Colors.orange,
+                backgroundColor: Colors.grey[100],
+                showCheckmark: false,
+                labelStyle: TextStyle(
+                  color: _statusFilter == status ? Colors.white : Colors.black87,
+                  fontWeight: _statusFilter == status ? FontWeight.bold : FontWeight.normal,
+                  fontSize: 12,
                 ),
-              );
-            },
-          ),
-        );
-      },
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -311,6 +355,11 @@ class CropCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final status = CropStatusResolver.of(crop);
+    final harvestText = crop.hasHarvestDate
+        ? 'Harvest ${DateFormat('MMM d, yyyy').format(crop.harvestDate)}'
+        : 'Harvest date not set';
+
     return GestureDetector(
       onTap: () {
         Navigator.push(
@@ -323,11 +372,7 @@ class CropCard extends StatelessWidget {
           color: Colors.white,
           borderRadius: BorderRadius.circular(15),
           boxShadow: [
-            BoxShadow(
-              color: Colors.grey.withOpacity(0.1),
-              spreadRadius: 1,
-              blurRadius: 5,
-            ),
+            BoxShadow(color: Colors.grey.withValues(alpha: 0.1), spreadRadius: 1, blurRadius: 5),
           ],
         ),
         child: Column(
@@ -336,42 +381,39 @@ class CropCard extends StatelessWidget {
             Expanded(
               child: ClipRRect(
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
-                child: Image.network(
-                  'https://loremflickr.com/320/240/${crop.name.replaceAll(' ', ',')}',
-                  fit: BoxFit.cover,
-                  width: double.infinity,
-                  errorBuilder: (context, error, stackTrace) => Container(
-                    color: Colors.grey[200],
-                    child: const Icon(Icons.eco, color: Colors.green, size: 40),
-                  ),
+                child: Stack(
+                  children: [
+                    CropPhoto(crop: crop),
+                    Positioned(top: 8, left: 8, child: CropStatusBadge(status: status, solid: true)),
+                  ],
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     crop.name,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  Text(
-                    'Stock: ${crop.stockQuantity} ${crop.unit}',
-                    style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                  ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 4),
+                  _InfoLine(icon: Icons.person_outline, text: crop.farmerName ?? crop.farmName ?? 'Local farmer'),
+                  _InfoLine(icon: Icons.place_outlined, text: crop.farmLocation ?? 'Location not provided'),
+                  _InfoLine(icon: Icons.inventory_2_outlined, text: '${crop.stockQuantity} ${crop.unit} available'),
+                  _InfoLine(icon: Icons.event_outlined, text: harvestText, color: status.color),
+                  const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        '₱${crop.price.toStringAsFixed(2)}',
-                        style: const TextStyle(
-                          color: Colors.orange,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
+                      Flexible(
+                        child: Text(
+                          '₱${crop.price.toStringAsFixed(2)}/${crop.unit}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 14),
                         ),
                       ),
                       GestureDetector(
@@ -386,10 +428,7 @@ class CropCard extends StatelessWidget {
                         },
                         child: Container(
                           padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: Colors.orange[100],
-                            shape: BoxShape.circle,
-                          ),
+                          decoration: BoxDecoration(color: Colors.orange[100], shape: BoxShape.circle),
                           child: const Icon(Icons.add, color: Colors.orange, size: 20),
                         ),
                       ),
@@ -400,6 +439,35 @@ class CropCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _InfoLine extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color? color;
+  const _InfoLine({required this.icon, required this.text, this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = color ?? Colors.grey[600];
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Row(
+        children: [
+          Icon(icon, size: 13, color: c),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: c, fontSize: 11.5),
+            ),
+          ),
+        ],
       ),
     );
   }

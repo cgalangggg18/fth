@@ -48,7 +48,11 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     }
 
     setState(() => _isLoading = true);
-    final LoginResult result = await _authService.login(identifier, password);
+    final LoginResult result = await _authService.login(
+      identifier,
+      password,
+      asBusiness: userProvider.selectedRole == UserRole.bulkBuyer,
+    );
     
     if (!mounted) return;
     setState(() => _isLoading = false);

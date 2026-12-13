@@ -133,8 +133,11 @@ class AuthService {
     debugPrint('✅ Registration session data recorded: ${data['username'] ?? data['email'] ?? data['phonenumber']}');
   }
 
-  /// Real Backend Login - Strictly authenticates against ApiConstants.loginEndpoint (/api/farmers/login/)
-  Future<LoginResult> login(String identifier, String password) async {
+  /// Real backend login.
+  /// Farmers authenticate against /api/farmers/login/; bulk buyers
+  /// ([asBusiness]) against /api/businesses/login/, whose token is required
+  /// for the buyer endpoints such as /api/businesses/listings/.
+  Future<LoginResult> login(String identifier, String password, {bool asBusiness = false}) async {
     final cleanId = identifier.trim();
     final cleanPassword = password.trim();
 
@@ -146,7 +149,11 @@ class AuthService {
       );
     }
 
-    final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.loginEndpoint}');
+    final url = Uri.parse(
+      '${ApiConstants.baseUrl}${asBusiness ? ApiConstants.loginBusinessEndpoint : ApiConstants.loginEndpoint}',
+    );
+    // Never carry a previous account's token into a new login.
+    authenticatedHeaders.remove('Authorization');
     debugPrint('--- [REAL BACKEND LOGIN REQUEST] ---');
     debugPrint('POST URL: $url');
     debugPrint('Identifier: $cleanId');
@@ -196,8 +203,14 @@ class AuthService {
 
         currentUserData = userPayload;
 
-        // Immediately fetch full profile and farm details from /api/farmers/me/ & /api/farmers/farms/
-        await fetchFarmerProfileAndFarm();
+        if (asBusiness) {
+          await fetchBusinessProfile();
+          currentUserData ??= {};
+          currentUserData!['role'] ??= 'Business';
+        } else {
+          // Immediately fetch full profile and farm details from /api/farmers/me/ & /api/farmers/farms/
+          await fetchFarmerProfileAndFarm();
+        }
 
         return LoginResult(
           success: true,
@@ -242,6 +255,35 @@ class AuthService {
         errorMessage: 'Connection error: Unable to reach backend server. Please check your internet connection.',
       );
     }
+  }
+
+  /// Fetches the logged-in bulk buyer's profile from GET /api/businesses/me/.
+  /// Failures are non-fatal: the login payload is kept.
+  Future<Map<String, dynamic>?> fetchBusinessProfile() async {
+    try {
+      final response = await http
+          .get(
+            Uri.parse('${ApiConstants.baseUrl}${ApiConstants.businessMeEndpoint}'),
+            headers: authenticatedHeaders,
+          )
+          .timeout(const Duration(seconds: 15));
+      debugPrint('GET /api/businesses/me/ Status Code: ${response.statusCode}');
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          final profile = decoded['user'] is Map<String, dynamic>
+              ? Map<String, dynamic>.from(decoded['user'])
+              : (decoded['data'] is Map<String, dynamic>
+                  ? Map<String, dynamic>.from(decoded['data'])
+                  : Map<String, dynamic>.from(decoded));
+          currentUserData = {...?currentUserData, ...profile};
+        }
+      }
+    } catch (e) {
+      debugPrint('❌ fetchBusinessProfile Exception: $e');
+    }
+    return currentUserData;
   }
 
   /// Fetches real farmer profile from GET /api/farmers/me/ and GET /api/farmers/farms/

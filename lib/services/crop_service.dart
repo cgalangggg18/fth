@@ -26,6 +26,16 @@ class CropData {
   double irrigationMiscCost;
   bool isSynced;
 
+  // Marketplace (buyer-facing) details. Optional: farmer-side code ignores them.
+  String? farmerName;
+  String? farmName;
+  String? farmLocation;
+  String? photoUrl;
+  // False when the backend sent no date and the value above is a placeholder,
+  // so buyer screens can show "Not set" instead of a made-up date.
+  bool hasPlantingDate;
+  bool hasHarvestDate;
+
   CropData({
     required this.id,
     this.cropId,
@@ -46,6 +56,12 @@ class CropData {
     required this.laborCost,
     required this.irrigationMiscCost,
     this.isSynced = true,
+    this.farmerName,
+    this.farmName,
+    this.farmLocation,
+    this.photoUrl,
+    this.hasPlantingDate = true,
+    this.hasHarvestDate = true,
   });
 
   double get totalOpex => seedsCost + fertilizerCost + laborCost + irrigationMiscCost;
@@ -67,6 +83,15 @@ class CropSubmissionResult {
     required this.message,
     this.responseData,
   });
+}
+
+class MarketplaceException implements Exception {
+  final String message;
+  final bool needsLogin;
+  const MarketplaceException(this.message, {this.needsLogin = false});
+
+  @override
+  String toString() => message;
 }
 
 class CropService {
@@ -598,7 +623,167 @@ class CropService {
       laborCost: labor,
       irrigationMiscCost: irri,
       isSynced: true,
+      farmerName: _parseFarmerName(json),
+      farmName: _parseFarmName(json),
+      farmLocation: _parseFarmLocation(json),
+      photoUrl: _parsePhotoUrl(json),
+      hasPlantingDate: json['planting_date'] != null && DateTime.tryParse(json['planting_date'].toString()) != null,
+      hasHarvestDate: hDateStr.isNotEmpty,
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Buyer marketplace feed
+  // ---------------------------------------------------------------------------
+
+  /// Loads every farmer listing visible to the logged-in bulk buyer from
+  /// GET /api/businesses/listings/ (requires the business login token).
+  /// Throws [MarketplaceException] so the UI can show an error state.
+  static Future<List<CropData>> loadMarketplaceListings() async {
+    final List<CropData> listings = [];
+    Uri? next = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.businessListingsEndpoint}');
+    int page = 0;
+
+    while (next != null && page < 20) {
+      page++;
+      final http.Response response;
+      try {
+        response = await http
+            .get(next, headers: AuthService.authenticatedHeaders)
+            .timeout(const Duration(seconds: 30));
+      } catch (e) {
+        debugPrint('❌ Marketplace listings request failed: $e');
+        throw const MarketplaceException(
+          'Could not reach the server. Check your connection and pull down to retry.',
+        );
+      }
+
+      debugPrint('GET marketplace listings (page $page) Status: ${response.statusCode}');
+
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw const MarketplaceException(
+          'Your session has expired. Please log in again as a bulk buyer to see farmer listings.',
+          needsLogin: true,
+        );
+      }
+      if (response.statusCode != 200) {
+        throw MarketplaceException('Could not load listings (HTTP ${response.statusCode}).');
+      }
+
+      final decoded = jsonDecode(response.body);
+      final List items = decoded is List
+          ? decoded
+          : (decoded['results'] ?? decoded['listings'] ?? decoded['data'] ?? decoded['crops'] ?? []) as List;
+
+      if (page == 1 && items.isNotEmpty) {
+        // Shape of one item, to help adjust field mapping if needed.
+        debugPrint('Marketplace listing sample: ${jsonEncode(items.first)}');
+      }
+
+      for (final item in items) {
+        if (item is Map<String, dynamic>) {
+          final parsed = _fromJson(_flattenListing(item));
+          if (!listings.any((l) => l.id == parsed.id)) listings.add(parsed);
+        }
+      }
+
+      final nextUrl = decoded is Map ? decoded['next']?.toString() : null;
+      next = (nextUrl != null && nextUrl.isNotEmpty) ? Uri.parse(nextUrl) : null;
+    }
+
+    listings.sort((a, b) => a.harvestDate.compareTo(b.harvestDate));
+    return listings;
+  }
+
+  /// Lifts nested crop / calendar objects to the top level so [_fromJson]
+  /// finds their fields. Keys already on the listing win.
+  static Map<String, dynamic> _flattenListing(Map<String, dynamic> item) {
+    final merged = <String, dynamic>{};
+    for (final key in const ['crop', 'calendar', 'crop_calendar', 'schedule']) {
+      final nested = item[key];
+      if (nested is Map<String, dynamic>) {
+        merged.addAll(nested);
+      } else if (nested is List && nested.isNotEmpty && nested.first is Map<String, dynamic>) {
+        merged.addAll(nested.first as Map<String, dynamic>);
+      }
+    }
+    merged.addAll(item);
+    return merged;
+  }
+
+  static String? _nonEmpty(dynamic v) {
+    if (v == null || v is Map || v is List) return null;
+    final s = v.toString().trim();
+    return s.isEmpty ? null : s;
+  }
+
+  static Map<String, dynamic>? _mapOf(dynamic v) => v is Map<String, dynamic> ? v : null;
+
+  static String? _parseFarmerName(Map<String, dynamic> json) {
+    final direct = _nonEmpty(json['farmer_name'] ?? json['farmer_full_name'] ?? json['seller_name'] ?? json['owner_name']);
+    if (direct != null) return direct;
+
+    final farmer = _mapOf(json['farmer']) ?? _mapOf(json['seller']) ?? _mapOf(json['owner']) ?? _mapOf(_mapOf(json['farm'])?['farmer']);
+    if (farmer != null) {
+      final full = _nonEmpty(farmer['full_name'] ?? farmer['name']);
+      if (full != null) return full;
+      final first = _nonEmpty(farmer['first_name'] ?? farmer['firstname']) ?? '';
+      final last = _nonEmpty(farmer['last_name'] ?? farmer['lastname']) ?? '';
+      final joined = '$first $last'.trim();
+      if (joined.isNotEmpty) return joined;
+      return _nonEmpty(farmer['username']);
+    }
+    // "farmer" may also be a plain string name (but not a numeric id).
+    final raw = _nonEmpty(json['farmer']);
+    return (raw != null && int.tryParse(raw) == null) ? raw : null;
+  }
+
+  static String? _parseFarmName(Map<String, dynamic> json) {
+    final farm = _mapOf(json['farm']) ?? _mapOf(json['farm_obj']);
+    return _nonEmpty(json['farm_name']) ?? _nonEmpty(farm?['farm_name'] ?? farm?['name']);
+  }
+
+  static String? _parseFarmLocation(Map<String, dynamic> json) {
+    final direct = _nonEmpty(json['farm_location'] ?? json['location'] ?? json['address']);
+    if (direct != null) return direct;
+
+    final src = _mapOf(json['farm']) ?? _mapOf(json['farm_obj']) ?? json;
+    final parts = <String>[
+      if (_nonEmpty(src['barangay'] ?? src['baranggay']) != null) 'Brgy. ${_nonEmpty(src['barangay'] ?? src['baranggay'])}',
+      if (_nonEmpty(src['municipality_city'] ?? src['municipality'] ?? src['city']) != null)
+        _nonEmpty(src['municipality_city'] ?? src['municipality'] ?? src['city'])!,
+      if (_nonEmpty(src['province']) != null) _nonEmpty(src['province'])!,
+    ];
+    if (parts.isNotEmpty) return parts.join(', ');
+    return _nonEmpty(src['location'] ?? src['address']);
+  }
+
+  static String? _parsePhotoUrl(Map<String, dynamic> json) {
+    String? pick(Map<String, dynamic>? m) {
+      if (m == null) return null;
+      for (final key in const ['photo_url', 'image_url', 'crop_photo_url', 'thumbnail_url', 'photo', 'image', 'crop_photo', 'thumbnail', 'cover_photo']) {
+        final v = m[key];
+        if (v is Map<String, dynamic>) {
+          final nested = _nonEmpty(v['url'] ?? v['file'] ?? v['image']);
+          if (nested != null) return nested;
+        }
+        final s = _nonEmpty(v);
+        if (s != null) return s;
+      }
+      final photos = m['photos'] ?? m['images'] ?? m['stage_photos'];
+      if (photos is List && photos.isNotEmpty) {
+        final first = photos.first;
+        if (first is Map<String, dynamic>) return pick(first) ?? _nonEmpty(first['url'] ?? first['file']);
+        return _nonEmpty(first);
+      }
+      return null;
+    }
+
+    final raw = pick(json) ?? pick(_mapOf(json['crop']));
+    if (raw == null) return null;
+    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+    // Relative media path from Django, e.g. "/media/crops/1.jpg".
+    return '${ApiConstants.baseUrl}${raw.startsWith('/') ? '' : '/'}$raw';
   }
 
   static Map<String, dynamic> _toListingJson(

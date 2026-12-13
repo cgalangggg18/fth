@@ -5,6 +5,9 @@ class ApiConstants {
   // Auth routes
   static const String loginEndpoint = '/api/farmers/login/';
   static const String loginBusinessEndpoint = '/api/businesses/login/';
+  static const String businessMeEndpoint = '/api/businesses/me/';
+  // Buyer-facing feed of farmer listings (crop + calendar). Needs a business token.
+  static const String businessListingsEndpoint = '/api/businesses/listings/';
   static const String farmerMeEndpoint = '/api/farmers/me/';
   static const String refreshTokenEndpoint = '/api/farmers/token/refresh/';
   
@@ -16,6 +19,9 @@ class ApiConstants {
   static const String registerBulkBuyerEndpoint = '/api/register/';
   static const String registerBusinessEndpoint = '/api/businesses/register/';
   static const String verifyMailboxEndpoint = '/api/verify-code/';
+  // Bulk buyer (business) codes are issued per business request and are only
+  // recognised by this endpoint, not by /api/verify-code/.
+  static const String verifyBusinessCodeEndpoint = '/api/businesses/verify-code/';
   static const String sendEmailOtpEndpoint = '/api/auth/send-email-otp/';
 
   // Farmers Crops & Listings routes from backend resolver

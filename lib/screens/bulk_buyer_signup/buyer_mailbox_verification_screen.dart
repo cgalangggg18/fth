@@ -75,10 +75,13 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
 
     final targetIdentifier = widget.phoneNumber ?? widget.email;
 
-    // Real backend verification before "Account Approved!" transition
+    // Bulk buyer codes are issued per business request, so they must be
+    // checked against the business verify endpoint.
     final bool isCodeValid = await RegistrationService.verifyMailboxCode(
       code,
       identifier: targetIdentifier,
+      email: widget.email,
+      isBusiness: true,
     );
 
     if (!mounted) return;
