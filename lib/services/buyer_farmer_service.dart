@@ -1,0 +1,61 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import '../models/buyer_farmer_profile.dart';
+import 'api_constants.dart';
+import 'auth_service.dart';
+import 'crop_service.dart';
+
+/// Buyer view of a farmer's public profile.
+class BuyerFarmerService {
+  BuyerFarmerService._();
+
+  /// `GET /api/businesses/farmers/<id>/` (business login).
+  ///
+  /// Returns null when the server has no such profile (HTTP 404, or a server
+  /// that does not have this endpoint yet), so the screen can build the
+  /// profile from the listings instead. Throws [MarketplaceException] when
+  /// the login has expired or the server cannot be reached.
+  static Future<FarmerPublicProfile?> loadProfile(String farmerId) async {
+    final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.businessFarmerProfileEndpoint(farmerId)}');
+    final http.Response response;
+    try {
+      response = await AuthService.sendAuthorized(
+        () => http.get(url, headers: AuthService.authenticatedHeaders).timeout(const Duration(seconds: 30)),
+      );
+    } catch (e) {
+      debugPrint('❌ [FarmerProfile] request for farmer $farmerId failed: $e');
+      throw const MarketplaceException("Could not reach the server. Check your connection and try again.");
+    }
+
+    debugPrint('[FarmerProfile] GET $url -> ${response.statusCode}');
+    CropService.debugPrintLong('[FarmerProfile] raw farmer $farmerId', response.body);
+
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const MarketplaceException(
+        'Your session has expired. Please log in again as a bulk buyer.',
+        needsLogin: true,
+      );
+    }
+    // 404: unknown/unverified farmer, or a server without this endpoint.
+    // 405: the route is missing and caught by another view.
+    if (response.statusCode == 404 || response.statusCode == 405) return null;
+    if (response.statusCode != 200) {
+      throw MarketplaceException("Couldn't load this farmer (HTTP ${response.statusCode}).");
+    }
+
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      // e.g. an HTML page from a server that does not know this route.
+      return null;
+    }
+    if (decoded is! Map<String, dynamic>) return null;
+    final profile = FarmerPublicProfile.fromJson(farmerId, decoded);
+    debugPrint('[FarmerProfile] parsed: name=${profile.name} verified=${profile.isVerified} '
+        'location=${profile.location} farms=${profile.farms.length} listings=${profile.listings.length} '
+        'keys sent: ${decoded.keys.join(',')}');
+    return profile;
+  }
+}
