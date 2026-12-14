@@ -73,6 +73,10 @@ class BuyerOrder {
   final String? deliveryDateText;
   final DateTime? deliveryDate;
   final String? deliveryCompany;
+
+  /// The delivery company the buyer chose. The live order list sends only
+  /// this id (`delivery_company_id`), not the name.
+  final int? deliveryCompanyId;
   final String? farmerName;
   final String? farmName;
   final DateTime? createdAt;
@@ -109,6 +113,7 @@ class BuyerOrder {
     this.deliveryDateText,
     this.deliveryDate,
     this.deliveryCompany,
+    this.deliveryCompanyId,
     this.farmerName,
     this.farmName,
     this.createdAt,
@@ -199,6 +204,10 @@ class BuyerOrder {
     final deliveryCompany = _asText(json['delivery_company_name']) ??
         _nameOf(json['delivery_company']) ??
         _nameOf(delivery?['company']);
+    final companyMap = _asMap(json['delivery_company']) ?? _asMap(delivery?['company']);
+    final int? deliveryCompanyId = _asInt(json['delivery_company_id']) ??
+        _asInt(json['delivery_company']) ??
+        _asInt(_pick(companyMap, const ['company_id', 'delivery_company_id', 'id']));
 
     final farmerName = _asText(json['farmer_name']) ??
         _nameOf(json['farmer']) ??
@@ -228,6 +237,7 @@ class BuyerOrder {
       deliveryDateText: deliveryDateText,
       deliveryDate: deliveryDate,
       deliveryCompany: deliveryCompany,
+      deliveryCompanyId: deliveryCompanyId,
       farmerName: farmerName,
       farmName: farmName,
       createdAt: createdText == null ? null : DateTime.tryParse(createdText)?.toLocal(),

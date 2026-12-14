@@ -78,6 +78,9 @@ class CropData {
   /// The farmer's growth-stage photos, oldest first.
   List<StagePhoto> stagePhotos;
 
+  /// Crop calendar id of a marketplace listing (buyer orders point at it).
+  String? calendarId;
+
   CropData({
     required this.id,
     this.cropId,
@@ -780,8 +783,13 @@ class CropService {
       return a.harvestDate.compareTo(b.harvestDate);
     });
     _lastMarketplaceListings = List.unmodifiable(listings);
+    marketplaceFeedVersion.value++;
     return listings;
   }
+
+  /// Goes up after every successful [loadMarketplaceListings], so a screen
+  /// can pick up a reload started somewhere else (e.g. the farmer profile).
+  static final ValueNotifier<int> marketplaceFeedVersion = ValueNotifier<int>(0);
 
   static List<CropData> _lastMarketplaceListings = const [];
 
@@ -868,13 +876,16 @@ class CropService {
     final harvestEnd = _parseDay(flat['harvesting_end']) ?? _parseDay(flat['harvest_end_date']);
     crop.harvestEndDate = (harvest != null && harvestEnd != null && harvestEnd.isAfter(harvest)) ? harvestEnd : null;
 
-    // Farmer and farm. "farmer": {farmer_id, name, is_verified, photo_url}
-    // and "farm": {farm_name, barangay, municipality_city, province,
-    // photo_url}; name and location are read by _fromJson.
+    // Farmer and farm. "farmer": {farmer_id, first_name, last_name,
+    // is_verified, photo_url} and "farm": {farm_name, address: {barangay,
+    // municipality_city, province}, photo_url}; name and location are read
+    // by _fromJson.
     final farmer = _mapOf(item['farmer']);
-    final farm = _mapOf(item['farm']);
-    crop.farmerVerified = crop.farmerId != null ||
-        _isTrue(farmer?['is_verified'] ?? farmer?['verified'] ?? item['farmer_verified'] ?? item['is_verified_farmer']);
+    final farm = _farmOf(item);
+    // Today the feed sends a farmer id only for verified farmers, so an id
+    // means verified, unless the server says otherwise.
+    final verified = farmer?['is_verified'] ?? farmer?['verified'] ?? item['farmer_verified'] ?? item['is_verified_farmer'];
+    crop.farmerVerified = verified != null ? _isTrue(verified) : crop.farmerId != null;
     crop.farmerPhotoUrl = _absoluteUrl(_nonEmpty(farmer?['photo_url'] ?? farmer?['profile_photo_url'] ?? item['farmer_photo_url']));
     crop.farmPhotoUrl = _absoluteUrl(_nonEmpty(farm?['photo_url'] ?? item['farm_photo_url']));
 
@@ -888,7 +899,38 @@ class CropService {
         '';
     crop.growthStageUpdatedOn = _parseDay(flat['growth_stage_updated_on']) ?? _parseDay(latest?.takenOn);
     crop.cropTypeName = _nonEmpty(item['crop_name'] ?? nestedCrop?['crop_name']);
+    crop.calendarId = _nonEmpty(item['calendar_id']) ?? _nestedCalendarId(item);
     return crop;
+  }
+
+  /// calendar_id (or id) of a nested calendar, under the same keys
+  /// [_flattenListing] lifts the dates from.
+  static String? _nestedCalendarId(Map<String, dynamic> item) {
+    for (final key in const ['calendar', 'crop_calendar', 'schedule']) {
+      var nested = item[key];
+      if (nested is List && nested.isNotEmpty) nested = nested.first;
+      if (nested is Map) {
+        final id = _nonEmpty(nested['calendar_id'] ?? nested['id']);
+        if (id != null) return id;
+      }
+    }
+    return null;
+  }
+
+  /// The listing with [listingId], else the one on crop calendar
+  /// [calendarId], from the last loaded feed. Null when it isn't there.
+  static CropData? lastListingFor({Object? listingId, Object? calendarId}) {
+    if (listingId != null) {
+      for (final crop in _lastMarketplaceListings) {
+        if (crop.listingId == '$listingId') return crop;
+      }
+    }
+    if (calendarId != null) {
+      for (final crop in _lastMarketplaceListings) {
+        if (crop.calendarId == '$calendarId') return crop;
+      }
+    }
+    return null;
   }
 
   /// Stage photos sorted oldest first (by taken_on; undated ones first).
@@ -996,6 +1038,8 @@ class CropService {
   static String? _parseFarmerName(Map<String, dynamic> json) {
     final direct = _nonEmpty(json['farmer_name'] ?? json['farmer_full_name'] ?? json['seller_name'] ?? json['owner_name']);
     if (direct != null) return direct;
+    final flatName = '${_nonEmpty(json['farmer_first_name']) ?? ''} ${_nonEmpty(json['farmer_last_name']) ?? ''}'.trim();
+    if (flatName.isNotEmpty) return flatName;
 
     final farmer = _mapOf(json['farmer']) ?? _mapOf(json['seller']) ?? _mapOf(json['owner']) ?? _mapOf(_mapOf(json['farm'])?['farmer']);
     if (farmer != null) {
@@ -1012,24 +1056,59 @@ class CropService {
     return (raw != null && int.tryParse(raw) == null) ? raw : null;
   }
 
+  /// The listing's farm: "farm" / "farm_obj", or the farm inside "farmer"
+  /// (the /api/farmers/me/ shape: farmer.farm.address).
+  static Map<String, dynamic>? _farmOf(Map<String, dynamic> json) =>
+      _mapOf(json['farm']) ?? _mapOf(json['farm_obj']) ?? _mapOf(_mapOf(json['farmer'])?['farm']);
+
   static String? _parseFarmName(Map<String, dynamic> json) {
-    final farm = _mapOf(json['farm']) ?? _mapOf(json['farm_obj']);
+    final farm = _farmOf(json);
     return _nonEmpty(json['farm_name']) ?? _nonEmpty(farm?['farm_name'] ?? farm?['name']);
   }
 
+  /// Where the farm is, as buyers may see it. Only barangay, town and
+  /// province are used: a free-text "address" can hold the street, so it
+  /// is never shown. A plain "farm_location" text is the server's own
+  /// public label and is used as is.
   static String? _parseFarmLocation(Map<String, dynamic> json) {
-    final direct = _nonEmpty(json['farm_location'] ?? json['location'] ?? json['address']);
-    if (direct != null) return direct;
+    return _nonEmpty(json['farm_location']) ??
+        publicPlace(_farmOf(json)) ??
+        publicPlace(json['farm_address']) ??
+        publicPlace(json);
+  }
 
-    final src = _mapOf(json['farm']) ?? _mapOf(json['farm_obj']) ?? json;
-    final parts = <String>[
-      if (_nonEmpty(src['barangay'] ?? src['baranggay']) != null) 'Brgy. ${_nonEmpty(src['barangay'] ?? src['baranggay'])}',
-      if (_nonEmpty(src['municipality_city'] ?? src['municipality'] ?? src['city']) != null)
-        _nonEmpty(src['municipality_city'] ?? src['municipality'] ?? src['city'])!,
-      if (_nonEmpty(src['province']) != null) _nonEmpty(src['province'])!,
-    ];
-    if (parts.isNotEmpty) return parts.join(', ');
-    return _nonEmpty(src['location'] ?? src['address']);
+  /// "Brgy. Balucuc, Apalit, Pampanga" from an address map, for buyers:
+  /// never the street or GPS. The parts come from [raw] itself or from its
+  /// nested "address" / "farm_location" / "location" object (the farm
+  /// endpoints send `{"farm_id": 44, "address": {"barangay": ...,
+  /// "municipality_city": ..., "province": ...}}`). The object with the most
+  /// parts wins, so parts of two different addresses are never mixed.
+  static String? publicPlace(dynamic raw) {
+    if (raw is! Map) return null;
+    String? part(Map m, List<String> keys) {
+      for (final k in keys) {
+        final v = _nonEmpty(m[k]);
+        if (v != null && v.toLowerCase() != 'null') return v;
+      }
+      return null;
+    }
+
+    String? best;
+    var bestCount = 0;
+    for (final src in [raw['address'], raw['farm_location'], raw['location'], raw]) {
+      if (src is! Map) continue;
+      final barangay = part(src, const ['barangay', 'baranggay']);
+      final parts = <String>[
+        if (barangay != null) 'Brgy. $barangay',
+        ?part(src, const ['municipality_city', 'city_municipality', 'municipality', 'city']),
+        ?part(src, const ['province']),
+      ];
+      if (parts.length > bestCount) {
+        best = parts.join(', ');
+        bestCount = parts.length;
+      }
+    }
+    return best;
   }
 
   static String? _parsePhotoUrl(Map<String, dynamic> json) {

@@ -10,7 +10,9 @@ import '../../services/listing_management_service.dart' show apiDate;
 import '../../utils/crop_status.dart';
 import 'add_to_cart_sheet.dart';
 import 'buyer_session.dart';
+import 'listing_names.dart';
 import 'marketplace_widgets.dart';
+import 'order_tracking_screen.dart' show DeliveryCompanyNames;
 
 /// Cart and checkout. Each cart line is sent as its own order to
 /// POST /api/businesses/v2/orders/.
@@ -73,6 +75,8 @@ class _CartScreenState extends State<CartScreen> {
       _companiesError = null;
     });
     final result = await _service.fetchDeliveryCompanies();
+    // The Orders tab shows these names: orders only carry the company's id.
+    if (result.success) DeliveryCompanyNames.remember(result.data ?? const []);
     if (!mounted) return;
     setState(() {
       _companiesLoading = false;
@@ -111,7 +115,7 @@ class _CartScreenState extends State<CartScreen> {
     for (var i = 0; i < lines.length; i++) {
       final item = lines[i];
       final listingId = item.listingId;
-      final name = item.crop.name;
+      final name = item.crop.buyerDisplayName;
       final kg = item.quantityKg;
       if (cart.itemFor(listingId) == null) continue;
 
@@ -179,7 +183,7 @@ class _CartScreenState extends State<CartScreen> {
         sessionMessage = res.message;
         for (final rest in lines.skip(i + 1)) {
           results.add(_LineResult(
-            name: rest.crop.name,
+            name: rest.crop.buyerDisplayName,
             kg: rest.quantityKg,
             placed: false,
             message: 'Not sent: please log in again first.',
@@ -218,7 +222,7 @@ class _CartScreenState extends State<CartScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${item.crop.name} • ${BuyerFormat.kg(item.quantityKg)}',
+              '${item.crop.buyerDisplayName} • ${BuyerFormat.kg(item.quantityKg)}',
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
@@ -522,7 +526,7 @@ class _CartScreenState extends State<CartScreen> {
             children: [
               Icon(Icons.local_shipping_outlined, color: Colors.orange, size: 20),
               SizedBox(width: 8),
-              Text('Delivery company (optional)', style: TextStyle(fontWeight: FontWeight.bold)),
+              Expanded(child: Text('Delivery company (optional)', style: TextStyle(fontWeight: FontWeight.bold))),
             ],
           ),
           const SizedBox(height: 10),
@@ -534,6 +538,8 @@ class _CartScreenState extends State<CartScreen> {
 
   Widget _buildSummary(CartProvider cart) {
     return Container(
+      // At most about half the screen, so the cart lines stay visible.
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -548,69 +554,80 @@ class _CartScreenState extends State<CartScreen> {
       ),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Estimated total', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                      Text(
-                        '${cart.itemCount} ${cart.itemCount == 1 ? 'item' : 'items'} • ${BuyerFormat.kg(cart.totalKg)}',
-                        style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
-                      ),
-                    ],
+        // Scrolls when very large text makes the summary taller than its room.
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Estimated total', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                        Text(
+                          '${cart.itemCount} ${cart.itemCount == 1 ? 'item' : 'items'} • ${BuyerFormat.kg(cart.totalKg)}',
+                          style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Text(
-                  BuyerFormat.peso(cart.totalAmount),
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.orange),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'At the farmers\' listed prices. Each item is sent as its own order and the server confirms the final amount.',
-              style: TextStyle(color: Colors.grey[600], fontSize: 11.5),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                onPressed: (_placing || cart.itemCount == 0) ? null : _placeOrders,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.orange,
-                  disabledBackgroundColor: Colors.orange[200],
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                child: _placing
-                    ? Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                          ),
-                          const SizedBox(width: 12),
-                          Text(
-                            _progressText ?? 'Placing order...',
-                            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
-                          ),
-                        ],
-                      )
-                    : Text(
-                        cart.itemCount > 1 ? 'PLACE ${cart.itemCount} ORDERS' : 'PLACE ORDER',
-                        style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 15),
-                      ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      BuyerFormat.peso(cart.totalAmount),
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.orange),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                'At the farmers\' listed prices. Each item is sent as its own order and the server confirms the final amount.',
+                style: TextStyle(color: Colors.grey[600], fontSize: 11.5),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton(
+                  onPressed: (_placing || cart.itemCount == 0) ? null : _placeOrders,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orange,
+                    disabledBackgroundColor: Colors.orange[200],
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: _placing
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                            ),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: Text(
+                                _progressText ?? 'Placing order...',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                              ),
+                            ),
+                          ],
+                        )
+                      : Text(
+                          cart.itemCount > 1 ? 'PLACE ${cart.itemCount} ORDERS' : 'PLACE ORDER',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 15),
+                        ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -736,9 +753,22 @@ class _CartLineTileState extends State<_CartLineTile> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(crop.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                     Text(
-                      seller.isEmpty ? 'Farmer not provided' : seller,
+                      crop.buyerTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    if (crop.buyerDescription != null)
+                      Text(
+                        crop.buyerDescription!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: Colors.grey[700], fontSize: 13),
+                      ),
+                    Text(
+                      // "Farmer" / "Verified farmer", like the other screens.
+                      seller.isEmpty ? crop.buyerSellerName : seller,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
@@ -755,7 +785,8 @@ class _CartLineTileState extends State<_CartLineTile> {
                           BuyerFormat.pricePerKg(crop.price),
                           style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.w600, fontSize: 13),
                         ),
-                        CropStatusBadge(status: status),
+                        // Shrinks instead of overflowing at large text sizes.
+                        FittedBox(fit: BoxFit.scaleDown, child: CropStatusBadge(status: status)),
                       ],
                     ),
                   ],

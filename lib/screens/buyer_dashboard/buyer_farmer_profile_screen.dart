@@ -59,10 +59,19 @@ class _BuyerFarmerProfileScreenState extends State<BuyerFarmerProfileScreen> {
     }
     try {
       FarmerPublicProfile? profile = await BuyerFarmerService.loadProfile(widget.farmerId);
-      if (profile == null) {
+      if (profile != null) {
+        // Newer than the feed's copies: the crop page and the cart use
+        // these until the feed is reloaded.
+        markNewerThanFeed(profile.listings);
+      } else {
         // No profile endpoint on this server (or no data): use the feed.
         var all = CropService.lastMarketplaceListings;
-        if (all.isEmpty || refreshFeed) all = await CropService.loadMarketplaceListings();
+        if (all.isEmpty || refreshFeed) {
+          all = await CropService.loadMarketplaceListings();
+          // A new feed: every cart line gets its price and stock, not only
+          // this farmer's.
+          if (mounted) context.read<CartProvider>().syncWithListings(all);
+        }
         profile = FarmerPublicProfile.fromListings(widget.farmerId, all, seed: widget.seed);
       }
       if (!mounted) return;

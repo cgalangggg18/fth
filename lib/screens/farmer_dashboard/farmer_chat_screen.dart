@@ -56,22 +56,28 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
   /// Opens (or finds) the chat with the buyer on the server.
   Future<void> _start() async {
     if (_error != null) setState(() => _error = null);
+    // Logging out resets the inbox: an answer that comes after that belongs
+    // to the old account and is dropped.
+    final generation = _inbox.generation;
     try {
       final conversation = await ConversationService.farmer.startConversation(widget.recipientId);
+      if (_inbox.generation != generation) return;
       _inbox.upsert(conversation);
       if (mounted) setState(() => _conversation = conversation);
     } on ConversationException catch (e) {
+      if (!mounted || _inbox.generation != generation) return;
       // A farmer's test buyer can't be messaged first, but an existing chat
       // with it still opens from the inbox list.
       if (e.recipientUnavailable) {
         await _inbox.refresh();
+        if (!mounted || _inbox.generation != generation) return;
         final known = _known();
         if (known != null) {
-          if (mounted) setState(() => _conversation = known);
+          setState(() => _conversation = known);
           return;
         }
       }
-      if (mounted) setState(() => _error = e);
+      setState(() => _error = e);
     }
   }
 

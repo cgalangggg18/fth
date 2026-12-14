@@ -1,14 +1,23 @@
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:farmm/services/crop_service.dart';
 import 'package:farmm/providers/cart_provider.dart';
 import 'package:farmm/utils/crop_status.dart';
+import '../../services/auth_service.dart';
+import '../../services/buyer_saved_farmers.dart';
+import '../../services/notification_service.dart';
+import '../../widgets/notification_bell_button.dart' show showNewAlertsSnackBar;
 import 'add_to_cart_sheet.dart';
+import 'browse_filters.dart';
+import 'buyer_farmers_tab.dart';
+import 'buyer_messages.dart';
 import 'buyer_order_notifications.dart';
 import 'buyer_session.dart';
 import 'cart_screen.dart';
 import 'crop_details_screen.dart';
-import 'crop_calendar_tab.dart';
+import 'harvest_alerts.dart';
+import 'listing_names.dart';
 import 'marketplace_widgets.dart';
 import 'order_tracking_screen.dart';
 import '../settings_screen.dart';
@@ -20,49 +29,121 @@ class BuyerDashboardScreen extends StatefulWidget {
   State<BuyerDashboardScreen> createState() => _BuyerDashboardScreenState();
 }
 
-class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
+class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with WidgetsBindingObserver {
   int _selectedIndex = 0;
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
 
-  /// One feed of farmer listings shared by the Browse and Calendar tabs.
+  /// One feed of farmer listings shared by the Browse and Farmers tabs.
   late Future<List<CropData>> _listingsFuture;
+
+  /// Coming back to the app reloads the listings when they are older than
+  /// this, so prices and "Notify me when ready" alerts stay current.
+  static const Duration _reloadAfter = Duration(minutes: 5);
+
+  /// When the listings last started loading.
+  DateTime _loadStartedAt = DateTime.now();
+
+  /// Counts the loads, so a background reload that ends after a newer load
+  /// (e.g. pull to refresh) doesn't replace its result.
+  int _loadCount = 0;
+
+  /// Loads started here that haven't finished yet.
+  int _pendingLoads = 0;
 
   @override
   void initState() {
     super.initState();
+    // Crops this account asked to hear about ("Notify me when ready").
+    HarvestAlerts.instance.attach(buyerAccountId());
     _listingsFuture = _loadListings();
+    SavedFarmers.instance.attach(buyerAccountId()); // saved farmers of this account (safe to repeat)
     BuyerSession.requestedTab.addListener(_onTabRequested);
+    CropService.marketplaceFeedVersion.addListener(_onFeedReloadedElsewhere);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
+    CropService.marketplaceFeedVersion.removeListener(_onFeedReloadedElsewhere);
+    WidgetsBinding.instance.removeObserver(this);
     BuyerSession.requestedTab.removeListener(_onTabRequested);
     _searchController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !AuthService.isAuthenticated) return;
+    if (DateTime.now().difference(_loadStartedAt) >= _reloadAfter) _reloadInBackground();
   }
 
   void _onTabRequested() {
     final tab = BuyerSession.requestedTab.value;
     if (tab == null || !mounted) return;
     BuyerSession.requestedTab.value = null;
-    if (tab >= 0 && tab < 3) setState(() => _selectedIndex = tab);
+    if (tab >= 0 && tab < BuyerSession.tabCount) setState(() => _selectedIndex = tab);
   }
 
-  /// Loads the feed and refreshes cart lines with the latest price/stock.
+  /// Loads the feed, refreshes cart lines with the latest price/stock and
+  /// tells the buyer about watched crops that are ready now.
   Future<List<CropData>> _loadListings() {
+    _loadCount++;
+    _pendingLoads++;
+    _loadStartedAt = DateTime.now();
     final future = CropService.loadMarketplaceListings();
+    future.whenComplete(() => _pendingLoads--).ignore();
     future.then((listings) {
-      if (mounted) Provider.of<CartProvider>(context, listen: false).syncWithListings(listings);
+      if (!mounted) return;
+      Provider.of<CartProvider>(context, listen: false).syncWithListings(listings);
+      _deliverHarvestAlerts(listings);
     }, onError: (_) {
       // Shown by the tabs' error state.
     });
     return future;
   }
 
+  /// Another screen (farmer profile, Buy again, a harvest alert) reloaded the
+  /// listings: show the same prices and stock on Browse and Farmers, so a
+  /// card never disagrees with the crop page or the cart.
+  void _onFeedReloadedElsewhere() {
+    // A load started here shows its own result when it finishes.
+    if (!mounted || _pendingLoads > 0) return;
+    final listings = List<CropData>.of(CropService.lastMarketplaceListings);
+    _loadStartedAt = DateTime.now();
+    Provider.of<CartProvider>(context, listen: false).syncWithListings(listings);
+    _deliverHarvestAlerts(listings);
+    setState(() {
+      // Already complete, so the tabs show it without a loading spinner.
+      _listingsFuture = SynchronousFuture<List<CropData>>(listings);
+    });
+  }
+
+  /// Turns watched crops that are ready now into buyer notifications.
+  Future<void> _deliverHarvestAlerts(List<CropData> listings) async {
+    final events = await HarvestAlerts.instance.checkListingsWhenLoaded(listings);
+    if (events.isEmpty) return;
+    final fresh = await NotificationService.buyer.addBuyerAlerts(
+      buyerAccountId(),
+      [for (final e in events) e.toNotification()],
+    );
+    if (!mounted) return;
+    showNewAlertsSnackBar(
+      context,
+      fresh,
+      service: NotificationService.buyer,
+      palette: buyerNotificationPalette,
+      onOpen: (alert) => openBuyerOrderAlert(context, alert),
+    );
+  }
+
   Future<void> _refreshListings() async {
     final future = _loadListings();
-    setState(() => _listingsFuture = future);
+    // A block body: an arrow would return the Future to setState, which
+    // throws in debug builds before the tabs get the new listings.
+    setState(() {
+      _listingsFuture = future;
+    });
     try {
       await future;
     } catch (_) {
@@ -70,35 +151,70 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> {
     }
   }
 
+  /// Reloads the listings without the loading screen: the tabs keep showing
+  /// the current listings until the new ones arrive, and keep them if the
+  /// reload fails.
+  Future<void> _reloadInBackground() async {
+    final future = _loadListings();
+    final load = _loadCount;
+    try {
+      final listings = await future;
+      if (!mounted || load != _loadCount) return;
+      setState(() {
+        // Already complete, so the tabs show it without a loading spinner.
+        _listingsFuture = SynchronousFuture<List<CropData>>(listings);
+      });
+    } catch (_) {
+      // Keep what is on screen; pull to refresh shows the error.
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    // In the order of BuyerSession.browseTab, farmersTab, messagesTab and
+    // ordersTab.
     final List<Widget> tabs = [
       BrowseCropsTab(
         searchQuery: _searchQuery,
         listingsFuture: _listingsFuture,
         onRefresh: _refreshListings,
       ),
-      CropCalendarTab(
+      BuyerFarmersTab(
         listingsFuture: _listingsFuture,
         onRefresh: _refreshListings,
       ),
+      BuyerMessagesTab(active: _selectedIndex == BuyerSession.messagesTab),
       OrderTrackingScreen(active: _selectedIndex == BuyerSession.ordersTab),
     ];
 
     const navItems = <BottomNavigationBarItem>[
       BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Browse'),
-      BottomNavigationBarItem(icon: Icon(Icons.calendar_month), label: 'Calendar'),
+      BottomNavigationBarItem(icon: Icon(Icons.groups_outlined), activeIcon: Icon(Icons.groups), label: 'Farmers'),
+      BottomNavigationBarItem(
+        icon: BuyerMessagesNavIcon(),
+        activeIcon: BuyerMessagesNavIcon(selected: true),
+        label: 'Messages',
+      ),
       BottomNavigationBarItem(icon: Icon(Icons.shopping_bag), label: 'Orders'),
     ];
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
-      appBar: _selectedIndex == 0 ? _buildAppBar() : null,
-      // Loads orders on open, on resume and every 60 s for notifications.
+      // The other tabs have their own app bars.
+      appBar: _selectedIndex == BuyerSession.browseTab ? _buildAppBar() : null,
+      // Loads orders on open, on resume and every 60 s for notifications,
+      // and checks for new messages every 45 s.
       body: BuyerOrderWatcher(
-        child: IndexedStack(
-          index: _selectedIndex,
-          children: tabs,
+        child: BuyerMessagesWatcher(
+          // Closes any screen on top (a crop page, the cart, a chat) first,
+          // so the buyer really sees the Messages tab.
+          onOpenInbox: () {
+            if (mounted) BuyerSession.showDashboardTab(context, BuyerSession.messagesTab);
+          },
+          child: IndexedStack(
+            index: _selectedIndex,
+            children: tabs,
+          ),
         ),
       ),
       bottomNavigationBar: BottomNavigationBar(
@@ -293,16 +409,8 @@ class BrowseCropsTab extends StatefulWidget {
 }
 
 class _BrowseCropsTabState extends State<BrowseCropsTab> {
-  /// Null = show all statuses.
-  CropStatus? _statusFilter;
-
-  bool _matchesSearch(CropData crop) {
-    final query = widget.searchQuery.trim().toLowerCase();
-    if (query.isEmpty) return true;
-    return [crop.name, crop.batchNumber, crop.farmerName, crop.farmName, crop.farmLocation]
-        .whereType<String>()
-        .any((field) => field.toLowerCase().contains(query));
-  }
+  /// Ready now / Coming soon, location, price, stock and sort.
+  BrowseFilters _filters = const BrowseFilters();
 
   @override
   Widget build(BuildContext context) {
@@ -312,14 +420,15 @@ class _BrowseCropsTabState extends State<BrowseCropsTab> {
         final loading = snapshot.connectionState == ConnectionState.waiting;
         final all = snapshot.data ?? const <CropData>[];
 
-        final counts = <CropStatus, int>{for (final s in CropStatus.values) s: 0};
-        for (final crop in all) {
-          counts[CropStatusResolver.of(crop)] = counts[CropStatusResolver.of(crop)]! + 1;
-        }
-
         return Column(
           children: [
-            _buildStatusFilters(all.length, counts, enabled: !loading && !snapshot.hasError),
+            BrowseControls(
+              filters: _filters,
+              listings: all,
+              query: widget.searchQuery,
+              enabled: !loading && !snapshot.hasError,
+              onChanged: (filters) => setState(() => _filters = filters),
+            ),
             Expanded(
               child: RefreshIndicator(
                 color: Colors.orange,
@@ -346,86 +455,74 @@ class _BrowseCropsTabState extends State<BrowseCropsTab> {
       );
     }
 
-    final crops = all
-        .where((c) => _statusFilter == null || CropStatusResolver.of(c) == _statusFilter)
-        .where(_matchesSearch)
-        .toList();
+    final crops = _filters.apply(all, query: widget.searchQuery);
+    final bestIds = bestPriceListingIds(all);
 
     if (crops.isEmpty) {
       return MarketplaceMessage(
         icon: Icons.search_off,
         title: 'No matching crops',
-        message: 'Try a different search or status filter.',
-        action: TextButton(
-          onPressed: () => setState(() => _statusFilter = null),
-          child: const Text('Show all crops', style: TextStyle(color: Colors.orange)),
-        ),
+        message: _filters.isDefault ? 'Try a different search.' : 'Try a different search, or reset the filters.',
+        action: _filters.isDefault
+            ? null
+            : TextButton(
+                onPressed: () => setState(() => _filters = const BrowseFilters()),
+                child: const Text('Reset filters', style: TextStyle(color: BuyerColors.orange)),
+              ),
       );
     }
 
-    return GridView.builder(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        childAspectRatio: 0.56,
-        crossAxisSpacing: 14,
-        mainAxisSpacing: 14,
-      ),
-      itemCount: crops.length,
-      itemBuilder: (context, index) => CropCard(crop: crops[index]),
-    );
-  }
-
-  Widget _buildStatusFilters(int total, Map<CropStatus, int> counts, {required bool enabled}) {
-    final options = <(CropStatus?, String)>[
-      (null, 'All ($total)'),
-      for (final status in CropStatus.values)
-        // "Not scheduled" only appears when some listing has no calendar.
-        if (status != CropStatus.unscheduled || counts[status]! > 0 || _statusFilter == status)
-          (status, '${status.label} (${counts[status]})'),
-    ];
-
-    return Container(
-      height: 56,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
-      ),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        children: [
-          for (final (status, label) in options)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                label: Text(enabled ? label : label.split(' (').first),
-                selected: _statusFilter == status,
-                onSelected: enabled ? (_) => setState(() => _statusFilter = status) : null,
-                avatar: status == null
-                    ? null
-                    : Icon(status.icon, size: 16, color: _statusFilter == status ? Colors.white : status.color),
-                selectedColor: status?.color ?? Colors.orange,
-                backgroundColor: Colors.grey[100],
-                showCheckmark: false,
-                labelStyle: TextStyle(
-                  color: _statusFilter == status ? Colors.white : Colors.black87,
-                  fontWeight: _statusFilter == status ? FontWeight.bold : FontWeight.normal,
-                  fontSize: 12,
-                ),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              ),
-            ),
-        ],
+    return LayoutBuilder(
+      builder: (context, constraints) => GridView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(_gridPadding),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisExtent: CropCard.heightFor(
+            width: (constraints.maxWidth - 2 * _gridPadding - _gridSpacing) / 2,
+            textScaler: MediaQuery.textScalerOf(context),
+          ),
+          crossAxisSpacing: _gridSpacing,
+          mainAxisSpacing: _gridSpacing,
+        ),
+        itemCount: crops.length,
+        itemBuilder: (context, index) => CropCard(
+          crop: crops[index],
+          bestPrice: bestIds.contains(crops[index].listingId),
+        ),
       ),
     );
   }
+
+  static const double _gridPadding = 16;
+  static const double _gridSpacing = 14;
 }
 
 class CropCard extends StatelessWidget {
   final CropData crop;
-  const CropCard({super.key, required this.crop});
+
+  /// Shows the "Best price" badge (cheapest listing of this crop type).
+  final bool bestPrice;
+
+  const CropCard({super.key, required this.crop, this.bestPrice = false});
+
+  /// Card height for a grid cell [width] wide: the photo grows with the
+  /// width, and the text below grows with the text size, so the card never
+  /// overflows at large text (the app's font size times the phone's own).
+  static double heightFor({required double width, required TextScaler textScaler}) {
+    // Height of one line of text: Roboto takes about 1.4 times the font
+    // size (measured), plus a little spare.
+    double line(double fontSize) => 1.45 * textScaler.scale(fontSize);
+    final photo = (width * 0.8).clamp(96.0, 240.0);
+    final text = 18 + // padding
+        line(15) + // crop type
+        line(12) + // listing title
+        4 + 4 * (2 + line(11.5)) + // farmer, location, stock, harvest
+        6 +
+        (line(14) > 28 ? line(14) : 28) + // price and cart button
+        4; // spare
+    return photo + text;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -463,9 +560,17 @@ class CropCard extends StatelessWidget {
                 child: Stack(
                   children: [
                     CropPhoto(crop: crop),
-                    Positioned(top: 8, left: 8, child: CropStatusBadge(status: status, solid: true)),
+                    Positioned(top: 8, left: 8, right: 8, child: _PhotoBadge(CropStatusBadge(status: status, solid: true))),
                     if (unavailable != null)
-                      Positioned(bottom: 8, left: 8, child: UnavailableBadge(label: unavailable)),
+                      Positioned(bottom: 8, left: 8, right: 8, child: _PhotoBadge(UnavailableBadge(label: unavailable))),
+                    if (bestPrice && unavailable == null)
+                      // Shortens its own text when the card is narrow.
+                      const Positioned(
+                        bottom: 8,
+                        left: 8,
+                        right: 8,
+                        child: Align(alignment: Alignment.centerLeft, child: BestPriceBadge()),
+                      ),
                   ],
                 ),
               ),
@@ -475,16 +580,25 @@ class CropCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Crop type ("Onion"), then the farmer's listing title ("White").
                   Text(
-                    crop.name,
+                    crop.buyerTitle,
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  if (crop.buyerDescription != null)
+                    Text(
+                      crop.buyerDescription!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                    ),
                   const SizedBox(height: 4),
                   _InfoLine(
                     icon: crop.farmerVerified ? Icons.verified_outlined : Icons.person_outline,
-                    text: crop.farmerName ?? crop.farmName ?? (crop.farmerVerified ? 'Verified farmer' : 'Farmer not shared'),
+                    // The same name as on the crop page and in Compare prices.
+                    text: crop.buyerSellerName,
                     color: crop.farmerVerified && crop.farmerName == null && crop.farmName == null
                         ? const Color(0xFF2E7D32)
                         : null,
@@ -501,10 +615,16 @@ class CropCard extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Flexible(
-                        child: Text(
-                          BuyerFormat.pricePerKg(crop.price),
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 14),
+                        // Shrinks to fit at large text instead of cutting
+                        // the price off.
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            BuyerFormat.pricePerKg(crop.price),
+                            maxLines: 1,
+                            style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
                         ),
                       ),
                       Tooltip(
@@ -541,6 +661,21 @@ class CropCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A badge on the card photo: left-aligned, and shrunk to fit the card's
+/// width at large text instead of being cut off.
+class _PhotoBadge extends StatelessWidget {
+  final Widget child;
+  const _PhotoBadge(this.child);
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: child),
     );
   }
 }

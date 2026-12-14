@@ -23,9 +23,58 @@ class ConversationInbox extends ChangeNotifier {
   /// Goes up on [reset], so an answer that arrives after logout is ignored.
   int _generation = 0;
 
-  /// The chat that is open on screen right now (its new messages are read
-  /// there, so they aren't announced).
-  int? activeConversationId;
+  /// Open chat screens (keyed by their route) and the chat each shows,
+  /// oldest first.
+  final Map<Object, int> _openChats = {};
+
+  /// The open chat screens that can be seen right now (not covered by
+  /// another full screen).
+  final Set<Object> _chatsOnScreen = {};
+
+  /// Changes on every [reset] (logout). Note it before a request and
+  /// compare after it, to drop an answer that belongs to the old account.
+  int get generation => _generation;
+
+  /// The newest chat that can be seen right now, or null.
+  int? get activeConversationId {
+    int? id;
+    for (final screen in _chatsOnScreen) {
+      id = _openChats[screen];
+    }
+    return id;
+  }
+
+  /// True while a chat with [conversationId] can be seen: its new messages
+  /// are read there, so they aren't announced.
+  bool isOnScreen(int conversationId) =>
+      _chatsOnScreen.any((screen) => _openChats[screen] == conversationId);
+
+  /// The newest open chat screen for [conversationId] (maybe covered by
+  /// other screens), or null. It is what the chat passed to [chatShown].
+  Object? openChatScreen(int conversationId) {
+    Object? found;
+    for (final entry in _openChats.entries) {
+      if (entry.value == conversationId) found = entry.key;
+    }
+    return found;
+  }
+
+  /// A chat screen ([screen], e.g. its route) tells that it shows
+  /// [conversationId] and whether it can be seen right now ([onScreen]).
+  void chatShown(Object screen, int conversationId, {required bool onScreen}) {
+    _openChats[screen] = conversationId;
+    if (onScreen) {
+      _chatsOnScreen.add(screen);
+    } else {
+      _chatsOnScreen.remove(screen);
+    }
+  }
+
+  /// The chat screen [screen] closed.
+  void chatClosed(Object screen) {
+    _openChats.remove(screen);
+    _chatsOnScreen.remove(screen);
+  }
 
   /// Newest conversation first.
   List<ChatConversation> get conversations => _conversations;
@@ -107,7 +156,8 @@ class ConversationInbox extends ChangeNotifier {
     _hasLoaded = false;
     _loading = false;
     _error = null;
-    activeConversationId = null;
+    _openChats.clear();
+    _chatsOnScreen.clear();
     service.clearCache();
     notifyListeners();
   }

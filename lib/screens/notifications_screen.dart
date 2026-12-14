@@ -228,6 +228,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (_isBuyer) {
       return checked
           ? 'Order confirmations, delivery trips, deliveries and cancellations will show up here.'
+              ' Crops you asked to be notified about show up here when they are ready.'
           : 'Updates appear once your orders have loaded.';
     }
     return checked

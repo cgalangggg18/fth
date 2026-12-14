@@ -42,17 +42,20 @@ Future<void> openFarmerChat(BuildContext context, {required String farmerId, Str
   }
 
   _openingChatWith.value = id;
+  final inbox = BuyerMessagesController.instance;
+  // Logging out resets the inbox: an answer that comes after that belongs
+  // to the old account and is dropped.
+  final generation = inbox.generation;
+  bool loggedOut() => inbox.generation != generation || !AuthService.isAuthenticated;
   try {
     final conversation = await ConversationService.buyer.startConversation(id);
-    BuyerMessagesController.instance.upsert(conversation);
+    if (loggedOut()) return;
+    inbox.upsert(conversation);
     _openingChatWith.value = null;
     if (!navigator.mounted) return;
-    await navigator.push(
-      MaterialPageRoute(builder: (_) => BuyerChatScreen(conversation: conversation)),
-    );
-    // Back from the chat: bring the unread counts up to date.
-    unawaited(BuyerMessagesController.instance.refresh());
+    await _showChat(navigator, conversation);
   } on ConversationException catch (e) {
+    if (loggedOut()) return;
     if (e.needsLogin) {
       if (context.mounted) await BuyerSession.showSessionExpired(context, message: e.message);
       return;
@@ -63,6 +66,25 @@ Future<void> openFarmerChat(BuildContext context, {required String farmerId, Str
   } finally {
     _openingChatWith.value = null;
   }
+}
+
+/// Shows the chat [conversation]. When it is already open under other
+/// screens (chat -> View profile -> Message), it goes back to it instead
+/// of opening a second copy.
+Future<void> _showChat(NavigatorState navigator, ChatConversation conversation) async {
+  final inbox = BuyerMessagesController.instance;
+  final open = inbox.openChatScreen(conversation.id);
+  if (open is Route && open.isActive && open.navigator == navigator) {
+    navigator.popUntil((route) => route == open);
+    return;
+  }
+  final generation = inbox.generation;
+  await navigator.push(
+    MaterialPageRoute(builder: (_) => BuyerChatScreen(conversation: conversation)),
+  );
+  // Back from the chat: bring the unread counts up to date (not after a
+  // logout).
+  if (inbox.generation == generation && AuthService.isAuthenticated) unawaited(inbox.refresh());
 }
 
 /// Outlined orange "Message" button that opens the chat with a farmer.
@@ -343,6 +365,9 @@ class _BuyerMessagesWatcherState extends State<BuyerMessagesWatcher> with Widget
   /// True while the inbox is loading a new list from the server.
   bool _refreshing = false;
 
+  /// The "New message from ..." SnackBar until it closes.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _announcement;
+
   @override
   void initState() {
     super.initState();
@@ -398,9 +423,14 @@ class _BuyerMessagesWatcherState extends State<BuyerMessagesWatcher> with Widget
       return;
     }
     if (!_inbox.hasLoaded) {
-      // Logged out (reset) or not loaded yet: start over.
+      // Logged out (reset) or not loaded yet: start over. A note about the
+      // old account's messages must not stay on the login screen.
       _lastUnread = null;
       _refreshing = false;
+      if (_announcement != null) {
+        _announcement = null;
+        ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+      }
       return;
     }
     final before = _lastUnread;
@@ -412,7 +442,7 @@ class _BuyerMessagesWatcherState extends State<BuyerMessagesWatcher> with Widget
     if (before == null || !fromServer) return;
 
     final fresh = _inbox.conversations
-        .where((c) => c.id != _inbox.activeConversationId && c.unreadCount > (before[c.id] ?? 0))
+        .where((c) => !_inbox.isOnScreen(c.id) && c.unreadCount > (before[c.id] ?? 0))
         .toList();
     if (fresh.isNotEmpty) _announce(fresh);
   }
@@ -421,16 +451,19 @@ class _BuyerMessagesWatcherState extends State<BuyerMessagesWatcher> with Widget
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
     final navigator = Navigator.of(context);
+    final generation = _inbox.generation;
     final first = fresh.first;
     final text = fresh.length == 1
         ? 'New message from ${first.participant.name}'
         : 'New messages from ${first.participant.name} and ${fresh.length - 1} more';
 
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(
+    final announcement = messenger.showSnackBar(SnackBar(
       backgroundColor: BuyerColors.orange,
       behavior: SnackBarBehavior.floating,
       duration: const Duration(seconds: 5),
+      // A SnackBar with a button stays until tapped unless told otherwise.
+      persist: false,
       content: Row(
         children: [
           const Icon(Icons.chat_bubble, color: Colors.white, size: 18),
@@ -442,16 +475,22 @@ class _BuyerMessagesWatcherState extends State<BuyerMessagesWatcher> with Widget
         label: 'Open',
         textColor: Colors.white,
         onPressed: () {
+          // Only for the dashboard and account that got the message.
+          if (!mounted || _inbox.generation != generation || !AuthService.isAuthenticated) return;
           final openInbox = widget.onOpenInbox;
           if (fresh.length > 1 && openInbox != null) {
             openInbox();
             return;
           }
           if (!navigator.mounted) return;
-          navigator.push(MaterialPageRoute(builder: (_) => BuyerChatScreen(conversation: first)));
+          unawaited(_showChat(navigator, first));
         },
       ),
     ));
+    _announcement = announcement;
+    announcement.closed.whenComplete(() {
+      if (identical(_announcement, announcement)) _announcement = null;
+    });
   }
 
   @override

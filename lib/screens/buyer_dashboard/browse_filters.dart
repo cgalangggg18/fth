@@ -69,9 +69,11 @@ class ListingPlace {
         .where((String part) => part.isNotEmpty)
         .toList();
     if (parts.isEmpty) return const ListingPlace();
+    final String? beforeProvince = parts.length >= 2 ? parts[parts.length - 2] : null;
     return ListingPlace(
       province: parts.last,
-      city: parts.length >= 2 ? parts[parts.length - 2] : null,
+      // "Brgy. X, Province" has no town: the barangay is not a city.
+      city: (beforeProvince == null || beforeProvince.startsWith('Brgy.')) ? null : beforeProvince,
     );
   }
 
@@ -255,7 +257,8 @@ bool _sameText(String? a, String b) => a != null && a.toLowerCase() == b.toLower
 
 /// Ids of the cheapest listing(s) of each crop type, counting only listings
 /// that can be ordered and have a price. A crop type needs at least 2 such
-/// listings; ties all count as best price.
+/// listings and at least 2 different prices (when everyone asks the same,
+/// none is a better deal); ties for the lowest price all count.
 Set<String> bestPriceListingIds(List<CropData> listings) {
   final Map<String, List<CropData>> byType = <String, List<CropData>>{};
   for (final CropData crop in listings) {
@@ -269,6 +272,9 @@ Set<String> bestPriceListingIds(List<CropData> listings) {
     if (group.length < 2) continue;
     final double cheapest =
         group.map((CropData crop) => crop.price).reduce((double a, double b) => a < b ? a : b);
+    final double dearest =
+        group.map((CropData crop) => crop.price).reduce((double a, double b) => a > b ? a : b);
+    if (dearest - cheapest < 0.005) continue;
     for (final CropData crop in group) {
       // Prices are in pesos with centavos, so half a centavo counts as equal.
       if ((crop.price - cheapest).abs() < 0.005) ids.add(crop.listingId!);

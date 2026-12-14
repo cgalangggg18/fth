@@ -6,8 +6,12 @@ import '../../services/crop_service.dart';
 import '../../utils/crop_status.dart';
 import 'add_to_cart_sheet.dart';
 import 'buyer_farmer_profile_screen.dart';
+import 'buyer_messages.dart';
 import 'cart_screen.dart';
+import 'harvest_alerts.dart';
+import 'listing_names.dart';
 import 'marketplace_widgets.dart';
+import 'price_comparison.dart';
 
 class CropDetailsScreen extends StatelessWidget {
   final CropData crop;
@@ -18,7 +22,7 @@ class CropDetailsScreen extends StatelessWidget {
 
   const CropDetailsScreen({super.key, required this.crop, this.openedFromFarmerProfile = false});
 
-  void _openFarmer(BuildContext context) {
+  void _openFarmer(BuildContext context, CropData crop) {
     final id = crop.farmerId;
     if (id == null) return;
     if (openedFromFarmerProfile) {
@@ -33,10 +37,16 @@ class CropDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The opening screen's copy can be older than the feed (another screen
+    // may have reloaded it since). Use the newest one, so the header, the
+    // order bar and "Compare prices" show the same price and stock.
+    final crop = newestListingCopy(this.crop);
     final status = CropStatusResolver.of(crop);
     final cart = context.watch<CartProvider>();
     final inCartKg = cart.quantityFor(crop.listingId);
     final unavailable = CartProvider.unavailableLabel(crop);
+    // Listings of the same crop type, for "Compare prices".
+    final sameType = sameTypeListings(crop, CropService.lastMarketplaceListings);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -109,18 +119,34 @@ class CropDetailsScreen extends StatelessWidget {
                   children: [
                     _Header(crop: crop, status: status, inCartKg: inCartKg),
                     const SizedBox(height: 18),
-                    _FarmerCard(crop: crop, onTap: crop.farmerId == null ? null : () => _openFarmer(context)),
-                    const SizedBox(height: 16),
-                    _CalendarCard(crop: crop, status: status),
-                    if (crop.stagePhotos.any((p) => p.hasPhoto)) ...[
-                      const SizedBox(height: 16),
-                      _GrowthPhotos(photos: crop.stagePhotos),
-                    ],
+                    _FarmerCard(crop: crop, onTap: crop.farmerId == null ? null : () => _openFarmer(context, crop)),
                     const SizedBox(height: 16),
                     _ProductCard(crop: crop, inCartKg: inCartKg, unavailable: unavailable),
+                    // The section hides itself with fewer than 2 listings;
+                    // this check just avoids an empty gap.
+                    if (sameType.length >= 2) ...[
+                      const SizedBox(height: 16),
+                      PriceComparisonSection(
+                        crop: crop,
+                        listings: CropService.lastMarketplaceListings,
+                        onOpen: (other) =>
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => CropDetailsScreen(crop: other))),
+                      ),
+                    ],
                     if (status != CropStatus.ready && unavailable == null) ...[
                       const SizedBox(height: 16),
                       _PreOrderNote(crop: crop, status: status),
+                    ],
+                    const SizedBox(height: 16),
+                    _CalendarCard(crop: crop, status: status),
+                    // The button hides itself too; this check avoids an empty gap.
+                    if (HarvestAlerts.canWatch(crop)) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(width: double.infinity, child: NotifyWhenReadyButton(crop: crop)),
+                    ],
+                    if (crop.stagePhotos.any((p) => p.hasPhoto)) ...[
+                      const SizedBox(height: 16),
+                      _GrowthPhotos(photos: crop.stagePhotos),
                     ],
                   ],
                 ),
@@ -146,8 +172,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final type = crop.cropTypeName;
-    final showType = type != null && type.toLowerCase() != crop.name.trim().toLowerCase();
+    final description = crop.buyerDescription;
     final days = CropStatusResolver.daysToHarvest(crop);
 
     final String stockText;
@@ -169,25 +194,46 @@ class _Header extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(crop.name, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, height: 1.15)),
-                  if (showType)
+                  // Crop type as the title ("Onion"), the farmer's listing
+                  // title as the description ("White").
+                  Text(crop.buyerTitle, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, height: 1.15)),
+                  if (description != null)
                     Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(type, style: TextStyle(color: Colors.grey[600], fontSize: 14)),
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(text: 'Description: ', style: TextStyle(color: Colors.grey[600], fontSize: 13)),
+                            TextSpan(
+                              text: description,
+                              style: const TextStyle(color: Colors.black87, fontSize: 14, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                 ],
               ),
             ),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  BuyerFormat.peso(crop.price),
-                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: BuyerColors.orange),
+            // At most 40% of the screen width; with very large text the
+            // price shrinks instead of overflowing.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.topRight,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      BuyerFormat.peso(crop.price),
+                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: BuyerColors.orange),
+                    ),
+                    Text('per kg', style: TextStyle(color: Colors.grey[600], fontSize: 12.5)),
+                  ],
                 ),
-                Text('per kg', style: TextStyle(color: Colors.grey[600], fontSize: 12.5)),
-              ],
+              ),
             ),
           ],
         ),
@@ -342,6 +388,14 @@ class _FarmerCard extends StatelessWidget {
                   "This farmer's profile isn't available for this listing yet.",
                   style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
                 ),
+              // Taps here open the chat, not the profile behind the card.
+              if (crop.farmerId != null) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: MessageFarmerButton(farmerId: crop.farmerId!, farmerName: crop.farmerName),
+                ),
+              ],
             ],
           ),
         ),
@@ -906,8 +960,20 @@ class _Card extends StatelessWidget {
             children: [
               Icon(icon, size: 19, color: BuyerColors.orange),
               const SizedBox(width: 8),
-              Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
-              ?trailing,
+              // Wrap: with very large text the trailing badge moves under
+              // the title instead of overflowing.
+              Expanded(
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    if (trailing != null) FittedBox(fit: BoxFit.scaleDown, child: trailing),
+                  ],
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 12),

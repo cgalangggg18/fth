@@ -4,22 +4,30 @@ import '../../providers/cart_provider.dart';
 import '../../providers/order_provider.dart';
 import '../../providers/user_provider.dart';
 import '../../services/auth_service.dart';
+import '../../services/buyer_saved_farmers.dart';
 import '../../services/notification_service.dart';
 import '../authentication_screen.dart';
 import '../language_selection_screen.dart';
 import '../user_type_selection_screen.dart';
+import 'buyer_messages.dart';
+import 'harvest_alerts.dart';
 
 /// Bulk buyer session helpers shared by the buyer screens.
 class BuyerSession {
   BuyerSession._();
 
   /// Bottom-nav tab index the dashboard should switch to (Browse = 0,
-  /// Calendar = 1, Orders = 2). The dashboard listens and resets it to null.
+  /// Farmers = 1, Messages = 2, Orders = 3). The dashboard listens and
+  /// resets it to null.
   static final ValueNotifier<int?> requestedTab = ValueNotifier<int?>(null);
 
   static const int browseTab = 0;
-  static const int calendarTab = 1;
-  static const int ordersTab = 2;
+  static const int farmersTab = 1;
+  static const int messagesTab = 2;
+  static const int ordersTab = 3;
+
+  /// Number of bottom-nav tabs.
+  static const int tabCount = 4;
 
   /// Pops back to the dashboard and shows [tab].
   static void showDashboardTab(BuildContext context, int tab) {
@@ -29,8 +37,9 @@ class BuyerSession {
 
   static bool _loggingOut = false;
 
-  /// Logs the buyer out: server logout, then clears the cart, orders and
-  /// order notifications so the next account never sees them, and resets
+  /// Logs the buyer out: server logout, then clears the cart, orders, order
+  /// notifications, messages, saved farmers and harvest alerts in memory,
+  /// and any SnackBars, so the next account never sees them, and resets
   /// navigation to the app's home. With [openLogin] the bulk buyer login
   /// screen is opened on top of the normal Language -> Role stack, so its
   /// back arrow still works.
@@ -41,15 +50,27 @@ class BuyerSession {
     final orders = Provider.of<OrderProvider>(context, listen: false);
     final users = Provider.of<UserProvider>(context, listen: false);
     final navigator = Navigator.of(context, rootNavigator: true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
 
     try {
       await AuthService().logout();
     } finally {
+      // SnackBars of this account ("New message from ...", order updates)
+      // must not stay on the login screen, where their buttons would still
+      // open this account's chats.
+      messenger
+        ?..clearSnackBars()
+        ..removeCurrentSnackBar();
       cart.clearCart();
       orders.clear();
       // Order notifications of this account (its own saved copy on the
       // phone is kept under its account id, so other accounts never see it).
       NotificationService.buyer.reset();
+      // Messages of this account (list, unread count, photo links).
+      BuyerMessagesController.instance.reset();
+      // Saved farmers and watched crops stay stored under this account's id.
+      SavedFarmers.instance.reset();
+      HarvestAlerts.instance.reset();
       requestedTab.value = null;
       _loggingOut = false;
     }

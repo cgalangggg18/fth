@@ -1,10 +1,13 @@
+import 'package:flutter/foundation.dart' show ValueListenable, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../models/buyer_order.dart';
 import '../../providers/order_provider.dart';
-import '../../services/crop_service.dart' show MarketplaceException;
+import '../../services/buyer_order_service.dart';
+import '../../services/crop_service.dart' show CropService, MarketplaceException;
 import '../../utils/crop_icons.dart';
+import 'buy_again.dart';
 import 'buyer_order_notifications.dart';
 import 'buyer_session.dart';
 import 'marketplace_widgets.dart';
@@ -137,7 +140,7 @@ Future<bool> _confirmCancelOrder(BuildContext context, BuyerOrder order) async {
       title: const Text('Cancel this order?'),
       content: Text(
         'Order ${order.displayCode}'
-        '${order.title != null ? ' for ${order.title}' : ''}'
+        '${order.title != null ? ' for ${orderDisplayName(order)}' : ''}'
         '${order.quantityKg != null ? ' (${BuyerFormat.kg(order.quantityKg!)})' : ''}'
         ' will be cancelled and the reserved stock released.',
       ),
@@ -216,6 +219,7 @@ Future<void> showBuyerOrderSheet(BuildContext context, int orderId) async {
                   _OrderCard(
                     order: order,
                     cancelling: provider.isCancelling(order),
+                    inSheet: true,
                     onCancel: () async {
                       final cancelled = await _confirmCancelOrder(sheetContext, order);
                       if (cancelled && sheetContext.mounted) Navigator.pop(sheetContext);
@@ -239,7 +243,10 @@ class _OrderCard extends StatelessWidget {
   final bool cancelling;
   final VoidCallback onCancel;
 
-  const _OrderCard({required this.order, required this.cancelling, required this.onCancel});
+  /// Shown in the order sheet: "Buy again" closes the sheet first.
+  final bool inSheet;
+
+  const _OrderCard({required this.order, required this.cancelling, required this.onCancel, this.inSheet = false});
 
   static (Color, Color) _statusColors(String status) {
     const green = (Color(0xFF2E7D32), Color(0xFFE8F5E9));
@@ -263,8 +270,14 @@ class _OrderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (statusColor, statusBg) = _statusColors(order.status);
-    final seller = [order.farmerName, order.farmName].whereType<String>().toSet().join(' • ');
-    final title = order.title ?? (order.listingId != null ? 'Listing #${order.listingId}' : 'Crop not specified');
+    // Orders carry no farmer name today: use the order's listing in the feed.
+    final listing = findOrderListing(order, CropService.lastMarketplaceListings);
+    final seller = [order.farmerName ?? listing?.farmerName, order.farmName ?? listing?.farmName]
+        .whereType<String>()
+        .toSet()
+        .join(' • ');
+    // "Onion" as the title and "White" under it, like the marketplace.
+    final names = buyerOrderNames(order);
 
     final String deliveryDate;
     if (order.deliveryDate != null) {
@@ -315,13 +328,33 @@ class _OrderCard extends StatelessWidget {
             ),
           const SizedBox(height: 10),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // The crop's icon, the same one the marketplace and cart show.
-              if (order.title != null) ...[
-                CropIconBox(icon: CropIcons.cropIconFor(order.title!), size: 32, radius: 8),
+              if (order.title != null || order.cropTypeName != null) ...[
+                CropIconBox(icon: CropIcons.cropIconForAny([names.title, names.description]), size: 32, radius: 8),
                 const SizedBox(width: 10),
               ],
-              Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      names.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                    if (names.description != null)
+                      Text(
+                        names.description!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: Colors.grey[700], fontSize: 13),
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
           if (seller.isNotEmpty)
@@ -341,29 +374,40 @@ class _OrderCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                order.quantityKg != null ? BuyerFormat.kg(order.quantityKg!) : 'Quantity not provided',
-                style: const TextStyle(fontSize: 14, color: Colors.black87),
+              // Flexible: with very large text the two sides wrap instead of overflowing.
+              Flexible(
+                child: Text(
+                  order.quantityKg != null ? BuyerFormat.kg(order.quantityKg!) : 'Quantity not provided',
+                  style: const TextStyle(fontSize: 14, color: Colors.black87),
+                ),
               ),
-              Text(
-                order.total != null ? BuyerFormat.peso(order.total!) : 'Total not provided',
-                style: TextStyle(
-                  fontSize: order.total != null ? 18 : 13,
-                  fontWeight: FontWeight.bold,
-                  color: order.total != null ? Colors.orange : Colors.grey[600],
+              const SizedBox(width: 12),
+              Flexible(
+                child: Text(
+                  order.total != null ? BuyerFormat.peso(order.total!) : 'Total not provided',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: order.total != null ? 18 : 13,
+                    fontWeight: FontWeight.bold,
+                    color: order.total != null ? Colors.orange : Colors.grey[600],
+                  ),
                 ),
               ),
             ],
           ),
           const Divider(height: 22),
           _InfoRow(icon: Icons.event_outlined, label: 'Delivery date', value: deliveryDate),
-          _InfoRow(icon: Icons.local_shipping_outlined, label: 'Delivery company', value: order.deliveryCompany ?? 'Not set'),
+          _DeliveryCompanyRow(order: order),
           if (order.deliveryStatus != null)
             _InfoRow(
               icon: Icons.route_outlined,
               label: 'Delivery status',
               value: BuyerOrder.humanize(order.deliveryStatus!),
             ),
+          if (canBuyAgain(order)) ...[
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: BuyAgainButton(order: order, closeSheetFirst: inSheet)),
+          ],
           if (order.canCancel) ...[
             const SizedBox(height: 10),
             SizedBox(
@@ -394,6 +438,80 @@ class _OrderCard extends StatelessWidget {
   }
 }
 
+/// Names of the delivery companies, by id. Orders from the live server
+/// carry only `delivery_company_id`, so the names come from the delivery
+/// company list: the one the cart loaded, or one loaded here.
+class DeliveryCompanyNames {
+  DeliveryCompanyNames._();
+
+  static final ValueNotifier<Map<int, String>> _names = ValueNotifier<Map<int, String>>(const {});
+  static Future<void>? _loading;
+  static DateTime? _lastTry;
+
+  static ValueListenable<Map<int, String>> get names => _names;
+
+  /// Remembers [companies], e.g. the list the cart loaded.
+  static void remember(Iterable<BuyerDeliveryCompany> companies) {
+    final merged = {..._names.value, for (final c in companies) c.id: c.name};
+    if (!mapEquals(merged, _names.value)) _names.value = Map.unmodifiable(merged);
+  }
+
+  /// Loads the list when company [id] has no name yet. At most one request
+  /// every 2 minutes, so a company missing from the list (or a failing
+  /// server) is not asked for on every rebuild.
+  static void load(int id) {
+    if (_names.value.containsKey(id) || _loading != null) return;
+    final last = _lastTry;
+    if (last != null && DateTime.now().difference(last) < const Duration(minutes: 2)) return;
+    _lastTry = DateTime.now();
+    _loading = BuyerOrderService.instance.fetchDeliveryCompanies().then((result) {
+      if (result.success) remember(result.data ?? const []);
+    }).whenComplete(() => _loading = null);
+  }
+}
+
+/// "Delivery company: ABC Logistics", with the name looked up by id when
+/// the order has only the id.
+class _DeliveryCompanyRow extends StatefulWidget {
+  final BuyerOrder order;
+  const _DeliveryCompanyRow({required this.order});
+
+  @override
+  State<_DeliveryCompanyRow> createState() => _DeliveryCompanyRowState();
+}
+
+class _DeliveryCompanyRowState extends State<_DeliveryCompanyRow> {
+  @override
+  void initState() {
+    super.initState();
+    _lookUpName();
+  }
+
+  @override
+  void didUpdateWidget(covariant _DeliveryCompanyRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _lookUpName();
+  }
+
+  void _lookUpName() {
+    final id = widget.order.deliveryCompanyId;
+    if (widget.order.deliveryCompany == null && id != null) DeliveryCompanyNames.load(id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Map<int, String>>(
+      valueListenable: DeliveryCompanyNames.names,
+      builder: (context, names, _) {
+        final id = widget.order.deliveryCompanyId;
+        final value = widget.order.deliveryCompany ??
+            (id == null ? 'Not set' : (names[id] ?? 'Requested (company #$id)'));
+        return _InfoRow(icon: Icons.local_shipping_outlined, label: 'Delivery company', value: value);
+      },
+    );
+  }
+}
+
 class _InfoRow extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -410,9 +528,16 @@ class _InfoRow extends StatelessWidget {
         children: [
           Icon(icon, size: 16, color: Colors.grey[600]),
           const SizedBox(width: 8),
-          Text('$label: ', style: TextStyle(fontSize: 12.5, color: Colors.grey[700])),
+          // One text, so a long label wraps with large text instead of overflowing.
           Expanded(
-            child: Text(value, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: '$label: ', style: TextStyle(fontSize: 12.5, color: Colors.grey[700])),
+                  TextSpan(text: value, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
           ),
         ],
       ),

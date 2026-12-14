@@ -21,6 +21,10 @@ extension BuyerListingNames on CropData {
     return title;
   }
 
+  /// Who sells it: the farmer's name, else the farm's, else "Verified
+  /// farmer" or "Farmer". The app never makes up a name.
+  String get buyerSellerName => farmerName ?? farmName ?? (farmerVerified ? 'Verified farmer' : 'Farmer');
+
   /// One-line name for messages and summaries: "Onion (White)", or just
   /// "Onion" when there is no separate description.
   String get buyerDisplayName {

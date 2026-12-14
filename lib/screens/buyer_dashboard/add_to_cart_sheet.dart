@@ -112,12 +112,14 @@ class KgQuantityField extends StatelessWidget {
   }
 }
 
-/// Opens the "how many kg?" sheet for [crop] and puts the choice in the
+/// Opens the "how many kg?" sheet for [listing] and puts the choice in the
 /// cart. Listings that can't be ordered get a message instead.
 ///
 /// [initialKg] pre-fills the amount (e.g. "Buy again" with the last order's
 /// kg); it is capped at the stock available now.
-Future<void> showAddToCartSheet(BuildContext context, CropData crop, {double? initialKg}) async {
+Future<void> showAddToCartSheet(BuildContext context, CropData listing, {double? initialKg}) async {
+  // The caller's copy can be older than the feed: use today's price and stock.
+  final crop = newestListingCopy(listing);
   final messenger = ScaffoldMessenger.of(context);
   final reason = CartProvider.unavailableReason(crop);
   if (reason != null) {

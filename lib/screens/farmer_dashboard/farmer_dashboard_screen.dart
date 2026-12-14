@@ -24,6 +24,7 @@ import 'crops_tab.dart';
 import 'farm_form_sheet.dart';
 import 'farmer_crop_detail_sheet.dart';
 import 'farmer_home_sections.dart';
+import 'farmer_messages_screen.dart';
 import 'farmer_orders_tab.dart';
 import 'farmer_profile_tab.dart';
 import 'opex_screen.dart';
@@ -162,6 +163,9 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   }
 
   Future<void> _doRefresh(bool full) async {
+    // Keeps the unread badge on the Messages icon current; never throws. Not
+    // awaited, so a slow chat server can't hold up the refresh spinner.
+    unawaited(FarmerMessagesController.instance.refresh());
     await Future.wait<void>([
       if (full) _loadProfile(),
       if (full) FarmService.instance.fetchFarms(),
@@ -532,6 +536,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       NotificationService.instance.reset,
       OpexService.instance.resetSession,
       _orders.reset,
+      // Chats of this account (list, unread count, photo links).
+      FarmerMessagesController.instance.reset,
     ]) {
       try {
         reset();
@@ -871,6 +877,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
             ],
           ),
         ),
+        const FarmerMessagesButton(),
         NotificationBellButton(onAlertSelected: _handleAlertSelected),
       ],
     );

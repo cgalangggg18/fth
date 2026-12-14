@@ -130,13 +130,19 @@ class _ComparisonCardState extends State<_ComparisonCard> {
 }
 
 /// Listings with the same crop type as [crop] (by buyerTitle, ignoring
-/// case), cheapest first. [crop] itself is included even when [listings]
-/// does not have it. Listings with no price (0) go last.
+/// case), cheapest first. [crop] takes the place of its own listing's entry,
+/// so its row shows the same price as the rest of the page, and is included
+/// even when [listings] does not have it. Listings with no price (0) go last.
 List<CropData> sameTypeListings(CropData crop, List<CropData> listings) {
   final String type = crop.buyerTitle.toLowerCase();
-  final List<CropData> same =
-      listings.where((CropData other) => other.buyerTitle.toLowerCase() == type).toList();
-  if (!same.any((CropData other) => _sameListing(other, crop))) same.add(crop);
+  final List<CropData> same = <CropData>[
+    for (final CropData other in listings)
+      if (_sameListing(other, crop))
+        crop
+      else if (other.buyerTitle.toLowerCase() == type)
+        other,
+  ];
+  if (!same.any((CropData other) => identical(other, crop))) same.add(crop);
 
   // Sort by price; ties keep the marketplace order (Dart's sort is not stable).
   final Map<CropData, int> order = <CropData, int>{

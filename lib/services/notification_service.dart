@@ -9,6 +9,7 @@ import '../models/farmer_order_model.dart';
 import '../models/notification_model.dart';
 import 'api_constants.dart';
 import 'auth_service.dart';
+import 'crop_service.dart';
 import 'listing_management_service.dart';
 
 /// Where a listing is in its harvest, worked out from its crop calendar.
@@ -287,7 +288,9 @@ class NotificationService extends ChangeNotifier {
       if (alerts is List) {
         _orderAlerts.addAll(alerts.map(NotificationModel.fromJson).whereType<NotificationModel>());
       }
-      _hasStatusRecord = true;
+      // Only a record with statuses counts: one saved by [addBuyerAlerts]
+      // before the first order check must not make every order look new.
+      _hasStatusRecord = statuses is Map;
       if (_orderAlerts.isNotEmpty) _bySource[sourceOrders] = List.unmodifiable(_orderAlerts);
     } catch (e) {
       debugPrint('Couldn\'t read stored order updates: $e');
@@ -387,6 +390,47 @@ class NotificationService extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- Alerts made on the phone (e.g. "ready for harvest") -----------------
+
+  /// Adds alerts worked out on the phone, e.g. "ready for harvest" alerts
+  /// for crops the buyer watches (see HarvestAlerts), to the stored order
+  /// updates. An alert with the same id replaces the old one and shows as
+  /// unread again. Returns the alerts that were added (for a SnackBar).
+  Future<List<NotificationModel>> addBuyerAlerts(String? userId, List<NotificationModel> alerts) {
+    if (alerts.isEmpty) return Future.value(const <NotificationModel>[]);
+    final session = _session;
+    // Same queue as the order checks, so the two never save over each other.
+    final run = _trackQueue.then((_) => _addAlerts(session, userId, alerts));
+    _trackQueue = run.then((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<List<NotificationModel>> _addAlerts(int session, String? userId, List<NotificationModel> alerts) async {
+    if (session != _session) return const []; // logged out meanwhile
+    await attachUser(userId);
+    if (session != _session || userId != _userId || !_readLoaded) return const [];
+
+    // Newest first; an old alert with the same id is replaced.
+    final ids = alerts.map((a) => a.id).toSet();
+    _orderAlerts
+      ..removeWhere((a) => ids.contains(a.id))
+      ..insertAll(0, alerts);
+    if (_orderAlerts.length > _maxOrderAlerts) _orderAlerts.removeRange(_maxOrderAlerts, _orderAlerts.length);
+
+    // The same id coming back is news again, so it shows as unread.
+    final readBefore = ids.where(_readSet.contains).toSet();
+    if (readBefore.isNotEmpty) {
+      _readIds.removeWhere(readBefore.contains);
+      _readSet.removeAll(readBefore);
+    }
+
+    _bySource[sourceOrders] = List.unmodifiable(_orderAlerts);
+    notifyListeners();
+    if (readBefore.isNotEmpty) await _saveRead();
+    await _saveOrderRecord();
+    return alerts.where(_orderAlerts.contains).toList();
+  }
+
   // --- Order updates: latest order list in, new alerts out -----------------
 
   /// Compares the farmer's latest [orders] with the statuses seen last time
@@ -465,7 +509,7 @@ class NotificationService extends ChangeNotifier {
     final userId = _userId;
     if (userId == null) return; // unknown account: keep it in memory only
     final record = jsonEncode({
-      'statuses': _lastStatuses,
+      if (_hasStatusRecord) 'statuses': _lastStatuses,
       'alerts': [for (final a in _orderAlerts) a.toJson()],
     });
     try {
@@ -587,7 +631,10 @@ class NotificationService extends ChangeNotifier {
       message = 'A delivery trip was assigned${date != null ? ' for ${DateFormat('MMM d').format(date)}' : ''}. $details';
     } else if (isNew) {
       title = 'Order $code placed';
-      final seller = o.farmName ?? o.farmerName;
+      // The farmer's name first, as on the other buyer screens; orders carry
+      // none today, so it may come from the order's listing in the feed.
+      final listing = CropService.lastListingFor(listingId: o.listingId, calendarId: o.calendarId);
+      final seller = o.farmerName ?? listing?.farmerName ?? o.farmName ?? listing?.farmName;
       if (seller != null) message = '$details • from $seller';
     } else if (key.startsWith('delivery_')) {
       title = 'Order $code: ${BuyerOrder.humanize(key.substring('delivery_'.length))}';

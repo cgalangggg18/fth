@@ -112,8 +112,9 @@ List<String> farmerSearchWords(String query) =>
 
 /// Groups [listings] by farmer, in the order the Farmers tab shows them.
 ///
-/// - The key is the farmer id. Listings without one are grouped by farm
-///   name, and the rest go into one "Other sellers" group, always last.
+/// - The key is the farmer id. Listings without one are grouped by farmer
+///   name, else by farm name, and the rest go into one "Other sellers"
+///   group, always last.
 /// - Order: [saved] farmers first, then the most crops for sale, then by
 ///   name, then by key (so the order stays the same between refreshes).
 List<FarmerGroup> groupListingsByFarmer(List<CropData> listings, {Set<String> saved = const {}}) {
@@ -121,11 +122,14 @@ List<FarmerGroup> groupListingsByFarmer(List<CropData> listings, {Set<String> sa
   final farmerIds = <String, String>{};
   for (final crop in listings) {
     final id = crop.farmerId?.trim();
+    final name = crop.farmerName?.trim();
     final farm = crop.farmName?.trim();
     final String key;
     if (id != null && id.isNotEmpty) {
       key = 'farmer:$id';
       farmerIds[key] = id;
+    } else if (name != null && name.isNotEmpty) {
+      key = 'name:${name.toLowerCase()}';
     } else if (farm != null && farm.isNotEmpty) {
       key = 'farm:${farm.toLowerCase()}';
     } else {
@@ -174,6 +178,24 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
   String _query = '';
   bool _savedOnly = false;
 
+  /// The saved farmers the cards are sorted by (saved first). Taken when
+  /// the listings load or refresh, not on every heart tap, so a card never
+  /// jumps away from under the buyer's finger.
+  Set<String> _savedForOrder = const {};
+  Future<List<CropData>>? _orderedListings;
+  bool _orderedWithSavedLoaded = false;
+
+  Set<String> _savedForSorting() {
+    final saved = SavedFarmers.instance;
+    // Also once when the saved farmers finish loading after the listings.
+    if (!identical(_orderedListings, widget.listingsFuture) || (saved.isLoaded && !_orderedWithSavedLoaded)) {
+      _orderedListings = widget.listingsFuture;
+      _orderedWithSavedLoaded = saved.isLoaded;
+      _savedForOrder = saved.ids;
+    }
+    return _savedForOrder;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -217,7 +239,7 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
             final all = failed ? null : snapshot.data;
             final groups = all == null
                 ? const <FarmerGroup>[]
-                : groupListingsByFarmer(all, saved: SavedFarmers.instance.ids);
+                : groupListingsByFarmer(all, saved: _savedForSorting());
 
             return Column(
               children: [
@@ -238,7 +260,8 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
   }
 
   Widget _buildSearchBar(List<FarmerGroup> groups, {required bool enabled}) {
-    final savedCount = groups.where((g) => SavedFarmers.instance.isSaved(g.farmerId)).length;
+    // Every saved farmer, also those with nothing for sale right now.
+    final savedCount = SavedFarmers.instance.ids.length;
 
     Widget chip(String label, bool selected, VoidCallback onTap) {
       return ChoiceChip(
@@ -309,13 +332,6 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
       return MarketplaceError(error: snapshot.error, title: "Couldn't load farmers", onRetry: widget.onRefresh);
     }
     if (all == null) return const MarketplaceLoading(label: 'Loading farmers...');
-    if (groups.isEmpty) {
-      return const MarketplaceMessage(
-        icon: Icons.groups_outlined,
-        title: 'No farmers yet',
-        message: 'When farmers list crops for sale, they will appear here. Pull down to refresh.',
-      );
-    }
 
     final words = farmerSearchWords(_query);
     final saved = SavedFarmers.instance;
@@ -323,8 +339,22 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
       for (final group in groups)
         if ((!_savedOnly || saved.isSaved(group.farmerId)) && group.matches(words)) group,
     ];
+    // Saved farmers with nothing in the listings (sold out, or not selling
+    // now). They have no crops to search, so they only show without a search.
+    final onSale = {for (final group in groups) group.farmerId};
+    final resting = (_savedOnly && words.isEmpty)
+        ? saved.ids.where((id) => !onSale.contains(id)).toList()
+        : const <String>[];
 
-    if (shown.isEmpty) {
+    if (groups.isEmpty && resting.isEmpty) {
+      return const MarketplaceMessage(
+        icon: Icons.groups_outlined,
+        title: 'No farmers yet',
+        message: 'When farmers list crops for sale, they will appear here. Pull down to refresh.',
+      );
+    }
+
+    if (shown.isEmpty && resting.isEmpty) {
       if (_savedOnly && words.isEmpty) {
         return MarketplaceMessage(
           icon: Icons.favorite_border,
@@ -354,13 +384,15 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
       physics: const AlwaysScrollableScrollPhysics(),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-      itemCount: shown.length,
+      itemCount: shown.length + (resting.isEmpty ? 0 : 1),
       separatorBuilder: (context, index) => const SizedBox(height: 14),
-      itemBuilder: (context, index) => _FarmerCard(
-        key: ValueKey(shown[index].key),
-        group: shown[index],
-        searchWords: words,
-      ),
+      itemBuilder: (context, index) => index < shown.length
+          ? _FarmerCard(
+              key: ValueKey(shown[index].key),
+              group: shown[index],
+              searchWords: words,
+            )
+          : _RestingSavedFarmers(farmerIds: resting),
     );
   }
 }
@@ -389,15 +421,15 @@ class _CartButton extends StatelessWidget {
 // Farmer card
 // ---------------------------------------------------------------------------
 
-void _openProfile(BuildContext context, FarmerGroup group) {
-  final id = group.farmerId;
-  if (id == null) return;
+/// Opens the farmer's profile. [seed] (one of their listings) gives the
+/// screen something to show while the profile loads.
+void _openProfile(BuildContext context, String farmerId, {CropData? seed}) {
   Navigator.push(
     context,
     MaterialPageRoute(
       builder: (_) => BuyerFarmerProfileScreen(
-        farmerId: id,
-        seed: group.listings.first,
+        farmerId: farmerId,
+        seed: seed,
         // Not opened from that crop's page, so its tile opens it normally.
         openedFromSeed: false,
       ),
@@ -428,7 +460,11 @@ class _FarmerCard extends StatelessWidget {
           _CropStrip(listings: group.listingsMatchingFirst(searchWords)),
           if (group.farmerId != null) ...[
             const Divider(height: 1, color: Color(0xFFF0F0F0)),
-            _FarmerFooter(group: group),
+            _FarmerFooter(
+              farmerId: group.farmerId!,
+              farmerName: group.knownName,
+              onViewProfile: () => _openProfile(context, group.farmerId!, seed: group.listings.first),
+            ),
           ],
         ],
       ),
@@ -450,7 +486,9 @@ class _FarmerHeader extends StatelessWidget {
     return Material(
       color: BuyerColors.cream,
       child: InkWell(
-        onTap: group.farmerId == null ? null : () => _openProfile(context, group),
+        onTap: group.farmerId == null
+            ? null
+            : () => _openProfile(context, group.farmerId!, seed: group.listings.first),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
           child: Column(
@@ -635,14 +673,17 @@ class _CropTypeChips extends StatelessWidget {
   }
 }
 
+/// "View profile" and "Message" buttons of a farmer's card.
 class _FarmerFooter extends StatelessWidget {
-  final FarmerGroup group;
-  const _FarmerFooter({required this.group});
+  final String farmerId;
+  final String? farmerName;
+  final VoidCallback onViewProfile;
+  const _FarmerFooter({required this.farmerId, this.farmerName, required this.onViewProfile});
 
   @override
   Widget build(BuildContext context) {
     final profile = OutlinedButton.icon(
-      onPressed: () => _openProfile(context, group),
+      onPressed: onViewProfile,
       icon: const Icon(Icons.person_outline, size: 18),
       label: const Text('View profile', maxLines: 1, overflow: TextOverflow.ellipsis),
       style: OutlinedButton.styleFrom(
@@ -651,7 +692,7 @@ class _FarmerFooter extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
-    final message = MessageFarmerButton(farmerId: group.farmerId!, farmerName: group.knownName);
+    final message = MessageFarmerButton(farmerId: farmerId, farmerName: farmerName);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
@@ -674,6 +715,107 @@ class _FarmerFooter extends StatelessWidget {
             children: [profile, const SizedBox(height: 6), message],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Saved farmers with nothing in the listings right now (sold out, or not
+/// selling this season), under the Saved chip. They stay saved, so the
+/// buyer can still see their profile, message them or remove them.
+class _RestingSavedFarmers extends StatelessWidget {
+  final List<String> farmerIds;
+  const _RestingSavedFarmers({required this.farmerIds});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Nothing for sale right now',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          farmerIds.length == 1
+              ? 'This farmer stays saved. You can still message them or see their profile.'
+              : 'These farmers stay saved. You can still message them or see their profile.',
+          style: TextStyle(color: Colors.grey[700], fontSize: 12.5),
+        ),
+        for (final id in farmerIds) ...[
+          const SizedBox(height: 10),
+          _RestingFarmerCard(key: ValueKey('saved:$id'), farmerId: id),
+        ],
+      ],
+    );
+  }
+}
+
+class _RestingFarmerCard extends StatelessWidget {
+  final String farmerId;
+  const _RestingFarmerCard({super.key, required this.farmerId});
+
+  @override
+  Widget build(BuildContext context) {
+    void openProfile() => _openProfile(context, farmerId);
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: BuyerColors.creamBorder),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 2))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: BuyerColors.cream,
+            child: InkWell(
+              onTap: openProfile,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white,
+                        border: Border.all(color: BuyerColors.creamBorder),
+                      ),
+                      child: const Icon(Icons.person_outline, color: BuyerColors.orange),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // The feed has no name for a farmer with nothing
+                          // listed, and the app never makes one up.
+                          Text(
+                            'Saved farmer',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                          ),
+                          SizedBox(height: 2),
+                          _IconLine(icon: Icons.inventory_2_outlined, text: 'No crops listed right now', muted: true),
+                        ],
+                      ),
+                    ),
+                    SaveFarmerButton(farmerId: farmerId),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const Divider(height: 1, color: Color(0xFFF0F0F0)),
+          _FarmerFooter(farmerId: farmerId, onViewProfile: openProfile),
+        ],
       ),
     );
   }

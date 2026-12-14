@@ -9,6 +9,7 @@ import '../../services/auth_service.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/notification_bell_button.dart';
 import 'buyer_session.dart';
+import 'harvest_alerts.dart' show openBuyerListing;
 import 'marketplace_widgets.dart';
 import 'order_tracking_screen.dart';
 
@@ -47,13 +48,22 @@ String? _userIdFromToken(String? header) {
   }
 }
 
-/// Opens the order a notification is about: the dashboard switches to the
-/// Orders tab and the order opens in a sheet.
+/// Opens what a notification is about: for an order update, the screens on
+/// top of the dashboard close, the dashboard switches to the Orders tab and
+/// the order opens in a sheet; a "ready for harvest" alert opens the crop's
+/// listing.
 Future<void> openBuyerOrderAlert(BuildContext context, NotificationModel alert) async {
   // The navigator's context stays mounted. The bell's own context may not:
   // the Browse tab's app bar goes away when the Orders tab is shown.
   final navigatorContext = Navigator.of(context, rootNavigator: true).context;
-  BuyerSession.requestedTab.value = BuyerSession.ordersTab;
+  // "Ready for harvest" alerts open the crop's listing instead.
+  if (alert.opensListing) {
+    await openBuyerListing(navigatorContext, alert.listingId!);
+    return;
+  }
+  // Back on the dashboard first, so closing the sheet ("See all orders")
+  // shows the Orders tab, not the screen the buyer was on.
+  BuyerSession.showDashboardTab(navigatorContext, BuyerSession.ordersTab);
   final id = int.tryParse(alert.orderId ?? '');
   if (id != null) await showBuyerOrderSheet(navigatorContext, id);
 }

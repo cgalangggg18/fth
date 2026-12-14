@@ -130,7 +130,7 @@ void showNewAlertsSnackBar(
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            single?.title ?? '${fresh.length} new order updates',
+            single?.title ?? '${fresh.length} new updates',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),

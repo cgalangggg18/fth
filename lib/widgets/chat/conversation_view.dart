@@ -12,10 +12,11 @@ import 'chat_widgets.dart';
 /// messages (mine on the right, theirs on the left, with day lines and
 /// photos), and a composer for text and up to 5 photos.
 ///
-/// While open it checks for new messages every few seconds (not while the
-/// app is in the background), and marks the other person's messages as
-/// read when it opens and when new ones arrive. The ⋮ menu blocks,
-/// unblocks or reports the other person.
+/// While it can be seen it checks for new messages every few seconds (not
+/// while the app is in the background or another screen covers it), and
+/// marks the other person's messages as read when it opens, when new ones
+/// arrive and when it is uncovered. The ⋮ menu blocks, unblocks or reports
+/// the other person.
 class ConversationView extends StatefulWidget {
   final ConversationService service;
   final ChatConversation conversation;
@@ -106,6 +107,15 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   bool _sending = false;
   bool _askedToLogin = false;
 
+  /// False while another full screen (e.g. the farmer's profile) covers
+  /// this chat. Then nothing is marked read, so the unread count and the
+  /// "New message" note still tell the user.
+  bool _onScreen = true;
+
+  /// What this chat is known by in the inbox: its route (or this screen
+  /// when it has none).
+  Object? _screen;
+
   final TextEditingController _text = TextEditingController();
   final List<ChatPhoto> _photos = [];
   final ImagePicker _picker = ImagePicker();
@@ -122,16 +132,36 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    widget.inbox?.activeConversationId = _id;
     _loadAll();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Tickers are off while a full screen covers this one (dialogs and
+    // menus don't count), so this runs again when that changes.
+    final onScreen = TickerMode.valuesOf(context).enabled;
+    final screen = _screen ??= ModalRoute.of(context) ?? this;
+    widget.inbox?.chatShown(screen, _id, onScreen: onScreen);
+    if (onScreen == _onScreen) return;
+    _onScreen = onScreen;
+    // While loading, _loadAll does this when it is done.
+    if (_loading || _loadError != null) return;
+    if (onScreen) {
+      // Back on screen: read what came in, and catch up.
+      _markRead();
+      _poll();
+      _startPolling();
+    } else {
+      _stopPolling();
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _pollTimer?.cancel();
-    final inbox = widget.inbox;
-    if (inbox != null && inbox.activeConversationId == _id) inbox.activeConversationId = null;
+    _stopPolling();
+    widget.inbox?.chatClosed(_screen ?? this);
     _text.dispose();
     _scroll.dispose();
     super.dispose();
@@ -140,14 +170,13 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (!_loading && _loadError == null) {
+      if (!_loading && _loadError == null && _onScreen) {
         _poll();
         _startPolling();
       }
     } else if (state == AppLifecycleState.paused) {
       // Don't check for messages while the app is in the background.
-      _pollTimer?.cancel();
-      _pollTimer = null;
+      _stopPolling();
     }
   }
 
@@ -156,6 +185,11 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   void _startPolling() {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(widget.pollEvery, (_) => _poll());
+  }
+
+  void _stopPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
   }
 
   /// Loads the whole history (page by page on the server side).
@@ -177,7 +211,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         _cursor = messages.isEmpty ? 0 : messages.map((m) => m.id).reduce(math.max);
       });
       _markRead();
-      _startPolling();
+      if (_onScreen) _startPolling();
     } on ConversationException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -235,8 +269,10 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     return them != null && message.senderId != null && message.senderId != them;
   }
 
-  /// Tells the server the newest message of theirs was read.
+  /// Tells the server the newest message of theirs was read (only while
+  /// this chat can be seen).
   Future<void> _markRead() async {
+    if (!_onScreen) return;
     ChatMessage? latest;
     for (final message in _messages.reversed) {
       if (!_isMine(message)) {
@@ -432,9 +468,11 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
 
   Future<void> _changeBlock(Future<ChatConversation> Function() call, String done) async {
     final inbox = widget.inbox;
+    final generation = inbox?.generation;
     try {
       final updated = await call();
-      inbox?.upsert(updated);
+      // Not into the next account's inbox after a logout.
+      if (inbox != null && inbox.generation == generation) inbox.upsert(updated);
       if (!mounted) return;
       setState(() => _conversation = updated);
       _snack(done);

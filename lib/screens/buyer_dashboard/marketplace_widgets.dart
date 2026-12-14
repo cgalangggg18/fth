@@ -162,6 +162,35 @@ class BuyerFormat {
   static String pricePerKg(double price) => '${peso(price)}/kg';
 }
 
+/// Listings loaded after the buyer feed they were loaded with (e.g. by the
+/// farmer profile endpoint), mapped to that feed.
+final Expando<List<CropData>> _newerThanFeed = Expando<List<CropData>>();
+
+/// Marks [listings] as newer than the buyer feed loaded now, e.g. the
+/// listings of a farmer's profile. [newestListingCopy] keeps them until the
+/// feed is reloaded.
+void markNewerThanFeed(Iterable<CropData> listings) {
+  final feed = CropService.lastMarketplaceListings;
+  for (final crop in listings) {
+    _newerThanFeed[crop] = feed;
+  }
+}
+
+/// The newest copy of [crop]. Some screens reload the buyer feed
+/// ([CropService.lastMarketplaceListings]) without updating the screen a
+/// listing was opened from, so that screen's copy can have an old price or
+/// stock. Returns the feed's copy then, else [crop].
+CropData newestListingCopy(CropData crop) {
+  final id = crop.listingId;
+  if (id == null) return crop;
+  final feed = CropService.lastMarketplaceListings;
+  if (identical(_newerThanFeed[crop], feed)) return crop;
+  for (final other in feed) {
+    if (other.listingId == id) return other;
+  }
+  return crop;
+}
+
 /// Pill for a listing that can't be ordered ("Sold out", "Stock not set").
 class UnavailableBadge extends StatelessWidget {
   final String label;

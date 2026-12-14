@@ -12,16 +12,12 @@ import 'marketplace_widgets.dart';
 // "Buy again": order the same listing as an earlier order, with the same kg.
 
 /// "Onion (White)": the crop type with the listing title, when they differ.
-String listingDisplayName(CropData crop) {
-  final description = crop.buyerDescription;
-  return description == null ? crop.buyerTitle : '${crop.buyerTitle} ($description)';
-}
+String listingDisplayName(CropData crop) => crop.buyerDisplayName;
 
 /// The crop calendar id of a listing, used to find an order's listing when
 /// the order has no listing id (the live order list only sends the
-/// calendar id). CropData doesn't keep the calendar id yet, so this finds
-/// nothing for now; change it to `crop.calendarId` once CropData has it.
-String? _calendarIdOf(CropData crop) => null;
+/// calendar id).
+String? _calendarIdOf(CropData crop) => crop.calendarId;
 
 /// The listing an order was placed for, from [listings]: by listing id, or
 /// else by crop calendar id. Null when it isn't there.

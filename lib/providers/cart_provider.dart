@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import '../models/cart_item.dart';
 import '../services/buyer_order_service.dart';
 import '../services/crop_service.dart';
+// A tiny extension file (no widgets): 'Onion (White)' names for messages.
+import '../screens/buyer_dashboard/listing_names.dart';
 
 /// Outcome of [CartProvider.addItem], so the UI can show what happened.
 class CartAddResult {
@@ -57,7 +59,7 @@ class CartProvider with ChangeNotifier {
       return 'This listing can\'t be ordered: the server did not send its listing number.';
     }
     if (!crop.hasAvailableKg) return 'The farmer hasn\'t set the available stock for this listing yet.';
-    if (maxKgFor(crop) <= 0) return '${crop.name} is sold out.';
+    if (maxKgFor(crop) <= 0) return '${crop.buyerDisplayName} is sold out.';
     return null;
   }
 
@@ -103,8 +105,8 @@ class CartProvider with ChangeNotifier {
       quantityKg: quantity,
       clamped: clamped,
       message: clamped
-          ? 'Only ${_kg(max)} kg of ${crop.name} is available, so your cart has ${_kg(quantity)} kg.'
-          : '${_kg(quantity)} kg of ${crop.name} in your cart.',
+          ? 'Only ${_kg(max)} kg of ${crop.buyerDisplayName} is available, so your cart has ${_kg(quantity)} kg.'
+          : '${_kg(quantity)} kg of ${crop.buyerDisplayName} in your cart.',
     );
   }
 

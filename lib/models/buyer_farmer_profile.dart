@@ -76,16 +76,8 @@ class FarmerPublicProfile {
     return (s.isEmpty || s == 'null') ? null : s;
   }
 
-  static String? _place(Map? m) {
-    if (m == null) return null;
-    final barangay = _text(m['barangay']);
-    final parts = <String>[
-      if (barangay != null) 'Brgy. $barangay',
-      ?_text(m['municipality_city'] ?? m['city']),
-      ?_text(m['province']),
-    ];
-    return parts.isEmpty ? null : parts.join(', ');
-  }
+  /// Barangay, town and province only (also from a nested "address").
+  static String? _place(Map? m) => CropService.publicPlace(m);
 
   static String? _absolute(String? raw) {
     if (raw == null) return null;
@@ -101,7 +93,8 @@ class FarmerPublicProfile {
     final name = _text(json['name'] ?? json['full_name']) ?? (joined.isEmpty ? null : joined);
 
     final farms = <FarmerFarm>[];
-    final rawFarms = json['farms'];
+    // "farms": [...], or one "farm": {...} like /api/farmers/me/ sends.
+    final rawFarms = json['farms'] ?? (json['farm'] is Map ? [json['farm']] : null);
     if (rawFarms is List) {
       for (final f in rawFarms) {
         if (f is! Map) continue;
@@ -115,6 +108,11 @@ class FarmerPublicProfile {
       }
     }
 
+    // The endpoint only returns verified farmers (404 otherwise), so a
+    // missing flag means verified; the backend sends true or 1.
+    final rawVerified = json['is_verified'];
+    final isVerified = rawVerified == null || rawVerified == true || rawVerified == 1 || '$rawVerified'.toLowerCase() == 'true';
+
     final listings = <CropData>[];
     final rawListings = json['listings'] ?? json['active_listings'];
     if (rawListings is List) {
@@ -127,18 +125,19 @@ class FarmerPublicProfile {
         // listing itself leaves the id out.
         crop.farmerId ??= farmerId;
         crop.farmerName ??= name;
-        crop.farmerVerified = true;
+        crop.farmerVerified = isVerified;
         listings.add(crop);
       }
     }
 
     final location = _place(json['location'] is Map ? json['location'] as Map : null) ??
+        _place(json['address'] is Map ? json['address'] as Map : null) ??
         (farms.isNotEmpty ? farms.first.location : null);
 
     return FarmerPublicProfile(
       farmerId: _text(json['farmer_id']) ?? farmerId,
       name: name,
-      isVerified: json['is_verified'] == true || json['is_verified'] == null,
+      isVerified: isVerified,
       photoUrl: _absolute(_text(json['photo_url'])),
       location: location,
       farms: farms.where((f) => !f.isEmpty).toList(),
@@ -179,7 +178,7 @@ class FarmerPublicProfile {
     return FarmerPublicProfile(
       farmerId: farmerId,
       name: firstOf((c) => c.farmerName),
-      isVerified: mine.any((c) => c.farmerVerified) || mine.isNotEmpty,
+      isVerified: mine.any((c) => c.farmerVerified),
       photoUrl: firstOf((c) => c.farmerPhotoUrl),
       location: firstOf((c) => c.farmLocation),
       farms: farms,

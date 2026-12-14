@@ -112,30 +112,31 @@ class CropIcons {
         CropIconData(emoji: '🥜', icon: Icons.grain, color: Color(0xFFA1887F), label: 'Peanut')),
     // No bean emoji before Emoji 14: green-tinted peanut (legume) instead.
     (['mongo', 'monggo', 'munggo', 'mung', 'mung bean', 'mungbean', 'balatong', 'togue', 'toge'],
-        CropIconData(emoji: '🥜', icon: Icons.grain, color: Color(0xFF689F38), label: 'Mung bean')),
+        CropIconData(emoji: '🫘', icon: Icons.grain, color: Color(0xFF689F38), label: 'Mung bean')),
 
     // Tomato, onions, garlic, eggplant. The onion and garlic emoji are
     // Emoji 12, so they use the chestnut (closest bulb shape) with their own tint.
     (['tomato', 'kamatis'],
         CropIconData(emoji: '🍅', icon: Icons.circle, color: Color(0xFFE53935), label: 'Tomato')),
     (['white onion', 'yellow onion', 'sibuyas puti', 'puting sibuyas', 'sibuyas bombay', 'bombay'],
-        CropIconData(emoji: '🌰', icon: Icons.circle_outlined, color: Color(0xFFC8A165), label: 'White onion')),
+        CropIconData(emoji: '🧅', icon: Icons.circle_outlined, color: Color(0xFFC8A165), label: 'White onion')),
     (['onion', 'sibuyas', 'shallot', 'lasona'],
         CropIconData(emoji: '🌰', icon: Icons.circle, color: Color(0xFFAD1457), label: 'Red onion')),
     (['garlic', 'bawang'],
-        CropIconData(emoji: '🌰', icon: Icons.circle_outlined, color: Color(0xFF78909C), label: 'Garlic')),
+        CropIconData(emoji: '🧄', icon: Icons.circle_outlined, color: Color(0xFF78909C), label: 'Garlic')),
     (['eggplant', 'talong', 'aubergine', 'brinjal'],
         CropIconData(emoji: '🍆', icon: Icons.circle, color: Color(0xFF7B1FA2), label: 'Eggplant')),
 
-    // Fruits
+    // Fruits. Calamansi is a small round mandarin hybrid, so it gets the
+    // tangerine (with a green tint); the oval lemon is kept for mango.
     (['calamansi', 'kalamansi', 'calamondin', 'kalamunding', 'calamonding'],
-        CropIconData(emoji: '🍋', icon: Icons.circle, color: Color(0xFF7CB342), label: 'Calamansi')),
+        CropIconData(emoji: '🍋‍🟩', icon: Icons.circle, color: Color(0xFF7CB342), label: 'Calamansi')),
     (['banana', 'saging', 'saba', 'lakatan', 'latundan', 'cavendish'],
         CropIconData(emoji: '🍌', icon: Icons.eco, color: Color(0xFFFDD835), label: 'Banana')),
     // The mango emoji is Emoji 11 (not on Android 8): the yellow oval lemon
     // looks most like a ripe carabao mango, with the mango's orange tint.
     (['mango', 'mangga', 'manga'],
-        CropIconData(emoji: '🍋', icon: Icons.circle, color: Color(0xFFFB8C00), label: 'Mango')),
+        CropIconData(emoji: '🥭', icon: Icons.circle, color: Color(0xFFFB8C00), label: 'Mango')),
     (['coconut', 'niyog', 'buko', 'copra', 'kopra'],
         CropIconData(emoji: '🥥', icon: Icons.circle_outlined, color: Color(0xFF6D4C41), label: 'Coconut')),
     (['pineapple', 'pine apple', 'pinya', 'pina'],
@@ -152,17 +153,17 @@ class CropIcons {
     (['kangkong', 'water spinach', 'swamp cabbage'],
         CropIconData(emoji: '🌿', icon: Icons.grass, color: Color(0xFF2E7D32), label: 'Kangkong')),
     (['pechay', 'petsay', 'bok choy', 'bokchoy', 'pak choi', 'pakchoi'],
-        CropIconData(emoji: '🥗', icon: Icons.spa, color: Color(0xFF43A047), label: 'Pechay')),
+        CropIconData(emoji: '🥬', icon: Icons.spa, color: Color(0xFF43A047), label: 'Pechay')),
     (['lettuce', 'litsugas', 'letsugas', 'romaine'],
-        CropIconData(emoji: '🥗', icon: Icons.spa, color: Color(0xFF8BC34A), label: 'Lettuce')),
+        CropIconData(emoji: '🥬', icon: Icons.spa, color: Color(0xFF8BC34A), label: 'Lettuce')),
     (['cabbage', 'repolyo'],
-        CropIconData(emoji: '🥗', icon: Icons.spa, color: Color(0xFF9CCC65), label: 'Cabbage')),
+        CropIconData(emoji: '🥬', icon: Icons.spa, color: Color(0xFF9CCC65), label: 'Cabbage')),
     (['mustasa', 'mustard'],
-        CropIconData(emoji: '🥗', icon: Icons.spa, color: Color(0xFFAFB42B), label: 'Mustard greens')),
+        CropIconData(emoji: '🥬', icon: Icons.spa, color: Color(0xFFAFB42B), label: 'Mustard greens')),
     (['malunggay', 'moringa', 'kalunggay'],
         CropIconData(emoji: '🍃', icon: Icons.eco, color: Color(0xFF558B2F), label: 'Malunggay')),
     (['spinach', 'espinaka', 'alugbati'],
-        CropIconData(emoji: '🥗', icon: Icons.spa, color: Color(0xFF1B5E20), label: 'Spinach')),
+        CropIconData(emoji: '🌿', icon: Icons.spa, color: Color(0xFF1B5E20), label: 'Spinach')),
 
     // Root crops. Only potato, sweet potato and carrot have an emoji, so the
     // others use the closest one with their own tint.
