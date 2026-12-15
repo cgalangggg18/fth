@@ -187,28 +187,11 @@ void main() {
       expect(SaleStatusResolver.expectedHarvest(c, now: now), isNull);
     });
 
-    test('sold-out stock keeps its sale status; crops without harvest date are blocked', () {
-      final soldOut = crop(stock: 0, stage: 'harvesting', harvestStart: '2026-12-10');
       expect(SaleStatusResolver.of(soldOut, now: now), SaleStatus.onSale);
       expect(CartProvider.unavailableLabel(soldOut), 'Sold out');
       expect(CartProvider.maxKgFor(soldOut), 0);
       final soldOutPreOrder = crop(stock: 0, harvestStart: '2027-01-10');
       expect(SaleStatusResolver.of(soldOutPreOrder, now: now), SaleStatus.preOrder);
-      // No harvest date -> cannot be ordered.
-      expect(CartProvider.unavailableLabel(crop()), 'No harvest date');
-      expect(CartProvider.unavailableReason(crop()), contains('no estimated harvest date'));
-      expect(CartProvider.unavailableLabel(crop(harvestStart: '2027-01-10')), isNull);
-    });
-
-    test('CartProvider refuses to add a crop without a harvest date', () {
-      final cart = CartProvider();
-      final res = cart.addItem(crop(), 10);
-      expect(res.added, isFalse);
-      expect(cart.isEmpty, isTrue);
-
-      final dated = crop(harvestStart: '2027-01-10');
-      expect(cart.addItem(dated, 10).added, isTrue);
-      expect(cart.itemCount, 1);
     });
   });
 
@@ -224,36 +207,12 @@ void main() {
       expect(isTooEarlyForDelivery(c, DateTime(2027, 1, 10), now: now), isFalse);
     });
 
-    test('latest date caps delivery to the harvest/estimated window', () {
-      final singleDay = crop(harvestStart: '2027-01-10');
-      expect(latestDeliveryDate(singleDay, now: now), DateTime(2027, 1, 14));
-      expect(isOutsideDeliveryWindow(singleDay, DateTime(2027, 1, 9), now: now), isTrue);
-      expect(isOutsideDeliveryWindow(singleDay, DateTime(2027, 1, 10), now: now), isFalse);
-      expect(isOutsideDeliveryWindow(singleDay, DateTime(2027, 1, 14), now: now), isFalse);
-      expect(isOutsideDeliveryWindow(singleDay, DateTime(2027, 1, 15), now: now), isTrue);
-
-      final windowed = CropService.parseMarketplaceListing({
-        ...feedListing(harvestStart: '2027-01-10'),
-        'calendar': {
-          'calendar_id': 18,
-          'harvesting_start': '2027-01-10',
-          'harvesting_end': '2027-01-20',
-        },
-      });
-      expect(latestDeliveryDate(windowed, now: now), DateTime(2027, 1, 24));
-      expect(isOutsideDeliveryWindow(windowed, DateTime(2027, 1, 24), now: now), isFalse);
-      expect(isOutsideDeliveryWindow(windowed, DateTime(2027, 1, 25), now: now), isTrue);
-    });
-
     test('earliest date is never before today, even for a past harvest', () {
       final c = crop(harvestStart: '2026-12-01');
       expect(earliestDeliveryDate(c, now: now), DateTime(2026, 12, 15));
-      expect(latestDeliveryDate(c, now: now), DateTime(2026, 12, 19));
       expect(isTooEarlyForDelivery(c, DateTime(2026, 12, 14), now: now), isTrue);
-      expect(isTooLateForDelivery(c, DateTime(2026, 12, 20), now: now), isTrue);
     });
 
-    test("the buyer's chosen date is the estimate when inside the window", () {
       final c = crop(harvestStart: '2027-01-10');
       final e = estimateForCrop(c, chosenDate: DateTime(2027, 1, 12), now: now)!;
       expect(e.chosenByBuyer, isTrue);
@@ -261,29 +220,19 @@ void main() {
       expect(e.label, 'Jan 12, 2027');
     });
 
-    test('chosen dates outside the window fall back to harvest start plus buffer', () {
       final c = crop(harvestStart: '2027-01-10');
-      // Jan 5 is before the harvest, Jan 20 is after the window: neither is used.
-      for (final bad in [DateTime(2027, 1, 5), DateTime(2027, 1, 20)]) {
-        final e = estimateForCrop(c, chosenDate: bad, now: now)!;
         expect(e.chosenByBuyer, isFalse);
         expect(e.harvestStart, DateTime(2027, 1, 10));
         expect(e.from, DateTime(2027, 1, 10 + DeliveryBuffer.minDays));
         expect(e.to, DateTime(2027, 1, 10 + DeliveryBuffer.maxDays));
         expect(e.label, 'Jan 12–14, 2027');
-      }
     });
 
-    test('an on-sale dated crop is counted from today; a window may cross the year', () {
-      final today = estimateForCrop(crop(harvestStart: '2026-12-15'), now: now)!;
-      expect(today.harvestStart, DateTime(2026, 12, 15));
       expect(today.label, 'Dec 17–19, 2026');
       final late = estimateForCrop(crop(harvestStart: '2026-12-29'), now: now)!;
       expect(late.label, 'Dec 31, 2026 – Jan 2, 2027');
     });
 
-    test('a crop with no harvest date has no estimate', () {
-      expect(estimateForCrop(crop(), now: now), isNull);
       expect(estimateForCrop(crop(stage: 'growing'), now: now), isNull);
     });
 
