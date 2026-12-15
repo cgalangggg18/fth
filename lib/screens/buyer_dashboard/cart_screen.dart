@@ -43,17 +43,26 @@ class _LineResult {
   });
 }
 
-/// Why [item]'s delivery date can't be used any more (it has passed, or it
-/// is before the farmer's harvest), or null when it is fine or not set.
-String? _tooEarlyDateMessage(CartItem item) {
+/// Why [item] cannot be ordered right now (missing harvest date, sold out,
+/// or a delivery date outside the harvest/estimated window), or null when ok.
+String? _lineValidationMessage(CartItem item) {
+  final unavailable = CartProvider.unavailableReason(item.crop);
+  if (unavailable != null) return unavailable;
+
   final date = item.deliveryDate;
-  if (date == null || !isTooEarlyForDelivery(item.crop, date)) return null;
+  if (date == null || !isOutsideDeliveryWindow(item.crop, date)) return null;
   final earliest = BuyerFormat.date(earliestDeliveryDate(item.crop));
-  if (date.isBefore(serverToday())) {
-    return 'The delivery date ${BuyerFormat.date(date)} has passed. Pick $earliest or later, or clear it.';
+  final latest = BuyerFormat.date(latestDeliveryDate(item.crop));
+  if (isTooEarlyForDelivery(item.crop, date)) {
+    if (date.isBefore(serverToday())) {
+      return 'The delivery date ${BuyerFormat.date(date)} has passed. '
+          'Pick between $earliest and $latest, or clear it.';
+    }
+    return 'The delivery date ${BuyerFormat.date(date)} is before the farmer\'s harvest. '
+        'Pick between $earliest and $latest, or clear it.';
   }
-  return 'The delivery date ${BuyerFormat.date(date)} is before the farmer\'s harvest. '
-      'Pick $earliest or later, or clear it.';
+  return 'The delivery date ${BuyerFormat.date(date)} is outside the harvest estimated window. '
+      'Pick between $earliest and $latest, or clear it.';
 }
 
 class _CartScreenState extends State<CartScreen> {
@@ -362,10 +371,15 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   Future<void> _pickDate(CartItem item, DateTime? suggestion) async {
-    // Days before today, or before the farmer's harvest, can't be picked.
+    if (!item.crop.hasHarvestDate) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(CartProvider.unavailableReason(item.crop)!)));
+      return;
+    }
+    // Only dates inside the harvest/estimated delivery window can be picked.
     final first = earliestDeliveryDate(item.crop);
-    final fromHarvest = first.isAfter(serverToday());
-    final last = DateTime(first.year + 2, first.month, first.day);
+    final last = latestDeliveryDate(item.crop);
     // showDatePicker asserts if initialDate is outside first..last.
     var initial = item.deliveryDate ?? suggestion ?? first;
     if (initial.isBefore(first)) initial = first;
@@ -377,7 +391,7 @@ class _CartScreenState extends State<CartScreen> {
       firstDate: first,
       lastDate: last,
       // Short, so it fits the picker's one-line header.
-      helpText: fromHarvest ? 'Delivery from ${BuyerFormat.shortDate(first)} (harvest)' : 'Requested delivery date',
+      helpText: 'Delivery ${BuyerFormat.shortDate(first)} – ${BuyerFormat.shortDate(last)}',
     );
     if (picked == null || !mounted) return;
     _setDeliveryDate(cart, item.listingId, picked);
@@ -434,22 +448,21 @@ class _CartScreenState extends State<CartScreen> {
     if (_lineErrors.containsKey(listingId)) setState(() => _lineErrors.remove(listingId));
   }
 
-  /// The server refuses delivery dates in the past, and a date before the
-  /// harvest can't be met. A date picked earlier may have passed since, or
-  /// the farmer may have moved the harvest, so check every line before
-  /// sending anything. Returns false (and marks the lines) when a date must
-  /// be changed.
+  /// Checks every cart line before sending anything: crops without a harvest
+  /// date cannot be ordered, and any chosen delivery date must fall within the
+  /// harvest/estimated window. Returns false (and marks the lines) when a line
+  /// needs attention.
   bool _deliveryDatesStillValid(List<CartItem> lines) {
-    final tooEarly = lines.where((l) => _tooEarlyDateMessage(l) != null).toList();
-    if (tooEarly.isEmpty) return true;
+    final invalid = lines.where((l) => _lineValidationMessage(l) != null).toList();
+    if (invalid.isEmpty) return true;
     setState(() {
-      for (final line in tooEarly) {
-        _lineErrors[line.listingId] = _tooEarlyDateMessage(line)!;
+      for (final line in invalid) {
+        _lineErrors[line.listingId] = _lineValidationMessage(line)!;
       }
     });
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('Change the delivery dates marked in red, then place your order again.')));
+      ..showSnackBar(const SnackBar(content: Text('Fix the items marked in red, then place your order again.')));
     return false;
   }
 
@@ -852,24 +865,32 @@ class _CartLineTileState extends State<_CartLineTile> {
     final seller = [crop.farmerName, crop.farmName].whereType<String>().toSet().join(' • ');
     final harvest = harvestStartOf(crop);
     final earliest = earliestDeliveryDate(crop);
+    final latest = latestDeliveryDate(crop);
     // A harvest still to come is offered as a one-tap delivery date.
     final DateTime? suggestion = (harvest != null && harvest.isAfter(serverToday())) ? harvest : null;
-    // Why earlier days can't be picked, or that they can.
+    final String windowLabel = '${BuyerFormat.shortDate(earliest)} – ${BuyerFormat.shortDate(latest)}';
+    // Why earlier/later days can't be picked.
     final String harvestText;
-    if (harvestHasStarted(crop)) {
-      // The farmer's "Harvesting" update wins over a later planned date.
-      harvestText = (crop.hasHarvestDate && crop.harvestDate.isAfter(serverToday()))
-          ? 'Harvest started early (planned ${BuyerFormat.date(crop.harvestDate)})'
-          : 'Harvest has started';
-    } else if (harvest == null) {
+    if (!crop.hasHarvestDate) {
       harvestText = 'Harvest date not set by the farmer yet';
+    } else if (harvestHasStarted(crop)) {
+      // The farmer's "Harvesting" update wins over a later planned date.
+      harvestText = crop.harvestDate.isAfter(serverToday())
+          ? 'Harvest started early (planned ${BuyerFormat.date(crop.harvestDate)}) · delivery $windowLabel'
+          : 'Harvest has started · delivery $windowLabel';
     } else {
-      harvestText = 'Harvest: ${BuyerFormat.date(harvest)} · delivery from ${BuyerFormat.shortDate(earliest)}';
+      final range = crop.harvestEndDate != null
+          ? '${BuyerFormat.shortDate(crop.harvestDate)} – ${BuyerFormat.date(crop.harvestEndDate!)}'
+          : BuyerFormat.date(crop.harvestDate);
+      harvestText = 'Harvest: $range · delivery $windowLabel';
     }
-    final noHarvestInfo = harvest == null && !harvestHasStarted(crop);
+    final noHarvestInfo = !crop.hasHarvestDate;
     final estimate = estimateForCrop(crop, chosenDate: item.deliveryDate);
-    // A picked date that is now too early (shown before checkout too).
-    final dateWarning = widget.errorMessage == null ? _tooEarlyDateMessage(item) : null;
+    // A picked date outside the window (shown before checkout too when no
+    // checkout error or unavailable reason already shows).
+    final dateWarning = (widget.errorMessage == null && CartProvider.unavailableReason(crop) == null)
+        ? _lineValidationMessage(item)
+        : null;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1007,8 +1028,11 @@ class _CartLineTileState extends State<_CartLineTile> {
                 ),
               ),
               TextButton(
-                onPressed: widget.enabled ? () => widget.onPickDate(suggestion) : null,
-                child: Text(item.deliveryDate == null ? 'Set' : 'Change', style: const TextStyle(color: Colors.orange)),
+                onPressed: (widget.enabled && crop.hasHarvestDate) ? () => widget.onPickDate(suggestion) : null,
+                child: Text(
+                  item.deliveryDate == null ? 'Set' : 'Change',
+                  style: TextStyle(color: crop.hasHarvestDate ? Colors.orange : Colors.grey),
+                ),
               ),
               if (item.deliveryDate != null)
                 IconButton(

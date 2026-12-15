@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../models/buyer_farmer_profile.dart';
 import '../models/buyer_marketplace_models.dart' show StagePhoto;
 import 'api_constants.dart';
 import 'api_errors.dart';
 import 'auth_service.dart';
+import 'buyer_farmer_service.dart';
 import 'farm_service.dart';
 
 class CropData {
@@ -623,6 +625,8 @@ class CropService {
       next = nextUrl == null ? null : Uri.parse(ApiConstants.baseUrl).resolve(nextUrl);
     }
 
+    await _enrichMarketplaceListings(listings);
+
     listings.sort((a, b) {
       // Dated crops first, by harvest date; undated ones keep server order.
       if (a.hasHarvestDate != b.hasHarvestDate) return a.hasHarvestDate ? -1 : 1;
@@ -632,6 +636,144 @@ class CropService {
     _lastMarketplaceListings = List.unmodifiable(listings);
     marketplaceFeedVersion.value++;
     return listings;
+  }
+
+  /// Fills in missing farmer names, farm locations and harvest dates from
+  /// `GET /api/businesses/farmers/<id>/` when the listings feed left them out.
+  /// Failures or missing endpoints (404/405) are ignored so the feed still loads.
+  static Future<void> _enrichMarketplaceListings(List<CropData> listings) async {
+    final idsToFetch = <String>{};
+    for (final crop in listings) {
+      final id = crop.farmerId?.trim();
+      if (id == null || id.isEmpty) continue;
+      if (crop.farmerName == null || crop.farmLocation == null || !crop.hasHarvestDate) {
+        idsToFetch.add(id);
+      }
+    }
+    if (idsToFetch.isEmpty) return;
+
+    final ids = idsToFetch.toList();
+    const batchSize = 6;
+    for (var i = 0; i < ids.length; i += batchSize) {
+      final batch = ids.sublist(i, i + batchSize > ids.length ? ids.length : i + batchSize);
+      final profiles = await Future.wait(
+        batch.map((id) async {
+          try {
+            return await BuyerFarmerService.loadProfile(id);
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+      for (final profile in profiles) {
+        if (profile != null) mergeFarmerProfile(listings, profile);
+      }
+    }
+  }
+
+  /// Copies missing farmer, farm and calendar details from [profile] onto
+  /// matching [listings]. Returns true if any listing was updated.
+  static bool mergeFarmerProfile(List<CropData> listings, FarmerPublicProfile profile) {
+    var updated = false;
+    final byListingId = <String, CropData>{};
+    final byCalendarId = <String, CropData>{};
+    for (final pCrop in profile.listings) {
+      if (pCrop.listingId != null) byListingId[pCrop.listingId!] = pCrop;
+      if (pCrop.calendarId != null) byCalendarId[pCrop.calendarId!] = pCrop;
+    }
+
+    for (final crop in listings) {
+      if (crop.farmerId != profile.farmerId) continue;
+
+      if (crop.farmerName == null && profile.name != null) {
+        crop.farmerName = profile.name;
+        updated = true;
+      }
+      if (crop.farmerPhotoUrl == null && profile.photoUrl != null) {
+        crop.farmerPhotoUrl = profile.photoUrl;
+        updated = true;
+      }
+      if (profile.fromServer && crop.farmerVerified != profile.isVerified) {
+        crop.farmerVerified = profile.isVerified;
+        updated = true;
+      }
+
+      final match = (crop.listingId != null ? byListingId[crop.listingId!] : null) ??
+          (crop.calendarId != null ? byCalendarId[crop.calendarId!] : null);
+
+      if (match != null) {
+        if (crop.farmName == null && match.farmName != null) {
+          crop.farmName = match.farmName;
+          updated = true;
+        }
+        if (crop.farmLocation == null && match.farmLocation != null) {
+          crop.farmLocation = match.farmLocation;
+          updated = true;
+        }
+        if (crop.farmPhotoUrl == null && match.farmPhotoUrl != null) {
+          crop.farmPhotoUrl = match.farmPhotoUrl;
+          updated = true;
+        }
+        if (!crop.hasHarvestDate && match.hasHarvestDate) {
+          crop.hasHarvestDate = true;
+          crop.harvestDate = match.harvestDate;
+          updated = true;
+        }
+        if (crop.harvestEndDate == null && match.harvestEndDate != null) {
+          crop.harvestEndDate = match.harvestEndDate;
+          updated = true;
+        }
+        if (crop.harvestPeriod.isEmpty && match.harvestPeriod.isNotEmpty) {
+          crop.harvestPeriod = match.harvestPeriod;
+          updated = true;
+        }
+        if (!crop.hasPlantingDate && match.hasPlantingDate) {
+          crop.hasPlantingDate = true;
+          crop.plantingDate = match.plantingDate;
+          updated = true;
+        }
+        if (crop.landPreparationDate == null && match.landPreparationDate != null) {
+          crop.landPreparationDate = match.landPreparationDate;
+          updated = true;
+        }
+        if (crop.expectedQuantityKg == null && match.expectedQuantityKg != null) {
+          crop.expectedQuantityKg = match.expectedQuantityKg;
+          updated = true;
+        }
+        if (crop.growthStage.isEmpty && match.growthStage.isNotEmpty) {
+          crop.growthStage = match.growthStage;
+          crop.growthStageUpdatedOn ??= match.growthStageUpdatedOn;
+          updated = true;
+        }
+        if (crop.stagePhotos.isEmpty && match.stagePhotos.isNotEmpty) {
+          crop.stagePhotos = match.stagePhotos;
+          updated = true;
+        }
+      }
+
+      if (crop.farmLocation == null && profile.location != null) {
+        crop.farmLocation = profile.location;
+        updated = true;
+      }
+      if (crop.farmName == null && profile.farms.isNotEmpty && profile.farms.first.name != null) {
+        crop.farmName = profile.farms.first.name;
+        updated = true;
+      }
+      if (crop.farmPhotoUrl == null && profile.farms.isNotEmpty && profile.farms.first.photoUrl != null) {
+        crop.farmPhotoUrl = profile.farms.first.photoUrl;
+        updated = true;
+      }
+    }
+    return updated;
+  }
+
+  /// Merges [profile] into [lastMarketplaceListings] and notifies listeners
+  /// if any listing gained new details (e.g. harvest dates or location).
+  static void applyProfileToLastListings(FarmerPublicProfile profile) {
+    if (_lastMarketplaceListings.isEmpty) return;
+    if (mergeFarmerProfile(_lastMarketplaceListings, profile)) {
+      marketplaceFeedVersion.value++;
+    }
   }
 
   /// Goes up after every successful [loadMarketplaceListings], so a screen
@@ -703,12 +845,35 @@ class CropService {
     crop.stockQuantity = crop.availableKg.floor();
 
     // Calendar: the farmer-side calendar uses planting_start / harvesting_*.
-    final DateTime? harvest = _parseDay(flat['expected_harvest_date']) ??
-        _parseDay(flat['harvest_date']) ??
+    // Exact dates are checked before expected_harvest_month so a month string
+    // never shadows an exact day when both are present.
+    final DateTime? harvest = _firstDay(flat, const [
+          'harvesting_start',
+          'expected_harvest_date',
+          'harvest_date',
+          'harvest_start',
+          'harvest_start_date',
+          'harvesting_start_date',
+          'estimated_harvest_date',
+          'estimated_harvest_start',
+          'expected_harvest_start',
+        ]) ??
         _parseMonth(flat['expected_harvest_month'], _nonEmpty(flat['harvest_period'])) ??
-        _parseDay(flat['harvesting_start']) ??
-        _parseDay(flat['harvesting_end']);
-    final DateTime? planting = _parseDay(flat['planting_date']) ?? _parseDay(flat['planting_start']);
+        _firstDay(flat, const [
+          'harvesting_end',
+          'harvest_end_date',
+          'harvest_end',
+          'harvesting_end_date',
+          'estimated_harvest_end',
+          'expected_harvest_end',
+        ]);
+    final DateTime? planting = _firstDay(flat, const [
+      'planting_start',
+      'planting_date',
+      'planting_start_date',
+      'planted_date',
+      'planted_on',
+    ]);
 
     crop.hasHarvestDate = harvest != null;
     if (harvest != null) crop.harvestDate = harvest;
@@ -719,8 +884,20 @@ class CropService {
     crop.expectedQuantityKg = _firstDouble(flat, const ['expected_quantity_kg', 'expected_yield_kg']);
 
     // Rest of the calendar (nested "calendar" keys are flattened above).
-    crop.landPreparationDate = _parseDay(flat['land_preparation_start']) ?? _parseDay(flat['land_preparation_date']);
-    final harvestEnd = _parseDay(flat['harvesting_end']) ?? _parseDay(flat['harvest_end_date']);
+    crop.landPreparationDate = _firstDay(flat, const [
+      'land_preparation_start',
+      'land_preparation_date',
+      'land_prep_start',
+      'land_prep_date',
+    ]);
+    final harvestEnd = _firstDay(flat, const [
+      'harvesting_end',
+      'harvest_end_date',
+      'harvest_end',
+      'harvesting_end_date',
+      'estimated_harvest_end',
+      'expected_harvest_end',
+    ]);
     crop.harvestEndDate = (harvest != null && harvestEnd != null && harvestEnd.isAfter(harvest)) ? harvestEnd : null;
 
     // Farmer and farm. "farmer": {farmer_id, first_name, last_name,
@@ -750,16 +927,38 @@ class CropService {
     return crop;
   }
 
+  static const List<String> _calendarKeys = [
+    'calendar',
+    'crop_calendar',
+    'crop_calendars',
+    'calendars',
+    'listing_calendar',
+    'schedule',
+    'harvest_schedule',
+  ];
+
   /// calendar_id (or id) of a nested calendar, under the same keys
   /// [_flattenListing] lifts the dates from.
   static String? _nestedCalendarId(Map<String, dynamic> item) {
-    for (final key in const ['calendar', 'crop_calendar', 'schedule']) {
-      var nested = item[key];
-      if (nested is List && nested.isNotEmpty) nested = nested.first;
-      if (nested is Map) {
-        final id = _nonEmpty(nested['calendar_id'] ?? nested['id']);
-        if (id != null) return id;
+    final nestedCrop = _mapOf(item['crop']);
+    for (final src in [item, ?nestedCrop]) {
+      for (final key in _calendarKeys) {
+        var nested = src[key];
+        if (nested is List && nested.isNotEmpty) nested = nested.first;
+        if (nested is Map) {
+          final id = _nonEmpty(nested['calendar_id'] ?? nested['id']);
+          if (id != null) return id;
+        }
       }
+    }
+    return null;
+  }
+
+  /// First valid date parsed from [keys] in [json].
+  static DateTime? _firstDay(Map<String, dynamic> json, List<String> keys) {
+    for (final key in keys) {
+      final parsed = _parseDay(json[key]);
+      if (parsed != null) return parsed;
     }
     return null;
   }
@@ -814,19 +1013,44 @@ class CropService {
     return '${ApiConstants.baseUrl}${raw.startsWith('/') ? '' : '/'}$raw';
   }
 
+  static void _mergeNonEmpty(Map<String, dynamic> target, Map source) {
+    source.forEach((rawKey, value) {
+      if (rawKey == null) return;
+      final key = rawKey.toString();
+      if (value == null) return;
+      if (value is String && value.trim().isEmpty) return;
+      target[key] = value;
+    });
+  }
+
   /// Lifts nested crop / calendar objects to the top level so [_fromJson]
-  /// finds their fields. Keys already on the listing win.
+  /// finds their fields. Top-level non-null values win, and null/empty
+  /// outer placeholders never wipe out nested dates.
   static Map<String, dynamic> _flattenListing(Map<String, dynamic> item) {
     final merged = <String, dynamic>{};
-    for (final key in const ['crop', 'calendar', 'crop_calendar', 'schedule']) {
-      final nested = item[key];
-      if (nested is Map<String, dynamic>) {
-        merged.addAll(nested);
-      } else if (nested is List && nested.isNotEmpty && nested.first is Map<String, dynamic>) {
-        merged.addAll(nested.first as Map<String, dynamic>);
+
+    void liftNested(dynamic nested) {
+      if (nested is Map) {
+        _mergeNonEmpty(merged, nested);
+      } else if (nested is List && nested.isNotEmpty && nested.first is Map) {
+        _mergeNonEmpty(merged, nested.first as Map);
       }
     }
-    merged.addAll(item);
+
+    final nestedCrop = item['crop'];
+    if (nestedCrop is Map) {
+      _mergeNonEmpty(merged, nestedCrop);
+      for (final key in _calendarKeys) {
+        liftNested(nestedCrop[key]);
+      }
+    } else {
+      liftNested(nestedCrop);
+    }
+
+    for (final key in _calendarKeys) {
+      liftNested(item[key]);
+    }
+    _mergeNonEmpty(merged, item);
     return merged;
   }
 

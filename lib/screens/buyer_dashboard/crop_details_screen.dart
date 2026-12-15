@@ -267,12 +267,26 @@ class _Header extends StatelessWidget {
               text: stockText,
               color: (crop.hasAvailableKg && crop.availableKg > 0) ? null : Colors.red[700],
             ),
-            // When a pre-order's harvest comes ("On sale" is the badge above).
-            if (days != null && days > 0 && status != CropStatus.ready)
+            // Show the harvest date clearly at the top of the crop page.
+            if (crop.hasHarvestDate) ...[
               _FactChip(
-                icon: Icons.hourglass_bottom,
-                text: 'Harvest ${BuyerFormat.relativeDays(days)}',
-                color: SaleStatusBadge.preOrderText,
+                icon: Icons.event_outlined,
+                text: crop.harvestEndDate != null
+                    ? 'Harvest ${BuyerFormat.shortDate(crop.harvestDate)} – ${BuyerFormat.date(crop.harvestEndDate!)}'
+                    : 'Harvest ${BuyerFormat.date(crop.harvestDate)}',
+                color: status == CropStatus.ready ? BuyerColors.verified : SaleStatusBadge.preOrderText,
+              ),
+              if (days != null && days > 0 && status != CropStatus.ready)
+                _FactChip(
+                  icon: Icons.hourglass_bottom,
+                  text: 'Harvest ${BuyerFormat.relativeDays(days)}',
+                  color: SaleStatusBadge.preOrderText,
+                ),
+            ] else
+              _FactChip(
+                icon: Icons.event_busy_outlined,
+                text: 'Harvest date not set',
+                color: Colors.red[700],
               ),
             if (inCartKg > 0)
               _FactChip(
@@ -530,7 +544,7 @@ class _CalendarCard extends StatelessWidget {
                 const Text('No schedule shared yet', style: TextStyle(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 2),
                 Text(
-                  "The farmer hasn't posted planting or harvest dates for this crop. You can still order the listed stock.",
+                  "The farmer hasn't posted a harvest date for this crop yet. Ordering opens once a harvest date is set.",
                   style: TextStyle(color: Colors.grey[600], fontSize: 12.5, height: 1.35),
                 ),
               ],
@@ -979,18 +993,19 @@ class _DeliveryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final estimate = estimateForCrop(crop, chosenDate: pickedDate);
     final earliest = earliestDeliveryDate(crop);
+    final latest = latestDeliveryDate(crop);
     final limitedByHarvest = earliest.isAfter(serverToday());
 
     final String hint;
-    if (pickedDate != null && isTooEarlyForDelivery(crop, pickedDate!)) {
-      // The date passed, or the farmer moved the harvest later.
-      hint = 'This date is too early now. Pick ${BuyerFormat.date(earliest)} or later in your cart.';
+    if (pickedDate != null && isOutsideDeliveryWindow(crop, pickedDate!)) {
+      // The date passed, or falls outside the harvest/estimated window.
+      hint = 'This date is outside the harvest window. Pick between ${BuyerFormat.date(earliest)} and ${BuyerFormat.date(latest)} in your cart.';
     } else if (pickedDate != null) {
-      hint = 'You can change it in your cart.';
+      hint = 'You can change it in your cart (${BuyerFormat.shortDate(earliest)} – ${BuyerFormat.date(latest)}).';
     } else if (limitedByHarvest) {
-      hint = 'You can pick your own date in the cart, from the harvest day (${BuyerFormat.date(earliest)}) on.';
+      hint = 'You can pick a date in the cart from ${BuyerFormat.date(earliest)} to ${BuyerFormat.date(latest)}.';
     } else {
-      hint = 'You can pick your own delivery date in the cart.';
+      hint = 'You can pick a delivery date in the cart (${BuyerFormat.shortDate(earliest)} – ${BuyerFormat.date(latest)}).';
     }
 
     return _Card(

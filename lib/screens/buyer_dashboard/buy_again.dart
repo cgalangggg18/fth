@@ -258,6 +258,8 @@ String _unavailableText(CropData crop) {
       return '$name is sold out right now.';
     case 'Stock not set':
       return 'The farmer hasn\'t set the available stock for $name yet.';
+    case 'No harvest date':
+      return '$name has no estimated harvest date set yet, so it can\'t be ordered.';
     default:
       return '$name can\'t be ordered right now.';
   }

@@ -193,4 +193,65 @@ void main() {
     expect(profile.farms.single.location, 'Brgy. Balucuc, Apalit, Pampanga');
     expect(profile.listings.single.harvestDate, DateTime(2027, 1, 10));
   });
+
+  test('null or empty top-level date keys do not wipe nested calendar harvest dates', () {
+    final crop = CropService.parseMarketplaceListing({
+      ...today(),
+      'harvesting_start': null,
+      'expected_harvest_date': '',
+      'harvest_date': null,
+      'calendar': {
+        'calendar_id': 18,
+        'harvesting_start': '2027-01-10',
+        'harvesting_end': '2027-01-20',
+      },
+    });
+    expect(crop.hasHarvestDate, isTrue);
+    expect(crop.harvestDate, DateTime(2027, 1, 10));
+    expect(crop.harvestEndDate, DateTime(2027, 1, 20));
+  });
+
+  test('calendar nested inside crop and exact date over month fallback are read', () {
+    final crop = CropService.parseMarketplaceListing({
+      ...today(),
+      'expected_harvest_month': '2027-01',
+      'crop': {
+        'crop_id': 9,
+        'calendar': {
+          'calendar_id': 18,
+          'harvesting_start': '2027-01-10',
+          'harvesting_end': '2027-01-18',
+          'planting_start': '2026-10-01',
+        },
+      },
+    });
+    expect(crop.hasHarvestDate, isTrue);
+    expect(crop.harvestDate, DateTime(2027, 1, 10));
+    expect(crop.harvestEndDate, DateTime(2027, 1, 18));
+    expect(crop.hasPlantingDate, isTrue);
+    expect(crop.plantingDate, DateTime(2026, 10, 1));
+  });
+
+  test('mergeFarmerProfile fills missing harvest dates, farmer name and location on feed listings', () {
+    final bareFeedListing = CropService.parseMarketplaceListing(today());
+    expect(bareFeedListing.hasHarvestDate, isFalse);
+    expect(bareFeedListing.farmerName, isNull);
+    expect(bareFeedListing.farmLocation, isNull);
+
+    final profile = FarmerPublicProfile.fromJson('83', {
+      'farmer_id': 83,
+      'first_name': 'Juan',
+      'last_name': 'Dela Cruz',
+      'farm': withFarmerInfo()['farm'],
+      'listings': [withFarmerInfo()],
+    });
+
+    final changed = CropService.mergeFarmerProfile([bareFeedListing], profile);
+    expect(changed, isTrue);
+    expect(bareFeedListing.farmerName, 'Juan Dela Cruz');
+    expect(bareFeedListing.farmLocation, 'Brgy. Balucuc, Apalit, Pampanga');
+    expect(bareFeedListing.hasHarvestDate, isTrue);
+    expect(bareFeedListing.harvestDate, DateTime(2027, 1, 10));
+    expect(bareFeedListing.harvestEndDate, DateTime(2027, 1, 20));
+  });
 }

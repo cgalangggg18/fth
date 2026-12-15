@@ -87,8 +87,10 @@ class _BuyerFarmerProfileScreenState extends State<BuyerFarmerProfileScreen> {
       FarmerPublicProfile? profile = await BuyerFarmerService.loadProfile(widget.farmerId);
       if (profile != null) {
         // Newer than the feed's copies: the crop page and the cart use
-        // these until the feed is reloaded.
+        // these until the feed is reloaded. Also copy any newly learned
+        // farmer / harvest details onto the cached feed.
         markNewerThanFeed(profile.listings);
+        CropService.applyProfileToLastListings(profile);
       } else {
         // No profile endpoint on this server (or no data): use the feed.
         var all = CropService.lastMarketplaceListings;

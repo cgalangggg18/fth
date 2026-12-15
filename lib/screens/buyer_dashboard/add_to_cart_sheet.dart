@@ -357,9 +357,9 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                 ],
               ),
             ),
-            // The date picked in the cart has passed, or the farmer moved
-            // the harvest after it (the crop page says the same).
-            if (picked != null && isTooEarlyForDelivery(crop, picked))
+            // The date picked in the cart falls outside the harvest/estimated
+            // window (the crop page says the same).
+            if (picked != null && isOutsideDeliveryWindow(crop, picked))
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(
@@ -369,8 +369,9 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Your delivery date ${BuyerFormat.date(picked)} is too early now. '
-                        'Pick ${BuyerFormat.date(earliestDeliveryDate(crop))} or later in your cart.',
+                        'Your delivery date ${BuyerFormat.date(picked)} is outside the harvest window. '
+                        'Pick between ${BuyerFormat.date(earliestDeliveryDate(crop))} and '
+                        '${BuyerFormat.date(latestDeliveryDate(crop))} in your cart.',
                         style: TextStyle(color: Colors.red[800], fontSize: 12.5),
                       ),
                     ),
