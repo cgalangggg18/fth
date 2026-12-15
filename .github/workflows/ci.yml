@@ -1,0 +1,34 @@
+name: Analyze and test
+
+# Runs on every push and every pull request, on all branches.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          # Same version the app is developed with. Change it here when
+          # the team upgrades Flutter.
+          flutter-version: '3.41.7'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # Fails on analyzer errors and warnings. Infos (style hints) are
+      # shown in the log but do not fail the build.
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run tests
+        run: flutter test
