@@ -5,8 +5,7 @@ import '../../localization/app_localizations.dart';
 import '../../providers/logistics_registration_provider.dart';
 import 'drivers_details_screen.dart';
 import 'company_details_screen.dart';
-import '../../services/auth_service.dart';
-import '../farmer_signup/mailbox_verification_screen.dart';
+import '../../widgets/sign_up_back_guard.dart';
 
 class LogisticsAccountDetailsScreen extends StatefulWidget {
   const LogisticsAccountDetailsScreen({super.key});
@@ -23,12 +22,28 @@ class _LogisticsAccountDetailsScreenState extends State<LogisticsAccountDetailsS
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   
-  final _authService = AuthService();
-  bool _isLoading = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _isCompany = true;
   final Color _primaryColor = const Color(0xFF03A9F4);
+
+  @override
+  void initState() {
+    super.initState();
+    // A new sign-up starts here. Clear what the last person on this phone
+    // typed and the document photos they took, so they are never sent
+    // with this new account.
+    Provider.of<LogisticsRegistrationProvider>(context, listen: false).reset(notify: false);
+  }
+
+  /// True once something was typed, so Back asks before leaving the sign-up.
+  bool _hasTypedSomething() => [
+        _phoneController,
+        _emailController,
+        _usernameController,
+        _passwordController,
+        _confirmPasswordController,
+      ].any((c) => c.text.isNotEmpty);
 
   @override
   void dispose() {
@@ -45,7 +60,15 @@ class _LogisticsAccountDetailsScreenState extends State<LogisticsAccountDetailsS
     final l10n = AppLocalizations.of(context)!;
     final provider = Provider.of<LogisticsRegistrationProvider>(context, listen: false);
 
-    return Scaffold(
+    // First sign-up step: Back leaves the whole sign-up, so it asks first
+    // when something was typed.
+    return SignUpBackGuard(
+      hasUnsavedInput: _hasTypedSomething,
+      title: SignUpBackGuard.leaveSignUpTitle,
+      message: SignUpBackGuard.leaveSignUpMessage,
+      leaveLabel: 'Leave',
+      color: _primaryColor,
+      child: Scaffold(
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -63,7 +86,8 @@ class _LogisticsAccountDetailsScreenState extends State<LogisticsAccountDetailsS
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: IconButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.maybePop(context),
+                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                     icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
                   ),
                 ),
@@ -172,6 +196,7 @@ class _LogisticsAccountDetailsScreenState extends State<LogisticsAccountDetailsS
                           obscureText: _obscurePassword,
                           suffixIcon: IconButton(
                             icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
+                            tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                             onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                           ),
                         ),
@@ -182,12 +207,13 @@ class _LogisticsAccountDetailsScreenState extends State<LogisticsAccountDetailsS
                           obscureText: _obscureConfirmPassword,
                           suffixIcon: IconButton(
                             icon: Icon(_obscureConfirmPassword ? Icons.visibility_off : Icons.visibility),
+                            tooltip: _obscureConfirmPassword ? 'Show password' : 'Hide password',
                             onPressed: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
                           ),
                         ),
                         const SizedBox(height: 40),
                         ElevatedButton(
-                          onPressed: _isLoading ? null : () {
+                          onPressed: () {
                             if (_formKey.currentState!.validate()) {
                               provider.setRegistrationType(isCompany: _isCompany);
                               provider.updateAccountDetails(
@@ -215,12 +241,11 @@ class _LogisticsAccountDetailsScreenState extends State<LogisticsAccountDetailsS
                             minimumSize: const Size(double.infinity, 56),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
-                          child: _isLoading
-                            ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                            : Text(
-                                l10n.translate('continue_caps'),
-                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-                              ),
+                          // Nothing is sent to the server here, so no loading spinner.
+                          child: Text(
+                            l10n.translate('continue_caps'),
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                          ),
                         ),
                         const SizedBox(height: 20),
                       ],
@@ -231,6 +256,7 @@ class _LogisticsAccountDetailsScreenState extends State<LogisticsAccountDetailsS
             ],
           ),
         ),
+      ),
       ),
     );
   }

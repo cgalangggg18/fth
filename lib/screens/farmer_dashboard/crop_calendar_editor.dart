@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/listing_management_service.dart';
 import '../../utils/crop_growth.dart';
 import 'crop_sheet_common.dart';
+import 'form_back_guard.dart';
 
 /// "Calendar" tab of the crop detail sheet: loads the listing's crop calendar
 /// and lets the farmer edit it. Only changed keys are sent (PATCH).
@@ -644,16 +645,22 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
       children = _buildForm();
     }
 
-    return RefreshIndicator(
-      color: kSheetGreen,
-      onRefresh: _refresh,
-      child: Form(
-        key: _formKey,
-        onChanged: () => setState(() => _saveError = null),
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-          children: children,
+    // Closing the crop sheet (Back, X or a tap outside) asks first when the
+    // calendar has unsaved changes, even from another tab.
+    return FormBackGuard(
+      saving: _saving,
+      hasChanges: () => _isDirty,
+      child: RefreshIndicator(
+        color: kSheetGreen,
+        onRefresh: _refresh,
+        child: Form(
+          key: _formKey,
+          onChanged: () => setState(() => _saveError = null),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            children: children,
+          ),
         ),
       ),
     );
@@ -675,8 +682,8 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
             SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Buyers see this crop as Upcoming before planting, Growing until harvest, '
-                'and Ready from the harvest date, based on the dates below. Dates go in order '
+                'Buyers see this crop as Pre-order until the harvest date below (or until you add '
+                'a Harvesting growth photo), and On sale from then on. Dates go in order '
                 '(land preparation, planting, then harvest), and new dates can\'t be in the past.',
                 style: TextStyle(fontSize: 12, color: kSheetGreenDark),
               ),

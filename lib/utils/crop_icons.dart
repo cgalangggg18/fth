@@ -121,7 +121,7 @@ class CropIcons {
     (['white onion', 'yellow onion', 'sibuyas puti', 'puting sibuyas', 'sibuyas bombay', 'bombay'],
         CropIconData(emoji: '🧅', icon: Icons.circle_outlined, color: Color(0xFFC8A165), label: 'White onion')),
     (['onion', 'sibuyas', 'shallot', 'lasona'],
-        CropIconData(emoji: '🌰', icon: Icons.circle, color: Color(0xFFAD1457), label: 'Red onion')),
+        CropIconData(emoji: '🧅', icon: Icons.circle, color: Color(0xFFAD1457), label: 'Red onion')),
     (['garlic', 'bawang'],
         CropIconData(emoji: '🧄', icon: Icons.circle_outlined, color: Color(0xFF78909C), label: 'Garlic')),
     (['eggplant', 'talong', 'aubergine', 'brinjal'],

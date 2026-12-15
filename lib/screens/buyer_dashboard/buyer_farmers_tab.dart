@@ -4,7 +4,6 @@ import '../../providers/cart_provider.dart';
 import '../../services/buyer_saved_farmers.dart';
 import '../../services/crop_service.dart';
 import '../../utils/crop_icons.dart';
-import '../../utils/crop_status.dart';
 import 'add_to_cart_sheet.dart';
 import 'buyer_farmer_profile_screen.dart';
 import 'buyer_messages.dart';
@@ -859,7 +858,6 @@ class _CropTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = CropStatusResolver.of(crop);
     final description = crop.buyerDescription;
     final unavailable = CartProvider.unavailableLabel(crop);
 
@@ -895,12 +893,8 @@ class _CropTile extends StatelessWidget {
                       style: TextStyle(color: Colors.grey[600], fontSize: 12),
                     ),
                   const SizedBox(height: 6),
-                  // Shrinks instead of overflowing at large text sizes.
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: CropStatusBadge(status: status),
-                  ),
+                  // On sale / Pre-order; shrinks to fit at large text sizes.
+                  SaleStatusBadge(crop: crop, compact: true),
                 ],
               ),
             ),
@@ -926,7 +920,7 @@ class _CropTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: unavailable != null ? Colors.red[700] : Colors.grey[600],
-                            fontSize: 11.5,
+                            fontSize: 12,
                           ),
                         ),
                       ],
@@ -961,17 +955,24 @@ class _AddToCartCircle extends StatelessWidget {
         // Blocked listings still open the sheet, which explains why.
         onTap: () => showAddToCartSheet(context, crop),
         radius: 24,
-        child: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: blocked ? Colors.grey[200] : (inCart ? BuyerColors.orange : BuyerColors.cream),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(
-            blocked ? Icons.block : (inCart ? Icons.shopping_cart : Icons.add_shopping_cart),
-            color: blocked ? Colors.grey : (inCart ? Colors.white : BuyerColors.orange),
-            size: 19,
+        // A 48 px area to tap; the circle keeps its size.
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: blocked ? Colors.grey[200] : (inCart ? BuyerColors.orange : BuyerColors.cream),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                blocked ? Icons.block : (inCart ? Icons.shopping_cart : Icons.add_shopping_cart),
+                color: blocked ? Colors.grey : (inCart ? Colors.white : BuyerColors.orange),
+                size: 19,
+              ),
+            ),
           ),
         ),
       ),

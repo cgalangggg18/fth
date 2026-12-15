@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/logistics_registration_provider.dart';
-import 'company_details_screen.dart';
+import '../../widgets/sign_up_back_guard.dart';
 import 'driver_documents_screen.dart';
 
 class VehicleDetailsScreen extends StatefulWidget {
@@ -24,6 +24,17 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   final Color _primaryColor = const Color(0xFF03A9F4);
 
+  /// True once something was typed or picked here.
+  bool _hasTypedSomething() => [
+        _vehicleTypeController,
+        _vehicleModelController,
+        _vehicleBrandController,
+        _yearModelController,
+        _plateNumberController,
+        _vinController,
+        _maxLoadCapacityController,
+      ].any((c) => c.text.trim().isNotEmpty);
+
   @override
   void dispose() {
     _vehicleTypeController.dispose();
@@ -43,13 +54,19 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
     final isCompany = provider.model.isCompany;
     final totalSteps = isCompany ? 5 : 4;
 
-    return Scaffold(
+    // Back goes to the previous step (it keeps its details). It asks first
+    // when something was typed here.
+    return SignUpBackGuard(
+      hasUnsavedInput: _hasTypedSomething,
+      color: _primaryColor,
+      child: Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () => Navigator.pop(context),
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
           '${l10n.translate('step_x_of_y').replaceAll('{current}', '3').replaceAll('{total}', totalSteps.toString())} . ${l10n.translate('vehicle_details')}',
@@ -114,13 +131,14 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               const SizedBox(height: 16),
               Center(
                 child: TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => Navigator.maybePop(context),
                   child: Text(l10n.translate('cancel'), style: const TextStyle(color: Colors.grey)),
                 ),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

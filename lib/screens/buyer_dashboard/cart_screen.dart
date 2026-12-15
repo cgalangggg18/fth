@@ -6,8 +6,9 @@ import '../../models/cart_item.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/order_provider.dart';
 import '../../services/buyer_order_service.dart';
+import '../../services/crop_service.dart' show CropService, MarketplaceException;
 import '../../services/listing_management_service.dart' show apiDate;
-import '../../utils/crop_status.dart';
+import '../../utils/delivery_estimate.dart';
 import 'add_to_cart_sheet.dart';
 import 'buyer_session.dart';
 import 'listing_names.dart';
@@ -30,18 +31,29 @@ class _LineResult {
   final bool placed;
   final String message;
 
-  const _LineResult({required this.name, required this.kg, required this.placed, required this.message});
+  /// Estimated delivery of a placed line ("Jan 12–14, 2027"), if known.
+  final String? delivery;
+
+  const _LineResult({
+    required this.name,
+    required this.kg,
+    required this.placed,
+    required this.message,
+    this.delivery,
+  });
 }
 
-/// Earliest delivery date the server accepts. It refuses dates before its
-/// own today, and it runs on UTC, so this is the later of the phone's date
-/// and the UTC date (in the Philippines that is simply today).
-DateTime _earliestDeliveryDate() {
-  final now = DateTime.now();
-  final local = DateUtils.dateOnly(now);
-  final utc = now.toUtc();
-  final server = DateTime(utc.year, utc.month, utc.day);
-  return server.isAfter(local) ? server : local;
+/// Why [item]'s delivery date can't be used any more (it has passed, or it
+/// is before the farmer's harvest), or null when it is fine or not set.
+String? _tooEarlyDateMessage(CartItem item) {
+  final date = item.deliveryDate;
+  if (date == null || !isTooEarlyForDelivery(item.crop, date)) return null;
+  final earliest = BuyerFormat.date(earliestDeliveryDate(item.crop));
+  if (date.isBefore(serverToday())) {
+    return 'The delivery date ${BuyerFormat.date(date)} has passed. Pick $earliest or later, or clear it.';
+  }
+  return 'The delivery date ${BuyerFormat.date(date)} is before the farmer\'s harvest. '
+      'Pick $earliest or later, or clear it.';
 }
 
 class _CartScreenState extends State<CartScreen> {
@@ -171,7 +183,11 @@ class _CartScreenState extends State<CartScreen> {
           kg: kg,
           placed: true,
           message: res.outcome == OrderCreateOutcome.replayed ? 'Already placed earlier$ref.' : 'Placed$ref.',
+          delivery: estimateForCrop(item.crop, chosenDate: item.deliveryDate)?.label,
         ));
+        // Buying the last kg takes the listing out of the feed; the Orders
+        // tab still needs its name and harvest date.
+        SeenListings.remember([item.crop]);
         cart.removeItem(listingId);
         continue;
       }
@@ -201,7 +217,12 @@ class _CartScreenState extends State<CartScreen> {
     });
 
     final placedCount = results.where((r) => r.placed).length;
-    if (placedCount > 0) unawaited(orders.refresh());
+    if (placedCount > 0) {
+      // The Orders tab shows the new orders, and every listing screen the
+      // stock that is left now.
+      unawaited(orders.refresh());
+      unawaited(reloadFeedAfterStockChange());
+    }
 
     await _showSummary(results, remaining: cart.itemCount);
     if (!mounted) return;
@@ -299,6 +320,11 @@ class _CartScreenState extends State<CartScreen> {
                                 color: r.placed ? Colors.grey[700] : Colors.red[800],
                               ),
                             ),
+                            if (r.placed && r.delivery != null)
+                              Text(
+                                'Estimated delivery: ${r.delivery}',
+                                style: const TextStyle(fontSize: 13, color: Colors.black87, fontWeight: FontWeight.w600),
+                              ),
                           ],
                         ),
                       ),
@@ -336,7 +362,9 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   Future<void> _pickDate(CartItem item, DateTime? suggestion) async {
-    final first = _earliestDeliveryDate();
+    // Days before today, or before the farmer's harvest, can't be picked.
+    final first = earliestDeliveryDate(item.crop);
+    final fromHarvest = first.isAfter(serverToday());
     final last = DateTime(first.year + 2, first.month, first.day);
     // showDatePicker asserts if initialDate is outside first..last.
     var initial = item.deliveryDate ?? suggestion ?? first;
@@ -348,10 +376,56 @@ class _CartScreenState extends State<CartScreen> {
       initialDate: initial,
       firstDate: first,
       lastDate: last,
-      helpText: 'Requested delivery date',
+      // Short, so it fits the picker's one-line header.
+      helpText: fromHarvest ? 'Delivery from ${BuyerFormat.shortDate(first)} (harvest)' : 'Requested delivery date',
     );
     if (picked == null || !mounted) return;
     _setDeliveryDate(cart, item.listingId, picked);
+  }
+
+  /// Pull to refresh: the latest price and stock of every cart line, and
+  /// the delivery companies again if they didn't load.
+  Future<void> _refreshCart() async {
+    if (_placing) return;
+    final cart = Provider.of<CartProvider>(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      cart.syncWithListings(await CropService.loadMarketplaceListings());
+    } catch (e) {
+      if (!mounted) return;
+      if (e is MarketplaceException && e.needsLogin) {
+        await BuyerSession.showSessionExpired(context, message: e.message);
+        return;
+      }
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(e is MarketplaceException ? e.message : 'Couldn\'t check the latest prices. Please try again.'),
+        ));
+    }
+    if (mounted && (_companies == null || _companiesError != null)) await _loadCompanies();
+  }
+
+  /// Removes a line and offers "Undo" for a few seconds, so one wrong tap
+  /// doesn't lose the kg and the delivery date the buyer entered.
+  void _removeLine(CartProvider cart, CartItem item) {
+    final index = cart.lines.indexOf(item);
+    final removed = cart.removeItem(item.listingId);
+    if (removed == null) return;
+    setState(() => _lineErrors.remove(item.listingId));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('Removed ${removed.crop.buyerDisplayName} from your cart.'),
+        duration: const Duration(seconds: 6),
+        // A SnackBar with an action would otherwise stay until it is closed.
+        persist: false,
+        action: SnackBarAction(
+          label: 'UNDO',
+          textColor: Colors.orange[200],
+          onPressed: () => cart.restoreItem(removed, index: index),
+        ),
+      ));
   }
 
   /// Saves the line's delivery date and drops its old date error.
@@ -360,17 +434,17 @@ class _CartScreenState extends State<CartScreen> {
     if (_lineErrors.containsKey(listingId)) setState(() => _lineErrors.remove(listingId));
   }
 
-  /// The server refuses delivery dates in the past. A date picked earlier
-  /// may have passed since, so check every line before sending anything.
-  /// Returns false (and marks the lines) when a date must be changed.
+  /// The server refuses delivery dates in the past, and a date before the
+  /// harvest can't be met. A date picked earlier may have passed since, or
+  /// the farmer may have moved the harvest, so check every line before
+  /// sending anything. Returns false (and marks the lines) when a date must
+  /// be changed.
   bool _deliveryDatesStillValid(List<CartItem> lines) {
-    final earliest = _earliestDeliveryDate();
-    final passed = lines.where((l) => l.deliveryDate != null && l.deliveryDate!.isBefore(earliest)).toList();
-    if (passed.isEmpty) return true;
+    final tooEarly = lines.where((l) => _tooEarlyDateMessage(l) != null).toList();
+    if (tooEarly.isEmpty) return true;
     setState(() {
-      for (final line in passed) {
-        _lineErrors[line.listingId] =
-            'The delivery date ${BuyerFormat.date(line.deliveryDate!)} has passed. Pick a new date or clear it.';
+      for (final line in tooEarly) {
+        _lineErrors[line.listingId] = _tooEarlyDateMessage(line)!;
       }
     });
     ScaffoldMessenger.of(context)
@@ -421,30 +495,33 @@ class _CartScreenState extends State<CartScreen> {
             : Column(
                 children: [
                   Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                      children: [
-                        for (final item in lines)
-                          _CartLineTile(
-                            key: ValueKey(item.listingId),
-                            item: item,
-                            enabled: !_placing,
-                            errorMessage: _lineErrors[item.listingId],
-                            onQuantity: (kg) {
-                              cart.updateQuantity(item.listingId, kg);
-                              if (_lineErrors.containsKey(item.listingId)) {
-                                setState(() => _lineErrors.remove(item.listingId));
-                              }
-                            },
-                            onRemove: () {
-                              setState(() => _lineErrors.remove(item.listingId));
-                              cart.removeItem(item.listingId);
-                            },
-                            onPickDate: (suggestion) => _pickDate(item, suggestion),
-                            onSetDate: (date) => _setDeliveryDate(cart, item.listingId, date),
-                          ),
-                        _buildDeliveryCompanySection(),
-                      ],
+                    // Pull down to check the latest price and stock.
+                    child: RefreshIndicator(
+                      color: BuyerColors.orange,
+                      onRefresh: _refreshCart,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                        children: [
+                          for (final item in lines)
+                            _CartLineTile(
+                              key: ValueKey(item.listingId),
+                              item: item,
+                              enabled: !_placing,
+                              errorMessage: _lineErrors[item.listingId],
+                              onQuantity: (kg) {
+                                cart.updateQuantity(item.listingId, kg);
+                                if (_lineErrors.containsKey(item.listingId)) {
+                                  setState(() => _lineErrors.remove(item.listingId));
+                                }
+                              },
+                              onRemove: () => _removeLine(cart, item),
+                              onPickDate: (suggestion) => _pickDate(item, suggestion),
+                              onSetDate: (date) => _setDeliveryDate(cart, item.listingId, date),
+                            ),
+                          _buildDeliveryCompanySection(),
+                        ],
+                      ),
                     ),
                   ),
                   _buildSummary(cart),
@@ -536,6 +613,45 @@ class _CartScreenState extends State<CartScreen> {
     );
   }
 
+  /// "Estimated delivery": the window of a single item, or the date by
+  /// which every item should have arrived (the latest of all lines).
+  Widget _buildDeliverySummary(CartProvider cart) {
+    final estimates = cart.deliveryEstimates().values.toList();
+    final known = estimates.whereType<DeliveryEstimate>().toList();
+
+    final String value;
+    if (known.isEmpty) {
+      value = 'after the harvest (no harvest date set yet)';
+    } else if (estimates.length == 1) {
+      value = known.first.label;
+    } else {
+      final latest = known.map((e) => e.to).reduce((a, b) => a.isAfter(b) ? a : b);
+      value = known.length == estimates.length
+          ? 'all items by ${BuyerFormat.date(latest)}'
+          : 'by ${BuyerFormat.date(latest)}, except crops with no harvest date yet';
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.local_shipping_outlined, size: 18, color: BuyerColors.orange),
+        const SizedBox(width: 6),
+        // One text, so it wraps instead of overflowing with large text.
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: 'Estimated delivery: ', style: TextStyle(color: Colors.grey[700])),
+                TextSpan(text: value, style: const TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
+            style: const TextStyle(fontSize: 13),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildSummary(CartProvider cart) {
     return Container(
       // At most about half the screen, so the cart lines stay visible.
@@ -554,80 +670,90 @@ class _CartScreenState extends State<CartScreen> {
       ),
       child: SafeArea(
         top: false,
-        // Scrolls when very large text makes the summary taller than its room.
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Scrolls when very large text makes the summary taller than its
+            // room; the button below always stays visible.
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Estimated total', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                        Text(
-                          '${cart.itemCount} ${cart.itemCount == 1 ? 'item' : 'items'} • ${BuyerFormat.kg(cart.totalKg)}',
-                          style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Estimated total', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                              Text(
+                                '${cart.itemCount} ${cart.itemCount == 1 ? 'item' : 'items'} • ${BuyerFormat.kg(cart.totalKg)}',
+                                style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: Text(
+                            BuyerFormat.peso(cart.totalAmount),
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.orange),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Text(
-                      BuyerFormat.peso(cart.totalAmount),
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.orange),
+                    const SizedBox(height: 8),
+                    _buildDeliverySummary(cart),
+                    const SizedBox(height: 6),
+                    Text(
+                      'At the farmers\' listed prices. Each item is sent as its own order and the server confirms the final amount.',
+                      style: TextStyle(color: Colors.grey[600], fontSize: 12),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'At the farmers\' listed prices. Each item is sent as its own order and the server confirms the final amount.',
-                style: TextStyle(color: Colors.grey[600], fontSize: 11.5),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton(
-                  onPressed: (_placing || cart.itemCount == 0) ? null : _placeOrders,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.orange,
-                    disabledBackgroundColor: Colors.orange[200],
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: _placing
-                      ? Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                            ),
-                            const SizedBox(width: 12),
-                            Flexible(
-                              child: Text(
-                                _progressText ?? 'Placing order...',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
-                              ),
-                            ),
-                          ],
-                        )
-                      : Text(
-                          cart.itemCount > 1 ? 'PLACE ${cart.itemCount} ORDERS' : 'PLACE ORDER',
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 15),
-                        ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: ElevatedButton(
+                onPressed: (_placing || cart.itemCount == 0) ? null : _placeOrders,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.orange,
+                  disabledBackgroundColor: Colors.orange[200],
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: _placing
+                    ? Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                          ),
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              _progressText ?? 'Placing order...',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Text(
+                        cart.itemCount > 1 ? 'PLACE ${cart.itemCount} ORDERS' : 'PLACE ORDER',
+                        style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 15),
+                      ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -723,12 +849,27 @@ class _CartLineTileState extends State<_CartLineTile> {
     final item = widget.item;
     final crop = item.crop;
     final max = CartProvider.maxKgFor(crop);
-    final status = CropStatusResolver.of(crop);
     final seller = [crop.farmerName, crop.farmName].whereType<String>().toSet().join(' • ');
-    final earliest = _earliestDeliveryDate();
-    final DateTime? suggestion = (status != CropStatus.ready && crop.hasHarvestDate && !crop.harvestDate.isBefore(earliest))
-        ? crop.harvestDate
-        : null;
+    final harvest = harvestStartOf(crop);
+    final earliest = earliestDeliveryDate(crop);
+    // A harvest still to come is offered as a one-tap delivery date.
+    final DateTime? suggestion = (harvest != null && harvest.isAfter(serverToday())) ? harvest : null;
+    // Why earlier days can't be picked, or that they can.
+    final String harvestText;
+    if (harvestHasStarted(crop)) {
+      // The farmer's "Harvesting" update wins over a later planned date.
+      harvestText = (crop.hasHarvestDate && crop.harvestDate.isAfter(serverToday()))
+          ? 'Harvest started early (planned ${BuyerFormat.date(crop.harvestDate)})'
+          : 'Harvest has started';
+    } else if (harvest == null) {
+      harvestText = 'Harvest date not set by the farmer yet';
+    } else {
+      harvestText = 'Harvest: ${BuyerFormat.date(harvest)} · delivery from ${BuyerFormat.shortDate(earliest)}';
+    }
+    final noHarvestInfo = harvest == null && !harvestHasStarted(crop);
+    final estimate = estimateForCrop(crop, chosenDate: item.deliveryDate);
+    // A picked date that is now too early (shown before checkout too).
+    final dateWarning = widget.errorMessage == null ? _tooEarlyDateMessage(item) : null;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -785,8 +926,8 @@ class _CartLineTileState extends State<_CartLineTile> {
                           BuyerFormat.pricePerKg(crop.price),
                           style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.w600, fontSize: 13),
                         ),
-                        // Shrinks instead of overflowing at large text sizes.
-                        FittedBox(fit: BoxFit.scaleDown, child: CropStatusBadge(status: status)),
+                        // "On sale" / "Pre-order"; shrinks at large text sizes.
+                        SaleStatusBadge(crop: crop, compact: true),
                       ],
                     ),
                   ],
@@ -818,7 +959,7 @@ class _CartLineTileState extends State<_CartLineTile> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text('Subtotal', style: TextStyle(color: Colors.grey[600], fontSize: 11.5)),
+                    Text('Subtotal', style: TextStyle(color: Colors.grey[600], fontSize: 12)),
                     Text(
                       BuyerFormat.peso(item.subtotal),
                       textAlign: TextAlign.end,
@@ -835,7 +976,7 @@ class _CartLineTileState extends State<_CartLineTile> {
               CartProvider.unavailableReason(crop) ?? 'Available: ${BuyerFormat.kg(max)}',
               style: TextStyle(
                 color: CartProvider.unavailableReason(crop) != null ? Colors.red[700] : Colors.grey[600],
-                fontSize: 11.5,
+                fontSize: 12,
               ),
             ),
           ),
@@ -845,11 +986,24 @@ class _CartLineTileState extends State<_CartLineTile> {
               Icon(Icons.event_outlined, size: 18, color: Colors.grey[700]),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
-                  item.deliveryDate == null
-                      ? 'Delivery date: Not set (optional)'
-                      : 'Delivery date: ${BuyerFormat.date(item.deliveryDate!)}',
-                  style: TextStyle(fontSize: 13, color: Colors.grey[800]),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.deliveryDate == null
+                          ? 'Delivery date: Not set (optional)'
+                          : 'Delivery date: ${BuyerFormat.date(item.deliveryDate!)}',
+                      style: TextStyle(fontSize: 13, color: Colors.grey[800]),
+                    ),
+                    // With no date picked, when it should arrive anyway.
+                    if (item.deliveryDate == null)
+                      Text(
+                        estimate == null
+                            ? 'Estimated delivery: after the harvest (no date yet)'
+                            : 'Estimated delivery: ${estimate.label}',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                  ],
                 ),
               ),
               TextButton(
@@ -859,22 +1013,69 @@ class _CartLineTileState extends State<_CartLineTile> {
               if (item.deliveryDate != null)
                 IconButton(
                   tooltip: 'Clear date',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close, size: 18),
+                  icon: const Icon(Icons.close, size: 20),
                   onPressed: widget.enabled ? () => widget.onSetDate(null) : null,
                 ),
             ],
           ),
+          // Why earlier days can't be picked: the farmer's harvest date.
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.agriculture, size: 18, color: Colors.grey[600]),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    harvestText,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: noHarvestInfo ? Colors.grey[500] : Colors.grey[700],
+                      fontStyle: noHarvestInfo ? FontStyle.italic : FontStyle.normal,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           if (item.deliveryDate == null && suggestion != null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ActionChip(
-                avatar: Icon(Icons.agriculture, size: 16, color: status.color),
-                label: Text('Use expected harvest: ${BuyerFormat.date(suggestion)}'),
-                labelStyle: TextStyle(color: status.color, fontSize: 12),
-                backgroundColor: status.background,
-                side: BorderSide.none,
-                onPressed: widget.enabled ? () => widget.onSetDate(suggestion) : null,
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                // A button, not a chip: its label wraps with large text, so
+                // the date is never cut off.
+                child: OutlinedButton.icon(
+                  onPressed: widget.enabled ? () => widget.onSetDate(suggestion) : null,
+                  icon: const Icon(Icons.agriculture, size: 16),
+                  label: Text(
+                    'Use harvest day: ${BuyerFormat.date(suggestion)}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: BuyerColors.cream,
+                    foregroundColor: SaleStatusBadge.preOrderText,
+                    side: const BorderSide(color: BuyerColors.creamBorder),
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+              ),
+            ),
+          if (dateWarning != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.warning_amber_rounded, size: 18, color: Colors.red[700]),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(dateWarning, style: TextStyle(color: Colors.red[800], fontSize: 12.5)),
+                  ),
+                ],
               ),
             ),
           if (widget.errorMessage != null)

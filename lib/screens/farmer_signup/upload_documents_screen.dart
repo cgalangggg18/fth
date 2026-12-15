@@ -3,9 +3,9 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:file_picker/file_picker.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/farmer_registration_provider.dart';
+import '../../widgets/help_sheet.dart';
 import 'review_submit_screen.dart';
 
 class UploadDocumentsScreen extends StatefulWidget {
@@ -41,6 +41,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.close, color: Colors.white),
+                    tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                     onPressed: () => Navigator.pop(context),
                   ),
                   const SizedBox(width: 8),
@@ -126,9 +127,15 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
   }
 
   Future<void> _pickFile(BuildContext context, bool isPdf, Function(String?) onFilePicked, {bool selfie = false}) async {
+    // The photo is made smaller right away (about 0.3-1 MB instead of
+    // 3-10 MB) so all five upload on slow mobile data. 1600 px keeps the
+    // words on an ID easy to read.
     final XFile? image = await _picker.pickImage(
       source: ImageSource.camera,
       preferredCameraDevice: selfie ? CameraDevice.front : CameraDevice.rear,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 85,
     );
     if (image != null) {
       onFilePicked(image.path);
@@ -144,9 +151,12 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
+        // Photos are saved in the sign-up as soon as they are taken, so
+        // Back needs no question here.
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () => Navigator.pop(context),
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
           provider.model.isVerified 
@@ -158,6 +168,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
           if (provider.model.isVerified)
             IconButton(
               icon: Icon(_isManualEditMode ? Icons.close : Icons.edit, color: const Color(0xFF4CAF50)),
+              tooltip: _isManualEditMode ? 'Stop editing' : 'Edit documents',
               onPressed: () {
                 setState(() {
                   _isManualEditMode = !_isManualEditMode;
@@ -165,7 +176,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
               },
             ),
           TextButton(
-            onPressed: () {},
+            onPressed: () => showHelpSheet(context, topic: 'documents'),
             child: Text(l10n.translate('help'), style: const TextStyle(color: Color(0xFF4CAF50), fontWeight: FontWeight.bold)),
           ),
         ],
@@ -301,8 +312,12 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
             const SizedBox(height: 16),
             Center(
               child: TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(l10n.translate('back_to_profile'), style: const TextStyle(color: Colors.grey)),
+                onPressed: () => Navigator.maybePop(context),
+                // During sign-up there is no profile yet: this goes back a step.
+                child: Text(
+                  provider.model.isVerified ? l10n.translate('back_to_profile') : l10n.translate('cancel'),
+                  style: const TextStyle(color: Colors.grey),
+                ),
               ),
             ),
           ],
@@ -322,7 +337,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
           child: Stack(
             children: [
               GestureDetector(
-                onTap: isUploaded ? () => _viewFile(filePath!, isPdf) : (isReadOnly ? null : onPick),
+                onTap: isUploaded ? () => _viewFile(filePath, isPdf) : (isReadOnly ? null : onPick),
                 child: Container(
                   width: double.infinity,
                   decoration: BoxDecoration(
@@ -335,8 +350,8 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                         ? ClipRRect(
                             borderRadius: BorderRadius.circular(12),
                             child: kIsWeb
-                                ? Image.network(filePath!, fit: BoxFit.cover, width: double.infinity, height: double.infinity)
-                                : Image.file(File(filePath!), fit: BoxFit.cover, width: double.infinity, height: double.infinity),
+                                ? Image.network(filePath, fit: BoxFit.cover, width: double.infinity, height: double.infinity)
+                                : Image.file(File(filePath), fit: BoxFit.cover, width: double.infinity, height: double.infinity),
                           )
                         : Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -361,12 +376,15 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 Positioned(
                   top: 4,
                   right: 4,
-                  child: GestureDetector(
-                    onTap: onPick,
-                    child: CircleAvatar(
-                      radius: 12,
-                      backgroundColor: const Color(0xFF4CAF50).withOpacity(0.9),
-                      child: const Icon(Icons.sync, size: 14, color: Colors.white),
+                  child: Tooltip(
+                    message: 'Take a new photo',
+                    child: GestureDetector(
+                      onTap: onPick,
+                      child: CircleAvatar(
+                        radius: 12,
+                        backgroundColor: const Color(0xFF4CAF50).withValues(alpha: 0.9),
+                        child: const Icon(Icons.sync, size: 14, color: Colors.white),
+                      ),
                     ),
                   ),
                 ),

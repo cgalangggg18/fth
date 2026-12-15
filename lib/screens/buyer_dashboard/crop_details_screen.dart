@@ -4,6 +4,7 @@ import '../../models/buyer_marketplace_models.dart' show StagePhoto;
 import '../../providers/cart_provider.dart';
 import '../../services/crop_service.dart';
 import '../../utils/crop_status.dart';
+import '../../utils/delivery_estimate.dart';
 import 'add_to_cart_sheet.dart';
 import 'buyer_farmer_profile_screen.dart';
 import 'buyer_messages.dart';
@@ -37,13 +38,24 @@ class CropDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Builds again whenever the listings are reloaded (e.g. after an order
+    // changed the stock), so the page never shows an old price or stock.
+    return ValueListenableBuilder<int>(
+      valueListenable: CropService.marketplaceFeedVersion,
+      builder: (context, _, _) => _buildPage(context),
+    );
+  }
+
+  Widget _buildPage(BuildContext context) {
     // The opening screen's copy can be older than the feed (another screen
     // may have reloaded it since). Use the newest one, so the header, the
     // order bar and "Compare prices" show the same price and stock.
     final crop = newestListingCopy(this.crop);
     final status = CropStatusResolver.of(crop);
+    final isPreOrder = SaleStatusResolver.of(crop) == SaleStatus.preOrder;
     final cart = context.watch<CartProvider>();
     final inCartKg = cart.quantityFor(crop.listingId);
+    final pickedDate = cart.itemFor(crop.listingId)?.deliveryDate;
     final unavailable = CartProvider.unavailableLabel(crop);
     // Listings of the same crop type, for "Compare prices".
     final sameType = sameTypeListings(crop, CropService.lastMarketplaceListings);
@@ -90,7 +102,7 @@ class CropDetailsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Positioned(left: 16, bottom: 32, child: CropStatusBadge(status: status, solid: true)),
+                  // "On sale" / "Pre-order" sits above the name (_Header).
                   if (unavailable != null)
                     Positioned(right: 16, bottom: 32, child: UnavailableBadge(label: unavailable)),
                   // Rounded top of the white sheet below, over the photo.
@@ -122,6 +134,15 @@ class CropDetailsScreen extends StatelessWidget {
                     _FarmerCard(crop: crop, onTap: crop.farmerId == null ? null : () => _openFarmer(context, crop)),
                     const SizedBox(height: 16),
                     _ProductCard(crop: crop, inCartKg: inCartKg, unavailable: unavailable),
+                    // Nothing to deliver when it can't be ordered.
+                    if (unavailable == null) ...[
+                      if (isPreOrder) ...[
+                        const SizedBox(height: 16),
+                        _PreOrderNote(crop: crop),
+                      ],
+                      const SizedBox(height: 16),
+                      _DeliveryCard(crop: crop, pickedDate: pickedDate),
+                    ],
                     // The section hides itself with fewer than 2 listings;
                     // this check just avoids an empty gap.
                     if (sameType.length >= 2) ...[
@@ -132,10 +153,6 @@ class CropDetailsScreen extends StatelessWidget {
                         onOpen: (other) =>
                             Navigator.push(context, MaterialPageRoute(builder: (_) => CropDetailsScreen(crop: other))),
                       ),
-                    ],
-                    if (status != CropStatus.ready && unavailable == null) ...[
-                      const SizedBox(height: 16),
-                      _PreOrderNote(crop: crop, status: status),
                     ],
                     const SizedBox(height: 16),
                     _CalendarCard(crop: crop, status: status),
@@ -155,7 +172,7 @@ class CropDetailsScreen extends StatelessWidget {
           ),
         ],
       ),
-      bottomNavigationBar: _OrderBar(crop: crop, status: status, inCartKg: inCartKg, unavailable: unavailable),
+      bottomNavigationBar: _OrderBar(crop: crop, isPreOrder: isPreOrder, inCartKg: inCartKg, unavailable: unavailable),
     );
   }
 }
@@ -187,6 +204,9 @@ class _Header extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // "On sale" or "Pre-order · Harvest Jan 10" (shrinks at large text).
+        SaleStatusBadge(crop: crop),
+        const SizedBox(height: 8),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -247,10 +267,13 @@ class _Header extends StatelessWidget {
               text: stockText,
               color: (crop.hasAvailableKg && crop.availableKg > 0) ? null : Colors.red[700],
             ),
+            // When a pre-order's harvest comes ("On sale" is the badge above).
             if (days != null && days > 0 && status != CropStatus.ready)
-              _FactChip(icon: Icons.hourglass_bottom, text: 'Harvest ${BuyerFormat.relativeDays(days)}', color: status.color),
-            if (status == CropStatus.ready)
-              _FactChip(icon: Icons.check_circle_outline, text: 'Ready now', color: status.color),
+              _FactChip(
+                icon: Icons.hourglass_bottom,
+                text: 'Harvest ${BuyerFormat.relativeDays(days)}',
+                color: SaleStatusBadge.preOrderText,
+              ),
             if (inCartKg > 0)
               _FactChip(
                 icon: Icons.shopping_cart_outlined,
@@ -325,7 +348,7 @@ class _FarmerCard extends StatelessWidget {
             children: [
               Text(
                 'SOLD BY',
-                style: TextStyle(color: Colors.brown[400], fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.8),
+                style: TextStyle(color: Colors.brown[400], fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.8),
               ),
               const SizedBox(height: 10),
               Row(
@@ -480,7 +503,8 @@ class _CalendarCard extends StatelessWidget {
     return _Card(
       title: 'Crop calendar',
       icon: Icons.event_note_outlined,
-      trailing: CropStatusBadge(status: status),
+      // Same "On sale" / "Pre-order" words as the badge above the name.
+      trailing: SaleStatusBadge(crop: crop, compact: true),
       child: (!hasDates && !hasStage) ? _emptyCalendar() : _timeline(hasDates),
     );
   }
@@ -555,7 +579,7 @@ class _CalendarCard extends StatelessWidget {
             state: current < 0
                 ? _StepState.future
                 : (i < current ? _StepState.done : (i == current ? _StepState.current : _StepState.future)),
-            color: status == CropStatus.unscheduled ? BuyerColors.orange : status.color,
+            color: BuyerColors.orange,
             isLast: i == steps.length - 1,
           ),
         if (crop.growthStage.trim().isNotEmpty) ...[
@@ -578,9 +602,13 @@ class _CalendarCard extends StatelessWidget {
   }
 
   Widget _countdown(int days) {
+    final ready = status == CropStatus.ready;
     final String title;
-    if (status == CropStatus.ready || days <= 0) {
-      title = days == 0 ? 'Harvest starts today' : (days < 0 ? 'Harvest started ${BuyerFormat.relativeDays(days)}' : 'Ready for harvest');
+    if (ready && days > 0) {
+      // The farmer's "Harvesting" update came before the planned date.
+      title = 'Harvest started early (farmer update)';
+    } else if (ready) {
+      title = days == 0 ? 'Harvest starts today' : 'Harvest started ${BuyerFormat.relativeDays(days)}';
     } else {
       title = 'Harvest ${BuyerFormat.relativeDays(days)}';
     }
@@ -588,18 +616,18 @@ class _CalendarCard extends StatelessWidget {
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(color: status.background, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: BuyerColors.cream, borderRadius: BorderRadius.circular(12)),
       child: Row(
         children: [
-          Icon(status == CropStatus.ready ? Icons.check_circle : Icons.hourglass_bottom, color: status.color, size: 20),
+          Icon(ready ? Icons.check_circle : Icons.hourglass_bottom, color: BuyerColors.orange, size: 20),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(title, style: TextStyle(color: status.color, fontWeight: FontWeight.bold)),
+            child: Text(title, style: const TextStyle(color: SaleStatusBadge.preOrderText, fontWeight: FontWeight.bold)),
           ),
-          if (days > 0)
+          if (!ready && days > 0)
             Text(
               days == 1 ? '1 day' : '$days days',
-              style: TextStyle(color: status.color, fontWeight: FontWeight.w600, fontSize: 12.5),
+              style: const TextStyle(color: SaleStatusBadge.preOrderText, fontWeight: FontWeight.w600, fontSize: 12.5),
             ),
         ],
       ),
@@ -685,7 +713,7 @@ class _TimelineRow extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                           decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
-                          child: Text('NOW', style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold)),
+                          child: Text('NOW', style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.bold)),
                         ),
                       ],
                     ],
@@ -722,7 +750,7 @@ class _GrowthPhotos extends StatelessWidget {
     final shown = photos.where((p) => p.hasPhoto).toList().reversed.toList();
     // Photo + gap + two caption lines, grown with the phone's font size.
     final scaler = MediaQuery.textScalerOf(context);
-    final stripHeight = 100 + 6 + scaler.scale(13) * 1.5 + scaler.scale(11.5) * 1.5 + 4;
+    final stripHeight = 100 + 6 + scaler.scale(13) * 1.5 + scaler.scale(12) * 1.5 + 4;
     return _Card(
       title: 'Growth updates',
       icon: Icons.photo_library_outlined,
@@ -766,7 +794,7 @@ class _GrowthPhotos extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(p.stageLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                     if (taken != null)
-                      Text(BuyerFormat.date(taken), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey[600], fontSize: 11.5)),
+                      Text(BuyerFormat.date(taken), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey[600], fontSize: 12)),
                   ],
                 ),
               ),
@@ -906,13 +934,14 @@ class _ProductCard extends StatelessWidget {
   }
 }
 
+/// Shown for pre-order crops: what ordering before the harvest means.
 class _PreOrderNote extends StatelessWidget {
   final CropData crop;
-  final CropStatus status;
-  const _PreOrderNote({required this.crop, required this.status});
+  const _PreOrderNote({required this.crop});
 
   @override
   Widget build(BuildContext context) {
+    final harvest = harvestStartOf(crop);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: BuyerColors.cream, borderRadius: BorderRadius.circular(12)),
@@ -923,11 +952,70 @@ class _PreOrderNote extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              crop.hasHarvestDate
-                  ? 'This crop is not harvested yet. Ordering now reserves it for the expected harvest.'
-                  : 'The farmer has not set a harvest date yet. Ordering now reserves the listed stock.',
+              harvest != null
+                  ? 'Pre-order: this crop is still growing. Ordering now reserves part of the harvest '
+                      'starting ${BuyerFormat.date(harvest)}, and delivery comes after that.'
+                  : 'Pre-order: this crop is still growing and the farmer hasn\'t set a harvest date yet. '
+                      'Ordering now reserves part of the coming harvest.',
               style: TextStyle(color: Colors.brown[700], fontSize: 12.5, height: 1.35),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Estimated delivery": the date picked in the cart, or a window after
+/// the harvest (or after ordering), and why earlier dates can't be picked.
+class _DeliveryCard extends StatelessWidget {
+  final CropData crop;
+
+  /// The delivery date already picked for this crop in the cart.
+  final DateTime? pickedDate;
+  const _DeliveryCard({required this.crop, this.pickedDate});
+
+  @override
+  Widget build(BuildContext context) {
+    final estimate = estimateForCrop(crop, chosenDate: pickedDate);
+    final earliest = earliestDeliveryDate(crop);
+    final limitedByHarvest = earliest.isAfter(serverToday());
+
+    final String hint;
+    if (pickedDate != null && isTooEarlyForDelivery(crop, pickedDate!)) {
+      // The date passed, or the farmer moved the harvest later.
+      hint = 'This date is too early now. Pick ${BuyerFormat.date(earliest)} or later in your cart.';
+    } else if (pickedDate != null) {
+      hint = 'You can change it in your cart.';
+    } else if (limitedByHarvest) {
+      hint = 'You can pick your own date in the cart, from the harvest day (${BuyerFormat.date(earliest)}) on.';
+    } else {
+      hint = 'You can pick your own delivery date in the cart.';
+    }
+
+    return _Card(
+      title: 'Estimated delivery',
+      icon: Icons.local_shipping_outlined,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            estimate?.label ?? 'After the harvest',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            estimate?.basis ?? 'The farmer hasn\'t set a harvest date yet, so we can\'t estimate the delivery date.',
+            style: TextStyle(color: Colors.grey[700], fontSize: 12.5, height: 1.35),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.event_available_outlined, size: 16, color: BuyerColors.orange),
+              const SizedBox(width: 6),
+              Expanded(child: Text(hint, style: TextStyle(color: Colors.grey[800], fontSize: 12.5))),
+            ],
           ),
         ],
       ),
@@ -1021,10 +1109,12 @@ class _DetailRow extends StatelessWidget {
 
 class _OrderBar extends StatelessWidget {
   final CropData crop;
-  final CropStatus status;
+
+  /// Still growing: the button says PRE-ORDER instead of ADD TO CART.
+  final bool isPreOrder;
   final double inCartKg;
   final String? unavailable;
-  const _OrderBar({required this.crop, required this.status, required this.inCartKg, required this.unavailable});
+  const _OrderBar({required this.crop, required this.isPreOrder, required this.inCartKg, required this.unavailable});
 
   @override
   Widget build(BuildContext context) {
@@ -1061,7 +1151,7 @@ class _OrderBar extends StatelessWidget {
                     ? unavailable!.toUpperCase()
                     : (inCartKg > 0
                         ? 'IN CART: ${BuyerFormat.kg(inCartKg)} • CHANGE'
-                        : (status.isPreOrder ? 'PRE-ORDER' : 'ADD TO CART')),
+                        : (isPreOrder ? 'PRE-ORDER' : 'ADD TO CART')),
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,

@@ -6,10 +6,12 @@ import '../../models/farmer_listing_model.dart';
 import '../../services/farmer_service.dart';
 import '../../services/opex_service.dart' show OpexService;
 import '../../utils/crop_icons.dart';
+import '../../utils/custom_crop.dart';
 import '../../utils/number_input.dart';
 import 'crop_calendar_editor.dart';
 import 'crop_sheet_common.dart';
 import 'crop_stage_photos_section.dart';
+import 'form_back_guard.dart';
 import 'listing_pricing_section.dart';
 
 /// Management sheet for one of the farmer's listings, opened from Home with
@@ -144,6 +146,8 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      // Back or a tap outside closes it, asking first about unsaved edits.
+      enableDrag: false,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _ListingEditSheet(listing: _listing, onSaved: _onListingEdited),
     );
@@ -285,6 +289,8 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     if (!mounted) return;
     setState(() => _pricingRevision++);
     widget.onRefreshNeeded();
+    // The Crops tab shows the stage from these dates: re-read them there too.
+    OpexService.instance.retryListing(_listing.listingId);
   }
 
   /// The pricing tab saved an expense or the markup. Its expense edits and
@@ -310,12 +316,9 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
             length: 4,
             child: Column(
               children: [
+                // No drag handle: the sheet can't be swiped away (that would
+                // drop unsaved calendar edits); X, Back or a tap outside close it.
                 const SizedBox(height: 10),
-                Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
-                ),
                 _buildHeader(),
                 const TabBar(
                   labelColor: kSheetGreenDark,
@@ -432,7 +435,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
           if (_refreshing) ...[
             const LinearProgressIndicator(color: kSheetGreen, minHeight: 2),
             const SizedBox(height: 6),
-            Text('Checking for the latest details…', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+            Text('Checking for the latest details…', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
             const SizedBox(height: 10),
           ],
           if (_refreshError != null) ...[
@@ -494,7 +497,9 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                     ? 'Saving…'
                     : (listing.isActive
                         ? 'Buyers can find this listing in the marketplace.'
-                        : 'Hidden from the buyer marketplace.'),
+                        // The server can't delete a listing: hiding is how a
+                        // farmer takes a crop off the market.
+                        : 'Hidden from the buyer marketplace. Your sales and expenses are kept.'),
                 style: const TextStyle(fontSize: 12),
               ),
               secondary: _togglingActive
@@ -511,6 +516,8 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
               children: [
                 _detailRow('Listing title', listing.title),
                 _detailRow('Crop', listing.cropName),
+                // A typed crop: say why the type reads "Other".
+                if (listing.isCustomCrop) _detailRow('Crop type', '${listing.cropTypeName} (crop not in the list)'),
                 _detailRow(
                   'Batch number',
                   (listing.batchNumber == null || listing.batchNumber!.trim().isEmpty) ? 'Not set' : listing.batchNumber!,
@@ -530,16 +537,16 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               icon: const Icon(Icons.edit_outlined),
-              label: const Text('Edit price, stock & batch', style: TextStyle(fontWeight: FontWeight.bold)),
+              label: const Text('Edit title, price & stock', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ),
           const SizedBox(height: 22),
           const SheetSectionTitle('Manage this crop'),
           const SizedBox(height: 8),
           _navTile(tabContext, 1, Icons.event_note_outlined, 'Crop calendar',
-              'Planting and harvest dates decide whether buyers see Ready, Growing or Upcoming.'),
+              'Harvest dates and growth photos decide whether buyers see Pre-order or On sale.'),
           _navTile(tabContext, 2, Icons.request_quote_outlined, 'Pricing & expenses',
-              'Record costs, set your markup and get a suggested price.'),
+              'Record costs, set your profit per kg (markup) and get a suggested price.'),
           _navTile(tabContext, 3, Icons.photo_library_outlined, 'Growth photos',
               'Show buyers each stage of the crop.'),
           _manageTile(
@@ -563,7 +570,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.black54)),
+          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black54)),
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -578,7 +585,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                 color: Colors.red.shade100,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Text(badge, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.red.shade700)),
+              child: Text(badge, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.red.shade700)),
             ),
           ],
         ],
@@ -758,6 +765,15 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
 
   static String _plainNumber(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
+  /// Any field differs from the listing as it was opened.
+  bool get _hasChanges {
+    final l = widget.listing;
+    return _titleCtrl.text != l.title ||
+        _priceCtrl.text != l.pricePerKg.toStringAsFixed(2) ||
+        _stockCtrl.text != _plainNumber(l.availableStockKg) ||
+        _batchCtrl.text != (l.batchNumber ?? '');
+  }
+
   @override
   void dispose() {
     _titleCtrl.dispose();
@@ -773,7 +789,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final before = widget.listing;
-    final title = _titleCtrl.text.trim();
+    final title = CustomCrop.clean(_titleCtrl.text);
     final price = double.parse(DecimalInput.parse(_priceCtrl.text)!.toStringAsFixed(2));
     final stock = double.parse(DecimalInput.parse(_stockCtrl.text)!.toStringAsFixed(2));
     final batch = _batchCtrl.text.trim();
@@ -832,10 +848,30 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
     );
   }
 
+  /// The crop type is fixed once a listing is published, so it is shown
+  /// read-only above the other fields.
+  Widget _cropTypeNote(String cropType, {required bool custom}) {
+    final text = custom
+        ? 'Crop type: $cropType (your crop isn\'t in the crop list, so buyers see the name in the title). '
+            'The crop type can\'t be changed after publishing.'
+        : 'Crop type: $cropType. It can\'t be changed after publishing.';
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.lock_outline, size: 16, color: Colors.grey.shade600),
+        const SizedBox(width: 6),
+        Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: Colors.grey.shade700))),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: !_saving,
+    final custom = widget.listing.isCustomCrop;
+    final cropType = CustomCrop.clean(widget.listing.cropTypeName);
+    return FormBackGuard(
+      saving: _saving,
+      hasChanges: () => _hasChanges,
       child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: SingleChildScrollView(
@@ -859,9 +895,17 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
                   enabled: !_saving,
                   textCapitalization: TextCapitalization.sentences,
                   inputFormatters: [_textLimit],
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a listing title' : null,
-                  decoration: _decoration('Listing title'),
+                  // An "Other" crop is named by its title, so its name must be valid too.
+                  validator: (v) => CustomCrop.validateTitle(v, customCrop: custom),
+                  decoration: _decoration(custom ? 'Crop name & listing title' : 'Listing title').copyWith(
+                    helperText: custom ? 'Start with your crop\'s name, e.g. "Dragon fruit – Red".' : null,
+                    helperMaxLines: 3,
+                  ),
                 ),
+                if (cropType.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  _cropTypeNote(cropType, custom: custom),
+                ],
                 const SizedBox(height: 12),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,

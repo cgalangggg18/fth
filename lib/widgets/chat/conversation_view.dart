@@ -503,11 +503,39 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
   }
 
+  // --- Leaving with an unsent message ---
+
+  /// True when something here hasn't reached the server yet: typed text,
+  /// picked photos, or a message that is still sending or failed.
+  bool get _hasUnsent => _text.text.trim().isNotEmpty || _photos.isNotEmpty || _outgoing.isNotEmpty;
+
+  /// Back with an unsent message: ask before leaving the chat.
+  Future<void> _confirmLeave() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Leave this chat?'),
+        content: const SingleChildScrollView(
+          child: Text('Your message hasn\'t been sent yet. If you leave now, it may be lost.'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Stay')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Leave', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    // pop() skips the PopScope below, so this really leaves.
+    if (leave == true && mounted) Navigator.of(context).pop();
+  }
+
   // --- Layout ---
 
   @override
   Widget build(BuildContext context) {
-    return AnnotatedRegion<SystemUiOverlayStyle>(
+    final page = AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark,
       child: Scaffold(
         backgroundColor: const Color(0xFFF8F9FA),
@@ -526,6 +554,19 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
             ],
           ),
         ),
+      ),
+    );
+    // The back arrow and Android Back ask first when a message hasn't been
+    // sent. Built again as the text changes, so the rule follows typing.
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _text,
+      child: page,
+      builder: (context, _, child) => PopScope(
+        canPop: !_hasUnsent,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _confirmLeave();
+        },
+        child: child!,
       ),
     );
   }
@@ -919,7 +960,7 @@ class _Bubble extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 3),
                   child: Text(
                     time!,
-                    style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : Colors.grey.shade600),
+                    style: TextStyle(fontSize: 12, color: mine ? Colors.white70 : Colors.grey.shade600),
                   ),
                 ),
             ],

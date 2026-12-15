@@ -6,18 +6,19 @@ import '../../utils/number_input.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
 
-/// Which harvest bucket the Browse tab shows.
-enum HarvestFilter { all, readyNow, comingSoon }
+/// Which listings the Browse chips show: all, On sale or Pre-order (see
+/// [SaleStatusResolver]).
+enum SaleFilter { all, onSale, preOrder }
 
-extension HarvestFilterLabel on HarvestFilter {
+extension SaleFilterLabel on SaleFilter {
   String get label {
     switch (this) {
-      case HarvestFilter.all:
+      case SaleFilter.all:
         return 'All';
-      case HarvestFilter.readyNow:
-        return 'Ready now';
-      case HarvestFilter.comingSoon:
-        return 'Coming soon';
+      case SaleFilter.onSale:
+        return SaleStatusResolver.label(SaleStatus.onSale);
+      case SaleFilter.preOrder:
+        return SaleStatusResolver.label(SaleStatus.preOrder);
     }
   }
 }
@@ -48,7 +49,7 @@ extension BrowseSortLabel on BrowseSort {
       case BrowseSort.mostStock:
         return 'Most kg you can order first';
       case BrowseSort.soonestHarvest:
-        return 'Listings with a harvest date first';
+        return 'On sale first, then the nearest harvest date';
     }
   }
 }
@@ -92,7 +93,7 @@ bool isOrderable(CropData crop) => CartProvider.unavailableLabel(crop) == null;
 /// The Browse tab's search filters and sort order. Immutable: use [copyWith].
 class BrowseFilters {
   const BrowseFilters({
-    this.harvest = HarvestFilter.all,
+    this.sale = SaleFilter.all,
     this.sort = BrowseSort.recommended,
     this.province,
     this.city,
@@ -101,7 +102,7 @@ class BrowseFilters {
     this.inStockOnly = false,
   });
 
-  final HarvestFilter harvest;
+  final SaleFilter sale;
   final BrowseSort sort;
   final String? province;
   final String? city;
@@ -110,11 +111,11 @@ class BrowseFilters {
   final bool inStockOnly;
 
   /// Nothing is filtered and the server order is kept.
-  bool get isDefault => harvest == HarvestFilter.all && activeCount == 0;
+  bool get isDefault => sale == SaleFilter.all && activeCount == 0;
 
   /// Number of settings changed in the filter sheet (sort, location, price,
-  /// in stock), for the badge on the Filters button. The harvest bucket is
-  /// not counted because the chip row already shows it.
+  /// in stock), for the badge on the Filters button. The On sale /
+  /// Pre-order chip is not counted because the chip row already shows it.
   int get activeCount {
     int count = 0;
     if (sort != BrowseSort.recommended) count++;
@@ -128,7 +129,7 @@ class BrowseFilters {
   /// city, minPrice, maxPrice) pass null to clear them; leave them out to
   /// keep them.
   BrowseFilters copyWith({
-    HarvestFilter? harvest,
+    SaleFilter? sale,
     BrowseSort? sort,
     Object? province = _keep,
     Object? city = _keep,
@@ -137,7 +138,7 @@ class BrowseFilters {
     bool? inStockOnly,
   }) {
     return BrowseFilters(
-      harvest: harvest ?? this.harvest,
+      sale: sale ?? this.sale,
       sort: sort ?? this.sort,
       province: identical(province, _keep) ? this.province : province as String?,
       city: identical(city, _keep) ? this.city : city as String?,
@@ -159,8 +160,8 @@ class BrowseFilters {
 
   /// How many listings would show with [bucket] picked, keeping the other
   /// filters (used for the chip counts).
-  int countFor(HarvestFilter bucket, List<CropData> all, {String query = '', DateTime? now}) {
-    final BrowseFilters withBucket = copyWith(harvest: bucket);
+  int countFor(SaleFilter bucket, List<CropData> all, {String query = '', DateTime? now}) {
+    final BrowseFilters withBucket = copyWith(sale: bucket);
     final List<String> words = _queryWords(query);
     return all.where((CropData crop) => withBucket._matches(crop, words, now: now)).length;
   }
@@ -172,14 +173,10 @@ class BrowseFilters {
       if (!words.every(text.contains)) return false;
     }
 
-    if (harvest != HarvestFilter.all) {
-      final CropStatus status = CropStatusResolver.of(crop, now: now);
-      if (harvest == HarvestFilter.readyNow && status != CropStatus.ready) return false;
-      if (harvest == HarvestFilter.comingSoon &&
-          status != CropStatus.growing &&
-          status != CropStatus.upcoming) {
-        return false;
-      }
+    if (sale != SaleFilter.all) {
+      final SaleStatus status = SaleStatusResolver.of(crop, now: now);
+      if (sale == SaleFilter.onSale && status != SaleStatus.onSale) return false;
+      if (sale == SaleFilter.preOrder && status != SaleStatus.preOrder) return false;
     }
 
     final String? pickedProvince = province;
@@ -214,13 +211,14 @@ class BrowseFilters {
         case BrowseSort.mostStock:
           result = orderableKg(b).compareTo(orderableKg(a));
         case BrowseSort.soonestHarvest:
-          // Dated listings first (earliest harvest first), undated last.
+          // On sale (ready now) before Pre-order; then dated listings
+          // (earliest harvest first), undated last.
+          result = _saleRank(a, now).compareTo(_saleRank(b, now));
+          if (result != 0) break;
           if (a.hasHarvestDate && b.hasHarvestDate) {
             result = a.harvestDate.compareTo(b.harvestDate);
           } else if (a.hasHarvestDate != b.hasHarvestDate) {
             result = a.hasHarvestDate ? -1 : 1;
-          } else {
-            result = 0;
           }
       }
       return result != 0 ? result : serverOrder[a]!.compareTo(serverOrder[b]!);
@@ -229,10 +227,14 @@ class BrowseFilters {
     list.sort(compare);
   }
 
+  /// 0 for On sale, 1 for Pre-order (for the "Soonest harvest" sort).
+  static int _saleRank(CropData crop, DateTime? now) =>
+      SaleStatusResolver.of(crop, now: now) == SaleStatus.onSale ? 0 : 1;
+
   @override
   bool operator ==(Object other) =>
       other is BrowseFilters &&
-      other.harvest == harvest &&
+      other.sale == sale &&
       other.sort == sort &&
       other.province == province &&
       other.city == city &&
@@ -241,7 +243,7 @@ class BrowseFilters {
       other.inStockOnly == inStockOnly;
 
   @override
-  int get hashCode => Object.hash(harvest, sort, province, city, minPrice, maxPrice, inStockOnly);
+  int get hashCode => Object.hash(sale, sort, province, city, minPrice, maxPrice, inStockOnly);
 }
 
 /// Marker for "argument not given" in [BrowseFilters.copyWith].
@@ -305,7 +307,7 @@ class BestPriceBadge extends StatelessWidget {
               'Best price',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+              style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
             ),
           ),
         ],
@@ -314,8 +316,8 @@ class BestPriceBadge extends StatelessWidget {
   }
 }
 
-/// Chip row under the search box: All / Ready now / Coming soon (with
-/// counts) and a Filters button that opens [showBrowseFilterSheet].
+/// Chip row under the search box: All / On sale / Pre-order (with counts)
+/// and a Filters button that opens [showBrowseFilterSheet].
 class BrowseControls extends StatelessWidget {
   const BrowseControls({
     super.key,
@@ -354,7 +356,7 @@ class BrowseControls extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
               child: Row(
                 children: [
-                  for (final HarvestFilter bucket in HarvestFilter.values)
+                  for (final SaleFilter bucket in SaleFilter.values)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: _bucketChip(bucket),
@@ -375,14 +377,14 @@ class BrowseControls extends StatelessWidget {
     );
   }
 
-  Widget _bucketChip(HarvestFilter bucket) {
-    final bool selected = filters.harvest == bucket;
+  Widget _bucketChip(SaleFilter bucket) {
+    final bool selected = filters.sale == bucket;
     final String label =
         enabled ? '${bucket.label} (${filters.countFor(bucket, listings, query: query)})' : bucket.label;
     return ChoiceChip(
       label: Text(label, maxLines: 1),
       selected: selected,
-      onSelected: enabled ? (_) => onChanged(filters.copyWith(harvest: bucket)) : null,
+      onSelected: enabled ? (_) => onChanged(filters.copyWith(sale: bucket)) : null,
       avatar: _bucketIcon(bucket, selected),
       selectedColor: BuyerColors.orange,
       backgroundColor: Colors.grey[100],
@@ -396,17 +398,15 @@ class BrowseControls extends StatelessWidget {
     );
   }
 
-  Widget? _bucketIcon(HarvestFilter bucket, bool selected) {
+  Widget? _bucketIcon(SaleFilter bucket, bool selected) {
+    // The same icons as the On sale / Pre-order badges on the cards.
     final IconData? icon = switch (bucket) {
-      HarvestFilter.all => null,
-      HarvestFilter.readyNow => CropStatus.ready.icon,
-      HarvestFilter.comingSoon => CropStatus.growing.icon,
+      SaleFilter.all => null,
+      SaleFilter.onSale => Icons.check_circle,
+      SaleFilter.preOrder => Icons.schedule,
     };
     if (icon == null) return null;
-    final Color color = selected
-        ? Colors.white
-        : (bucket == HarvestFilter.readyNow ? CropStatus.ready.color : BuyerColors.orange);
-    return Icon(icon, size: 16, color: color);
+    return Icon(icon, size: 16, color: selected ? Colors.white : BuyerColors.orange);
   }
 
   Future<void> _openSheet(BuildContext context) async {
@@ -465,7 +465,7 @@ class _FiltersButton extends StatelessWidget {
             ),
             child: Text(
               '$activeCount',
-              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
             ),
           ),
         ],
@@ -556,8 +556,8 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
 
   void _reset() {
     setState(() {
-      // Keep the harvest chip; reset everything this sheet controls.
-      _draft = BrowseFilters(harvest: _draft.harvest);
+      // Keep the On sale / Pre-order chip; reset everything this sheet controls.
+      _draft = BrowseFilters(sale: _draft.sale);
       _minController.clear();
       _maxController.clear();
       _resetCount++;

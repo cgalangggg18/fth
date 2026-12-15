@@ -65,7 +65,7 @@ class CropsTab extends StatelessWidget {
               const SizedBox(height: 18),
               if (crops.isNotEmpty) ...[
                 OpexTotalBanner(
-                  title: 'TOTAL OPEX · ALL CROPS',
+                  title: 'TOTAL EXPENSES (OPEX) · ALL CROPS',
                   total: controller.totalOpex,
                   caption: controller.totalIsComplete
                       ? '${controller.totalExpenseCount} expenses across ${crops.length} crops'

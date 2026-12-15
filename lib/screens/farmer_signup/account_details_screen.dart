@@ -5,6 +5,7 @@ import '../../localization/app_localizations.dart';
 import '../../providers/farmer_registration_provider.dart';
 import '../../utils/password_validator.dart';
 import '../../widgets/password_strength_indicator.dart';
+import '../../widgets/sign_up_back_guard.dart';
 import 'user_details_screen.dart';
 
 class AccountDetailsScreen extends StatefulWidget {
@@ -21,9 +22,26 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  bool _isLoading = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+
+  @override
+  void initState() {
+    super.initState();
+    // A new sign-up starts here. Clear what the last person on this phone
+    // typed and the document photos they took, so they are never sent
+    // with this new account.
+    Provider.of<FarmerRegistrationProvider>(context, listen: false).reset(notify: false);
+  }
+
+  /// True once something was typed, so Back asks before leaving the sign-up.
+  bool _hasTypedSomething() => [
+        _emailController,
+        _phoneController,
+        _usernameController,
+        _passwordController,
+        _confirmPasswordController,
+      ].any((c) => c.text.isNotEmpty);
 
   @override
   void dispose() {
@@ -40,7 +58,15 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
     final l10n = AppLocalizations.of(context)!;
     final provider = Provider.of<FarmerRegistrationProvider>(context, listen: false);
 
-    return Scaffold(
+    // First sign-up step: Back leaves the whole sign-up, so it asks first
+    // when something was typed.
+    return SignUpBackGuard(
+      hasUnsavedInput: _hasTypedSomething,
+      title: SignUpBackGuard.leaveSignUpTitle,
+      message: SignUpBackGuard.leaveSignUpMessage,
+      leaveLabel: 'Leave',
+      color: const Color(0xFF4CAF50),
+      child: Scaffold(
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -58,7 +84,8 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: IconButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.maybePop(context),
+                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                     icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
                   ),
                 ),
@@ -132,6 +159,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                           onChanged: (_) => setState(() {}),
                           suffixIcon: IconButton(
                             icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
+                            tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                             onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                           ),
                           validator: (value) => PasswordValidator.validatePasswordString(
@@ -153,6 +181,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                           obscureText: _obscureConfirmPassword,
                           suffixIcon: IconButton(
                             icon: Icon(_obscureConfirmPassword ? Icons.visibility_off : Icons.visibility),
+                            tooltip: _obscureConfirmPassword ? 'Show password' : 'Hide password',
                             onPressed: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
                           ),
                           validator: (value) {
@@ -162,10 +191,10 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                         ),
                         const SizedBox(height: 40),
                         ElevatedButton(
-                          onPressed: _isLoading ? null : () async {
+                          // Nothing is sent to the server here, so no loading spinner
+                          // (it stayed on after coming Back to this step).
+                          onPressed: () {
                             if (_formKey.currentState!.validate()) {
-                              setState(() => _isLoading = true);
-                              
                               // Skip Email OTP and go to UserDetails
                               provider.updateAccountDetails(
                                 phoneNumber: _phoneController.text,
@@ -173,9 +202,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                                 username: _usernameController.text,
                                 password: _passwordController.text,
                               );
-                              
-                              if (!mounted) return;
-                              
+
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
@@ -189,12 +216,10 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                             minimumSize: const Size(double.infinity, 56),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
-                          child: _isLoading 
-                            ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                            : Text(
-                                l10n.translate('continue_caps'),
-                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-                              ),
+                          child: Text(
+                            l10n.translate('continue_caps'),
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                          ),
                         ),
                         const SizedBox(height: 20),
                       ],
@@ -205,6 +230,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

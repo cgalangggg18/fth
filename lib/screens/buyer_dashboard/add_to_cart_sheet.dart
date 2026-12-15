@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../services/crop_service.dart';
 import '../../utils/crop_status.dart';
+import '../../utils/delivery_estimate.dart';
 import 'cart_screen.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
@@ -65,8 +66,8 @@ class KgQuantityField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        // Full 48 px buttons in the cart too (compact only shrinks the icon).
         IconButton(
-          visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
           tooltip: 'Less 1 kg',
           icon: Icon(Icons.remove_circle_outline, size: iconSize),
           color: Colors.orange[700],
@@ -101,7 +102,6 @@ class KgQuantityField extends StatelessWidget {
           ),
         ),
         IconButton(
-          visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
           tooltip: 'Add 1 kg',
           icon: Icon(Icons.add_circle_outline, size: iconSize),
           color: Colors.orange[700],
@@ -237,8 +237,11 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
   @override
   Widget build(BuildContext context) {
     final crop = widget.crop;
-    final status = CropStatusResolver.of(crop);
-    final isPreOrder = status.isPreOrder;
+    final isPreOrder = SaleStatusResolver.of(crop) == SaleStatus.preOrder;
+    final harvest = harvestStartOf(crop);
+    // The date already picked in the cart counts; else the usual window.
+    final picked = Provider.of<CartProvider>(context, listen: false).itemFor(crop.listingId)?.deliveryDate;
+    final estimate = estimateForCrop(crop, chosenDate: picked);
     final value = _value;
     final subtotal = (_isValid && value != null) ? crop.price * value : null;
     final quick = <double>[10, 50, 100].where((q) => q < _max).toList();
@@ -315,20 +318,63 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
             // title when the phone uses very large text.
             Align(
               alignment: Alignment.centerLeft,
-              child: FittedBox(fit: BoxFit.scaleDown, child: CropStatusBadge(status: status)),
+              child: SaleStatusBadge(crop: crop),
             ),
             const SizedBox(height: 12),
-            if (status != CropStatus.ready)
+            if (isPreOrder)
               Container(
                 width: double.infinity,
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: status.background, borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(
+                  color: BuyerColors.cream,
+                  border: Border.all(color: BuyerColors.creamBorder),
+                  borderRadius: BorderRadius.circular(10),
+                ),
                 child: Text(
-                  crop.hasHarvestDate
-                      ? 'Pre-order: expected harvest ${BuyerFormat.date(crop.harvestDate)}.'
-                      : 'The farmer has not set a harvest date for this listing yet.',
-                  style: TextStyle(color: status.color, fontSize: 12.5),
+                  harvest != null
+                      ? 'Pre-order: harvest starts ${BuyerFormat.date(harvest)}. Delivery can\'t be earlier than that.'
+                      : 'Pre-order: this crop is still growing and the farmer hasn\'t set a harvest date yet.',
+                  style: const TextStyle(color: SaleStatusBadge.preOrderText, fontSize: 12.5),
+                ),
+              ),
+            // When it should arrive (the buyer can pick a date in the cart).
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.local_shipping_outlined, size: 18, color: BuyerColors.orange),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      estimate == null
+                          ? 'Estimated delivery: after the harvest (no date yet)'
+                          : 'Estimated delivery: ${estimate.label}',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // The date picked in the cart has passed, or the farmer moved
+            // the harvest after it (the crop page says the same).
+            if (picked != null && isTooEarlyForDelivery(crop, picked))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.warning_amber_rounded, size: 18, color: Colors.red[700]),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Your delivery date ${BuyerFormat.date(picked)} is too early now. '
+                        'Pick ${BuyerFormat.date(earliestDeliveryDate(crop))} or later in your cart.',
+                        style: TextStyle(color: Colors.red[800], fontSize: 12.5),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             Text(
@@ -402,7 +448,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
             const SizedBox(height: 4),
             Text(
               'Based on the farmer\'s listed price. The server confirms the final amount when you place the order.',
-              style: TextStyle(color: Colors.grey[600], fontSize: 11.5),
+              style: TextStyle(color: Colors.grey[600], fontSize: 12),
             ),
             const SizedBox(height: 16),
             // A minimum (not fixed) height, so large text can wrap to two lines.

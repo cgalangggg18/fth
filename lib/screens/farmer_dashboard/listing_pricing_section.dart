@@ -4,6 +4,7 @@ import '../../models/opex_item.dart';
 import '../../services/listing_management_service.dart';
 import 'add_expenses_sheet.dart';
 import 'crop_sheet_common.dart';
+import 'form_back_guard.dart';
 
 /// "Pricing" tab of the crop detail sheet: suggested price, markup, a profit
 /// estimate and the expense list for one listing.
@@ -129,7 +130,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
       builder: (_) => _MarkupDialog(listingId: widget.listingId, currentMarkup: pricing.markupPerKg),
     );
     if (saved != true || !mounted) return;
-    showSheetSnack(context, 'Markup saved.');
+    showSheetSnack(context, 'Profit per kg saved.');
     widget.onChanged();
     await _loadPricing();
   }
@@ -209,10 +210,13 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      // Back or a tap outside closes it, asking first about unsaved edits.
+      enableDrag: false,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _ExpenseFormSheet(
         listingId: widget.listingId,
         existing: existing,
+        knownExpenseIds: _expenses?.map((e) => e.id).toSet(),
         onSaved: (saved) => _onExpenseSaved(saved, existing),
       ),
     );
@@ -368,10 +372,9 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
           ),
           Row(
             children: [
-              Expanded(child: _infoRow('Markup per kg', formatPeso(pricing.markupPerKg))),
+              Expanded(child: _infoRow('Your profit per kg (markup)', formatPeso(pricing.markupPerKg))),
               IconButton(
-                tooltip: 'Edit markup',
-                visualDensity: VisualDensity.compact,
+                tooltip: 'Edit profit per kg',
                 icon: const Icon(Icons.edit_outlined, size: 18, color: kSheetGreenDark),
                 onPressed: _loadingPricing ? null : _editMarkup,
               ),
@@ -379,7 +382,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
           ),
           const Divider(height: 20),
           if (suggested != null) ...[
-            const Text('SUGGESTED PRICE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
+            const Text('SUGGESTED PRICE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
             const SizedBox(height: 2),
             Text(
               '${formatPeso(suggested)} / kg',
@@ -387,8 +390,8 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Calculated by the server from your expenses, expected harvest and markup.',
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              'Calculated from your expenses, expected harvest and profit per kg (markup).',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
             ),
             const SizedBox(height: 12),
             SizedBox(
@@ -441,7 +444,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(label, style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
-                if (hint != null) Text(hint, style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+                if (hint != null) Text(hint, style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
               ],
             ),
           ),
@@ -508,7 +511,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
                     'and counts only the expenses recorded here.'
                 : 'Estimate only: expected harvest is not set, so this uses your available stock at your '
                     'current price and counts only the expenses recorded here.',
-            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
           ),
         ],
       ),
@@ -645,7 +648,7 @@ class _MarkupDialogState extends State<_MarkupDialog> {
       return;
     }
     if (value < 0) {
-      setState(() => _fieldError = 'Markup can\'t be negative');
+      setState(() => _fieldError = 'Profit per kg can\'t be negative');
       return;
     }
     setState(() {
@@ -667,10 +670,11 @@ class _MarkupDialogState extends State<_MarkupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: !_saving,
+    return FormBackGuard(
+      saving: _saving,
+      hasChanges: () => _ctrl.text.trim() != widget.currentMarkup.toStringAsFixed(2),
       child: AlertDialog(
-        title: const Text('Markup per kg'),
+        title: const Text('Your profit per kg (markup)'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -724,7 +728,11 @@ class _ExpenseFormSheet extends StatefulWidget {
   /// it back (the list is then re-read).
   final ValueChanged<ListingExpense?> onSaved;
 
-  const _ExpenseFormSheet({required this.listingId, this.existing, required this.onSaved});
+  /// Ids of the expenses already saved (null if the list never loaded). Lets
+  /// a slow "add" be checked against the server instead of being sent twice.
+  final Set<int>? knownExpenseIds;
+
+  const _ExpenseFormSheet({required this.listingId, this.existing, required this.onSaved, this.knownExpenseIds});
 
   @override
   State<_ExpenseFormSheet> createState() => _ExpenseFormSheetState();
@@ -745,6 +753,14 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
   /// The expense endpoint can't clear a date once set, so only allow clearing
   /// one the farmer picked in this form.
   bool get _canClearDate => !_isEdit || widget.existing!.expenseDate == null;
+
+  /// The form differs from what it opened with.
+  bool get _hasChanges {
+    final e = widget.existing;
+    return _tagCtrl.text.trim() != (e?.tag ?? '') ||
+        _amountCtrl.text.trim() != (e == null ? '' : e.amount.toStringAsFixed(2)) ||
+        _date != e?.expenseDate;
+  }
 
   @override
   void dispose() {
@@ -810,7 +826,13 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
         _saving = true;
         _serverError = null;
       });
-      result = await service.addExpense(widget.listingId, tag: tag, amount: amount, date: _date);
+      result = await service.addExpense(
+        widget.listingId,
+        tag: tag,
+        amount: amount,
+        date: _date,
+        idsBefore: widget.knownExpenseIds,
+      );
     }
 
     // Report a saved expense even if this sheet was swiped away meanwhile.
@@ -829,8 +851,9 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
   @override
   Widget build(BuildContext context) {
     final currentTag = _tagCtrl.text.trim().toLowerCase();
-    return PopScope(
-      canPop: !_saving,
+    return FormBackGuard(
+      saving: _saving,
+      hasChanges: () => _hasChanges,
       child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: SingleChildScrollView(

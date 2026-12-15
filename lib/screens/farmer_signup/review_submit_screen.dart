@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/farmer_registration_provider.dart';
 import '../../services/registration_service.dart';
-import '../../services/auth_service.dart';
 import '../../services/api_constants.dart';
 import '../../utils/number_input.dart';
 import '../authentication_screen.dart';
@@ -50,22 +49,8 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
 
     setState(() => _isSubmitting = true);
 
-    final authService = AuthService();
-    final otpSent = await authService.sendOTP(provider.model.phoneNumber);
-
-    if (!otpSent) {
-      if (!mounted) return;
-      setState(() => _isSubmitting = false);
-      final l10n = AppLocalizations.of(context)!;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(l10n.translate('sms_failed')),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
+    // No SMS code is sent: the FTH team reviews the registration and mails
+    // the verification code.
     bool success = await RegistrationService.submitRegistration(
       role: 'Farmer',
       data: provider.model.toJson(),
@@ -103,7 +88,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
 
           showDialog(
             context: context,
-            builder: (context) => AlertDialog(
+            builder: (dialogContext) => AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: Text(isDuplicate ? 'Account Already Exists' : l10n.translate('registration_failed')),
               content: SingleChildScrollView(
@@ -117,17 +102,15 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                     onPressed: () {
-                      Navigator.pop(context);
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(builder: (context) => const AuthenticationScreen()),
-                        (route) => route.isFirst,
-                      );
+                      Navigator.pop(dialogContext);
+                      // Back to the login screen that opened the sign-up, so
+                      // Back from there still goes to the role choice.
+                      AuthenticationScreen.backToLogin(context);
                     },
                     child: const Text('Go to Log In', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                   ),
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => Navigator.pop(dialogContext),
                   child: const Text('OK'),
                 ),
               ],
@@ -154,7 +137,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+          onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
         ),
         title: Text(
           l10n.translate('step_x_of_y').replaceAll('{current}', '4').replaceAll('{total}', '5') + ' . ' + l10n.translate('step_farmers'),
@@ -280,7 +263,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                 const SizedBox(height: 16),
                 Center(
                   child: TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.maybePop(context),
                     child: Text(l10n.translate('cancel'), style: const TextStyle(color: Colors.grey)),
                   ),
                 ),

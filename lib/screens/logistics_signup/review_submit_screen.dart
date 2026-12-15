@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/logistics_registration_provider.dart';
 import '../../services/registration_service.dart';
-import '../../services/auth_service.dart';
 import '../../services/api_constants.dart';
 import '../farmer_signup/mailbox_verification_screen.dart';
 
@@ -27,13 +26,17 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
     final totalSteps = isCompany ? 5 : 4;
     final currentStep = totalSteps;
 
-    return Scaffold(
+    // Going back while the application is being sent would hide the result,
+    // so back is blocked until the server answers (same as the farmer sign-up).
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () => Navigator.pop(context),
+          onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
         ),
         title: Text(
           '${l10n.translate('step_x_of_y').replaceAll('{current}', currentStep.toString()).replaceAll('{total}', totalSteps.toString())} . ${l10n.translate('review_submit')}',
@@ -126,25 +129,9 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                 ElevatedButton(
                   onPressed: _isSubmitting ? null : () async {
                     setState(() => _isSubmitting = true);
-                    
-                    final authService = AuthService();
-                    print('ReviewSubmitScreen: Triggering OTP for ${model.accountPhoneNumber}');
-                    
-                    // 1. Send SMS OTP via SMS2Connect
-                    final otpSent = await authService.sendOTP(model.accountPhoneNumber);
 
-                    if (!otpSent && context.mounted) {
-                      setState(() => _isSubmitting = false);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(l10n.translate('sms_failed')),
-                          backgroundColor: Colors.red,
-                        ),
-                      );
-                      return; // STOP HERE if OTP failed
-                    }
-
-                    // 2. Submit Registration Data
+                    // Submit Registration Data (no SMS code is sent first:
+                    // codes are mailed after the FTH team's review).
                     final success = await RegistrationService.submitRegistration(
                       role: 'Logistics',
                       data: model.toJson(),
@@ -175,8 +162,13 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                           ),
                         );
                       } else {
+                        // The server's own reason when it gave one.
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(l10n.translate('registration_failed'))),
+                          SnackBar(
+                            content: Text(RegistrationService.lastError ?? l10n.translate('registration_failed')),
+                            backgroundColor: Colors.red.shade700,
+                            duration: const Duration(seconds: 6),
+                          ),
                         );
                       }
                     }
@@ -197,7 +189,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                 const SizedBox(height: 16),
                 Center(
                   child: TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.maybePop(context),
                     child: Text(l10n.translate('cancel'), style: const TextStyle(color: Colors.grey)),
                   ),
                 ),
@@ -210,6 +202,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
               child: const Center(child: CircularProgressIndicator()),
             ),
         ],
+      ),
       ),
     );
   }
@@ -252,8 +245,9 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
         children: [
           Icon(isComplete ? Icons.check_circle : Icons.error, color: isComplete ? Colors.green : Colors.red, size: 16),
           const SizedBox(width: 8),
-          Text(label, style: const TextStyle(fontSize: 12)),
-          const Spacer(),
+          // Expanded: a long label wraps instead of overflowing with large text.
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 12))),
+          const SizedBox(width: 8),
           Text(isComplete ? l10n.translate('uploaded') : l10n.translate('incomplete'), style: TextStyle(fontSize: 12, color: isComplete ? Colors.green : Colors.red, fontWeight: FontWeight.bold)),
         ],
       ),

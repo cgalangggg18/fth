@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/farmer_registration_model.dart';
 import 'api_constants.dart';
-import 'auth_service.dart';
 
 class RegistrationService {
   static String? lastError;
@@ -27,7 +26,6 @@ class RegistrationService {
   static Future<bool> submitRegistration({required String role, required Map<String, dynamic> data}) async {
     lastError = null;
     lastRegisterTimedOut = false;
-    AuthService.saveRegisteredUser(data);
 
     final bool isBusinessRole = (role == 'BulkBuyer' || role == 'Bulk Buyer' || role == 'Bulk_Buyer' || role == 'Business');
 
@@ -92,13 +90,6 @@ class RegistrationService {
       final Map<String, dynamic> jsonPayload = Map<String, dynamic>.from(data);
       jsonPayload['role'] = targetRole;
 
-      final currentOtp = AuthService.lastGeneratedOTP;
-      if (currentOtp != null) {
-        jsonPayload['verification_code'] = currentOtp;
-        jsonPayload['otp'] = currentOtp;
-        jsonPayload['code'] = currentOtp;
-      }
-
       jsonPayload['documents'] = payloadDocuments;
       jsonPayload['document_urls'] = cleanDocUrls;
 
@@ -109,7 +100,6 @@ class RegistrationService {
       ).timeout(const Duration(seconds: 25));
 
       debugPrint('Primary JSON Response Status: ${jsonResponse.statusCode}');
-      debugPrint('Primary JSON Response Body: ${jsonResponse.body}');
 
       if (jsonResponse.statusCode == 200 || jsonResponse.statusCode == 201) {
         debugPrint('✅ SUCCESS via Primary JSON POST.');
@@ -127,13 +117,6 @@ class RegistrationService {
       try {
         var request = http.MultipartRequest('POST', uri);
         request.headers.addAll({'Accept': 'application/json'});
-
-        final currentOtp = AuthService.lastGeneratedOTP;
-        if (currentOtp != null) {
-          request.fields['verification_code'] = currentOtp;
-          request.fields['otp'] = currentOtp;
-          request.fields['code'] = currentOtp;
-        }
 
         request.fields['role'] = targetRole;
 
@@ -378,7 +361,8 @@ class RegistrationService {
           ).timeout(const Duration(seconds: 60));
 
           debugPrint('[V2] register status: ${v2Resp.statusCode}');
-          debugPrint('[V2] register body: ${v2Resp.body}');
+          // The body can repeat the new user's details: debug builds only.
+          if (kDebugMode && v2Resp.statusCode >= 400) debugPrint('[V2] register body: ${v2Resp.body}');
 
           if (v2Resp.statusCode == 200 || v2Resp.statusCode == 201) {
             debugPrint('✅ SUCCESS via V2 Presigned Registration Pipeline.');
@@ -559,8 +543,9 @@ class RegistrationService {
     // (JSON path) but the multipart fallback saves "639XXXXXXXXX", and a user
     // arriving from login may have typed "09XXXXXXXXX" — try each format.
     final phoneVariants = List<String?>.of(_phoneVariants(identifier ?? ''));
+    // The phone number, email and code themselves are never logged.
     debugPrint('--- [VERIFY MAILBOX CODE AGAINST BACKEND] ---');
-    debugPrint('Endpoint: $endpoint | Phone variants: $phoneVariants | Email: $cleanEmail | Entered Code: $inputCode');
+    debugPrint('Endpoint: $endpoint | Phone formats to try: ${phoneVariants.length} | Code length: ${inputCode.length}');
 
     if (phoneVariants.isEmpty) {
       if (cleanEmail == null) {
@@ -592,8 +577,7 @@ class RegistrationService {
             headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
           ).timeout(const Duration(seconds: 30));
 
-          debugPrint('Verify Code [$phone] Status: ${response.statusCode}');
-          debugPrint('Verify Code [$phone] Response: ${response.body}');
+          debugPrint('Verify Code Status: ${response.statusCode}');
 
           if (response.statusCode == 200 || response.statusCode == 201) {
             // The backend answers HTTP 200 for both right and wrong codes
@@ -620,7 +604,7 @@ class RegistrationService {
           }
         } catch (e) {
           // Network error / timeout (e.g. Render cold start): retry same format.
-          debugPrint('Verify Code Exception [$phone] (Attempt $attempt): $e');
+          debugPrint('Verify Code Exception (Attempt $attempt): ${e.runtimeType}');
           if (attempt < maxRetries) {
             await Future.delayed(const Duration(seconds: 1));
           }
@@ -649,6 +633,17 @@ class RegistrationService {
     }
     return ['+63$local', '63$local', '0$local'];
   }
+
+  /// The three ways a Philippine mobile number may be saved on the server
+  /// (+639XXXXXXXXX, 639XXXXXXXXX, 09XXXXXXXXX), or an empty list when
+  /// [raw] is not a Philippine mobile number (for example a username).
+  static List<String> phMobileVariants(String? raw) {
+    final variants = _phoneVariants(raw ?? '');
+    return variants.length == 3 ? variants : const [];
+  }
+
+  /// True when [raw] is a Philippine mobile number such as 09171234567.
+  static bool isPhMobileNumber(String? raw) => phMobileVariants(raw).isNotEmpty;
 
   /// True only when the verify-code response positively confirms the code,
   /// e.g. {"valid": true}. Anything missing, false, or unrecognised is rejected.

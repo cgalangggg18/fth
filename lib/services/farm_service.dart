@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'api_constants.dart';
+import 'api_errors.dart';
 import 'auth_service.dart';
 
 class FarmAddress {
@@ -173,6 +175,10 @@ class FarmService extends ChangeNotifier {
 
   static String _farmDetailUrl(int farmId) => '${ApiConstants.baseUrl}/api/farmers/farms/$farmId/';
 
+  /// Longer wait for adding a farm: the free server needs up to a minute to
+  /// wake, and giving up early invites a second, duplicate farm.
+  static const Duration _createTimeout = Duration(seconds: 45);
+
   void selectFarm(FarmModel? farm) {
     _selectedFarm = farm;
     notifyListeners();
@@ -193,12 +199,10 @@ class FarmService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await http
-          .get(
-        Uri.parse(_farmsBaseUrl),
-        headers: AuthService.authenticatedHeaders,
-      )
-          .timeout(const Duration(seconds: 12));
+      // sendAuthorized renews the 15-minute login token when it has run out.
+      final response = await AuthService.sendAuthorized(
+        () => http.get(Uri.parse(_farmsBaseUrl), headers: AuthService.authenticatedHeaders),
+      ).timeout(const Duration(seconds: 12));
 
       debugPrint('GET /api/farmers/farms/ -> ${response.statusCode}: ${response.body}');
 
@@ -230,11 +234,12 @@ class FarmService extends ChangeNotifier {
           _selectedFarm = match;
         }
       } else {
-        _lastError = 'Failed to load farms (HTTP ${response.statusCode}).';
+        // Only the reason: the screen adds "Couldn't load your farms." itself.
+        _lastError = ApiErrors.fromResponse(response, '').trim();
       }
     } catch (e) {
       debugPrint('❌ fetchFarms error: $e');
-      _lastError = 'Network error while loading farms.';
+      _lastError = ApiErrors.fromException(e);
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -258,14 +263,18 @@ class FarmService extends ChangeNotifier {
 
     debugPrint('POST /api/farmers/farms/ payload: ${jsonEncode(payload)}');
 
+    // Remembered so a request that timed out can be checked against a fresh
+    // list (see the TimeoutException branch below).
+    final idsBefore = _farms.map((f) => f.id).toSet();
+
     try {
-      var response = await http
-          .post(
-        Uri.parse(_farmsBaseUrl),
-        headers: AuthService.authenticatedHeaders,
-        body: jsonEncode(payload),
-      )
-          .timeout(const Duration(seconds: 15));
+      final response = await AuthService.sendAuthorized(
+        () => http.post(
+          Uri.parse(_farmsBaseUrl),
+          headers: AuthService.authenticatedHeaders,
+          body: jsonEncode(payload),
+        ),
+      ).timeout(_createTimeout);
 
       debugPrint('POST /api/farmers/farms/ -> ${response.statusCode}: ${response.body}');
 
@@ -295,15 +304,35 @@ class FarmService extends ChangeNotifier {
       return FarmOperationResult(
         success: false,
         statusCode: response.statusCode,
-        message: _extractErrorMessage(bodyMap, response.body, response.statusCode),
+        message: ApiErrors.fromResponse(response, 'Couldn\'t save the farm.'),
       );
+    } on TimeoutException {
+      // The server may have saved the farm and only the answer was slow.
+      // Saving again would then add the same farm twice, so look for it first.
+      debugPrint('createFarm timed out; checking whether the farm was saved.');
+      await fetchFarms(keepSelectionIfPossible: true);
+      if (_lastError == null) {
+        for (final farm in _farms) {
+          final isNew = !idsBefore.contains(farm.id);
+          final sameName =
+              farmName.trim().isEmpty || farm.name.trim().toLowerCase() == farmName.trim().toLowerCase();
+          final sameSize = (farm.size - size).abs() < 0.005;
+          if (isNew && sameName && sameSize) {
+            _selectedFarm = farm;
+            notifyListeners();
+            return FarmOperationResult(
+              success: true,
+              statusCode: 201,
+              message: 'Farm added successfully.',
+              farm: farm,
+            );
+          }
+        }
+      }
+      return const FarmOperationResult(success: false, statusCode: 0, message: ApiErrors.maybeNotSaved);
     } catch (e) {
       debugPrint('❌ createFarm error: $e');
-      return const FarmOperationResult(
-        success: false,
-        statusCode: 0,
-        message: 'Unable to reach server while creating farm.',
-      );
+      return FarmOperationResult(success: false, statusCode: 0, message: ApiErrors.fromException(e));
     }
   }
 
@@ -325,34 +354,28 @@ class FarmService extends ChangeNotifier {
     debugPrint('PATCH $url payload: ${jsonEncode(payload)}');
 
     try {
-      var response = await http
-          .patch(
-        Uri.parse(url),
-        headers: AuthService.authenticatedHeaders,
-        body: jsonEncode(payload),
-      )
-          .timeout(const Duration(seconds: 15));
+      var response = await AuthService.sendAuthorized(
+        () => http.patch(
+          Uri.parse(url),
+          headers: AuthService.authenticatedHeaders,
+          body: jsonEncode(payload),
+        ),
+      ).timeout(const Duration(seconds: 20));
 
       debugPrint('PATCH $url -> ${response.statusCode}: ${response.body}');
 
       if (response.statusCode == 405) {
         debugPrint('HTTP 405 received on PATCH. Retrying with PUT $url...');
-        response = await http
-            .put(
-          Uri.parse(url),
-          headers: AuthService.authenticatedHeaders,
-          body: jsonEncode(payload),
-        )
-            .timeout(const Duration(seconds: 15));
+        response = await AuthService.sendAuthorized(
+          () => http.put(
+            Uri.parse(url),
+            headers: AuthService.authenticatedHeaders,
+            body: jsonEncode(payload),
+          ),
+        ).timeout(const Duration(seconds: 20));
 
         debugPrint('PUT $url -> ${response.statusCode}: ${response.body}');
       }
-
-      Map<String, dynamic>? bodyMap;
-      try {
-        final decoded = jsonDecode(response.body);
-        if (decoded is Map<String, dynamic>) bodyMap = decoded;
-      } catch (_) {}
 
       if (response.statusCode == 200 || response.statusCode == 201 || response.statusCode == 204) {
         await fetchFarms(keepSelectionIfPossible: true);
@@ -378,15 +401,12 @@ class FarmService extends ChangeNotifier {
       return FarmOperationResult(
         success: false,
         statusCode: response.statusCode,
-        message: _extractErrorMessage(bodyMap, response.body, response.statusCode),
+        message: ApiErrors.fromResponse(response, 'Couldn\'t save the farm.'),
       );
     } catch (e) {
+      // Saving the same edit again is harmless, so a plain "try again" is fine.
       debugPrint('❌ updateFarm error: $e');
-      return const FarmOperationResult(
-        success: false,
-        statusCode: 0,
-        message: 'Unable to reach server while updating farm.',
-      );
+      return FarmOperationResult(success: false, statusCode: 0, message: ApiErrors.fromException(e));
     }
   }
 
@@ -438,19 +458,5 @@ class FarmService extends ChangeNotifier {
     }
 
     return payload;
-  }
-
-  static String _extractErrorMessage(Map<String, dynamic>? bodyMap, String rawBody, int code) {
-    if (bodyMap != null) {
-      final direct = bodyMap['detail'] ?? bodyMap['error'] ?? bodyMap['message'];
-      if (direct != null && direct.toString().trim().isNotEmpty) {
-        return 'HTTP $code: ${direct.toString().trim()}';
-      }
-      if (bodyMap.isNotEmpty) {
-        final joined = bodyMap.entries.map((e) => '${e.key}: ${e.value}').join(' | ');
-        return 'HTTP $code: $joined';
-      }
-    }
-    return 'HTTP $code: $rawBody';
   }
 }

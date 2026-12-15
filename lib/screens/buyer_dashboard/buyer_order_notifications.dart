@@ -50,13 +50,13 @@ String? _userIdFromToken(String? header) {
 
 /// Opens what a notification is about: for an order update, the screens on
 /// top of the dashboard close, the dashboard switches to the Orders tab and
-/// the order opens in a sheet; a "ready for harvest" alert opens the crop's
+/// the order opens in a sheet; an "On sale now" alert opens the crop's
 /// listing.
 Future<void> openBuyerOrderAlert(BuildContext context, NotificationModel alert) async {
   // The navigator's context stays mounted. The bell's own context may not:
   // the Browse tab's app bar goes away when the Orders tab is shown.
   final navigatorContext = Navigator.of(context, rootNavigator: true).context;
-  // "Ready for harvest" alerts open the crop's listing instead.
+  // "On sale now" alerts open the crop's listing instead.
   if (alert.opensListing) {
     await openBuyerListing(navigatorContext, alert.listingId!);
     return;

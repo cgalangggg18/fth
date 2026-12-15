@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../localization/app_localizations.dart';
 import '../providers/locale_provider.dart';
+import '../services/auth_service.dart';
 import 'user_type_selection_screen.dart';
 
 class LanguageSelectionScreen extends StatefulWidget {
@@ -17,6 +18,9 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
   @override
   void initState() {
     super.initState();
+    // The free server sleeps when idle. Waking it now gives it a head start
+    // while the user picks a language and a role.
+    AuthService.warmUpServer();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       setState(() {
         _selectedLang = Provider.of<LocaleProvider>(context, listen: false).locale.languageCode;
@@ -46,7 +50,15 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
                 child: Row(
                   children: [
-                    IconButton(onPressed: () {}, icon: const Icon(Icons.close, color: Colors.grey)),
+                    // This is usually the first screen, with nothing to close
+                    // back to, so the X only shows when it can go back.
+                    if (Navigator.canPop(context))
+                      IconButton(
+                        onPressed: () => Navigator.maybePop(context),
+                        icon: const Icon(Icons.close, color: Colors.grey),
+                      )
+                    else
+                      const SizedBox(width: 48, height: 48),
                     Expanded(
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(10),

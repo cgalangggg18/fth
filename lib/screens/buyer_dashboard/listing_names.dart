@@ -1,24 +1,26 @@
 import '../../services/crop_service.dart';
+import '../../utils/custom_crop.dart';
 
 /// How a marketplace listing is named on buyer screens.
 ///
 /// The crop type ("Onion") is the title, and the farmer's own listing title
-/// ("White") becomes a short description under it.
+/// ("White") becomes a short description under it. When the crop type is a
+/// catch-all like "Other", the farmer typed the crop's name into the listing
+/// title ("Dragon fruit – Red"), so that name is the title instead.
 extension BuyerListingNames on CropData {
-  /// The crop type for the title ("Onion"). Falls back to the listing title.
-  String get buyerTitle {
-    final String type = (cropTypeName ?? '').trim();
-    if (type.isNotEmpty) return type;
-    return name.trim();
-  }
+  /// The crop type for the title ("Onion"), or the farmer's own crop name
+  /// for an "Other" listing ("Dragon fruit"). Falls back to the listing title.
+  String get buyerTitle => CustomCrop.displayName(cropTypeName, name) ?? '';
 
   /// The listing title as a description ("White"), or null when it is empty
-  /// or says the same thing as [buyerTitle] (ignoring case and spaces).
+  /// or says the same thing as [buyerTitle] (ignoring case and spaces). For
+  /// an "Other" listing only the words after the crop name ("Red").
   String? get buyerDescription {
     final String title = name.trim();
     if (title.isEmpty) return null;
-    if (_squash(title) == _squash(buyerTitle)) return null;
-    return title;
+    final String? description = CustomCrop.isGenericType(cropTypeName) ? CustomCrop.splitTitle(title).extra : title;
+    if (description == null || _squash(description) == _squash(buyerTitle)) return null;
+    return description;
   }
 
   /// Who sells it: the farmer's name, else the farm's, else "Verified

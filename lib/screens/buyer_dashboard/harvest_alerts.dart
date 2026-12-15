@@ -11,18 +11,19 @@ import 'buyer_order_notifications.dart' show buyerAccountId;
 import 'crop_details_screen.dart';
 import 'marketplace_widgets.dart';
 
-// "Notify me when ready": the buyer watches crops that aren't ready yet and
-// gets an in-app alert once they are. The backend has no such feature, so
-// the watch list is kept on the phone, per account.
+// "Notify me when ready": the buyer watches Pre-order crops (still growing)
+// and gets an in-app alert once they are On sale (see SaleStatusResolver).
+// The backend has no such feature, so the watch list is kept on the phone,
+// per account.
 
-/// A watched crop that is now ready for harvest.
+/// A watched crop that is now On sale.
 class HarvestReadyEvent {
   final String listingId;
 
-  /// Short title, e.g. "Ready for harvest: Onion (White)".
+  /// Short title, e.g. "On sale now: Onion (White)".
   final String title;
 
-  /// e.g. "Onion (White) from Juan Dela Cruz is ready for harvest — order now."
+  /// e.g. "Onion (White) from Juan Dela Cruz is harvested and on sale. Order now."
   final String message;
 
   const HarvestReadyEvent({required this.listingId, required this.title, required this.message});
@@ -44,7 +45,8 @@ class _Watch {
   final String title;
   final String? farmer;
 
-  /// [CropStatus.name] when the buyer started watching.
+  /// [CropStatus.name] when the buyer started watching (kept in this format
+  /// so lists stored by older versions still read the same).
   final String status;
   final DateTime watchedAt;
 
@@ -170,12 +172,12 @@ class HarvestAlerts extends ChangeNotifier {
 
   bool isWatching(String? listingId) => listingId != null && _watches.containsKey(listingId);
 
-  /// Only crops with a listing id that are not ready yet can be watched.
+  /// Only Pre-order crops (still growing) with a listing id can be watched.
   static bool canWatch(CropData crop) =>
-      crop.listingId != null && CropStatusResolver.of(crop) != CropStatus.ready;
+      crop.listingId != null && SaleStatusResolver.of(crop) == SaleStatus.preOrder;
 
   /// Starts or stops watching [crop]. Starting is ignored for crops that
-  /// are ready already (see [canWatch]).
+  /// are On sale already (see [canWatch]).
   Future<void> toggle(CropData crop) async {
     final id = crop.listingId;
     if (id == null || !_busy.add(id)) return;
@@ -204,7 +206,7 @@ class HarvestAlerts extends ChangeNotifier {
     }
   }
 
-  /// Looks for watched crops that are ready now, in freshly loaded
+  /// Looks for watched crops that are On sale now, in freshly loaded
   /// [listings]: either the farmer's growth stage says harvesting, packing
   /// or ready, or the expected harvest date has come. Each one is returned
   /// once and then stops being watched. Watched listings missing from the
@@ -235,8 +237,13 @@ class HarvestAlerts extends ChangeNotifier {
         continue;
       }
 
-      if (CropStatusResolver.of(crop, now: today) == CropStatus.ready) {
-        events.add(_readyEvent(crop, watch));
+      if (SaleStatusResolver.of(crop, now: today) == SaleStatus.onSale) {
+        // Older versions also let buyers watch crops with no dates or stage
+        // ("Not scheduled"). Those count as On sale now although nothing
+        // changed, so they are dropped without an alert.
+        final nothingChanged = watch.status == CropStatus.unscheduled.name &&
+            CropStatusResolver.of(crop, now: today) == CropStatus.unscheduled;
+        if (!nothingChanged) events.add(_readyEvent(crop, watch));
         _watches.remove(id); // fires once
         changed = true;
       } else if (!DateUtils.isSameDay(watch.lastSeen, today)) {
@@ -264,11 +271,13 @@ class HarvestAlerts extends ChangeNotifier {
     final name = listingDisplayName(crop);
     final farmer = crop.farmerName ?? crop.farmName ?? watch.farmer ?? (crop.farmerVerified ? 'a verified farmer' : 'a farmer');
     final unavailable = CartProvider.unavailableLabel(crop);
-    final ending = unavailable == null ? 'order now.' : 'but it can\'t be ordered right now (${unavailable.toLowerCase()}).';
+    final ending = unavailable == null
+        ? 'Order now.'
+        : 'It can\'t be ordered right now (${unavailable.toLowerCase()}).';
     return HarvestReadyEvent(
       listingId: crop.listingId!,
-      title: 'Ready for harvest: $name',
-      message: '$name from $farmer is ready for harvest — $ending',
+      title: 'On sale now: $name',
+      message: '$name from $farmer is harvested and on sale. $ending',
     );
   }
 
@@ -333,9 +342,9 @@ Future<void> openBuyerListing(BuildContext context, String listingId) async {
   navigator.push(MaterialPageRoute(builder: (_) => CropDetailsScreen(crop: listing)));
 }
 
-/// "Notify me when ready" for a crop that isn't ready yet. While watching
-/// it shows "You'll be notified" (filled); tapping again turns it off.
-/// Hidden when the crop is ready or has no listing id.
+/// "Notify me when on sale" for a Pre-order crop. While watching it shows
+/// "You'll be notified" (filled); tapping again turns it off. Hidden when
+/// the crop is On sale or has no listing id.
 class NotifyWhenReadyButton extends StatelessWidget {
   final CropData crop;
 
@@ -355,7 +364,7 @@ class NotifyWhenReadyButton extends StatelessWidget {
         SnackBar(
           content: Text(
             watching
-                ? 'We\'ll let you know in Notifications when $name is ready for harvest.'
+                ? 'We\'ll let you know in Notifications when $name is harvested and on sale.'
                 : 'Harvest alert for $name turned off.',
           ),
         ),
@@ -392,7 +401,7 @@ class NotifyWhenReadyButton extends StatelessWidget {
         return OutlinedButton.icon(
           onPressed: () => _toggle(context),
           icon: const Icon(Icons.notifications_none, size: 20),
-          label: const Text('Notify me when ready', textAlign: TextAlign.center),
+          label: const Text('Notify me when on sale', textAlign: TextAlign.center),
           style: OutlinedButton.styleFrom(
             foregroundColor: BuyerColors.orange,
             side: const BorderSide(color: BuyerColors.orange),

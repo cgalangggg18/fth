@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -7,7 +8,6 @@ import 'providers/locale_provider.dart';
 import 'providers/user_provider.dart';
 import 'providers/farmer_registration_provider.dart';
 import 'providers/logistics_registration_provider.dart';
-import 'providers/bulk_buyer_registration_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/order_provider.dart';
@@ -15,16 +15,19 @@ import 'screens/language_selection_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Load the saved Font Size first so the first screen already uses it.
+  silenceLogsInRelease();
+  installErrorSafetyNet();
+  // Load the saved Font Size and Language first so the first screen
+  // already uses them.
   final settings = await SettingsProvider.load();
+  final localeProvider = await LocaleProvider.load();
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => LocaleProvider()),
+        ChangeNotifierProvider.value(value: localeProvider),
         ChangeNotifierProvider(create: (_) => UserProvider()),
         ChangeNotifierProvider(create: (_) => FarmerRegistrationProvider()),
         ChangeNotifierProvider(create: (_) => LogisticsRegistrationProvider()),
-        ChangeNotifierProvider(create: (_) => BulkBuyerRegistrationProvider()),
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider(create: (_) => CartProvider()),
         ChangeNotifierProvider(create: (_) => OrderProvider()),
@@ -32,6 +35,80 @@ Future<void> main() async {
       child: const AgriGrowApp(),
     ),
   );
+}
+
+/// The app prints API responses and errors with debugPrint so they can be
+/// read with `adb logcat` while developing. In the release app those lines
+/// could show names, phone numbers and addresses to anyone with a USB cable,
+/// so the release app prints nothing.
+void silenceLogsInRelease() {
+  if (kReleaseMode) {
+    debugPrint = (String? message, {int? wrapWidth}) {};
+  }
+}
+
+/// Safety net for errors nobody caught.
+/// - They are written to the log (debug builds) instead of disappearing.
+/// - In the release app a broken part of a screen shows a small friendly
+///   box instead of a blank grey area.
+void installErrorSafetyNet() {
+  // Errors thrown while building, laying out or painting a screen.
+  FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+    debugPrint('Uncaught Flutter error: ${details.exceptionAsString()}');
+  };
+
+  // Errors from async code (timers, futures) that no try/catch handled.
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    debugPrint('Uncaught error: $error\n$stack');
+    return true; // handled: do not close the app
+  };
+
+  if (kReleaseMode) {
+    ErrorWidget.builder = (FlutterErrorDetails details) => const FriendlyErrorBox();
+  }
+}
+
+/// Shown in the release app in place of a part of the screen that failed
+/// to draw. Uses plain grey so it fits on both farmer and buyer screens.
+class FriendlyErrorBox extends StatelessWidget {
+  const FriendlyErrorBox({super.key});
+
+  static const String message =
+      'Something went wrong on this part of the screen. Go back and try again.';
+
+  @override
+  Widget build(BuildContext context) {
+    // The broken part may be very small or sit outside a MaterialApp, so
+    // this box sets its own text direction and scrolls instead of overflowing.
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Container(
+        color: const Color(0xFFF5F5F5),
+        alignment: Alignment.center,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              Icon(Icons.error_outline, color: Color(0xFF757575), size: 32),
+              SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF424242),
+                  fontWeight: FontWeight.normal,
+                  decoration: TextDecoration.none,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class AgriGrowApp extends StatelessWidget {

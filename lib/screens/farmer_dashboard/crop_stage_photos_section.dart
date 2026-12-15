@@ -7,6 +7,7 @@ import '../../models/buyer_marketplace_models.dart';
 import '../../services/listing_management_service.dart' show apiDate;
 import '../../utils/crop_growth.dart' show clampDay, dayOf, serverToday;
 import 'crop_sheet_common.dart';
+import 'form_back_guard.dart';
 
 /// "Photos" tab of the crop detail sheet: growth-stage photos of the crop
 /// behind this listing. Photos belong to the crop record, not the listing.
@@ -96,6 +97,8 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      // Back or a tap outside closes it, asking first if a photo was picked.
+      enableDrag: false,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _StagePhotoUploadSheet(cropId: cropId, onUploaded: _onUploaded),
     );
@@ -304,7 +307,7 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
             date ?? 'No date',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
           ),
         ],
       ),
@@ -331,7 +334,7 @@ class _StagePhotoImage extends StatelessWidget {
           children: [
             Icon(icon, color: kSheetGreen),
             const SizedBox(height: 4),
-            Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: kSheetGreenDark)),
+            Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: kSheetGreenDark)),
           ],
         ),
       ),
@@ -415,7 +418,7 @@ class _PhotoViewerDialog extends StatelessWidget {
                     const SizedBox(height: 8),
                     Text(
                       'This photo can\'t be deleted from the app because the server did not send its id.',
-                      style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                     ),
                   ],
                 ],
@@ -564,8 +567,10 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
   @override
   Widget build(BuildContext context) {
     final busy = _uploading || _picking;
-    return PopScope(
-      canPop: !_uploading,
+    return FormBackGuard(
+      saving: _uploading,
+      // A picked photo or a typed caption would be lost.
+      hasChanges: () => _localPath != null || _captionCtrl.text.trim().isNotEmpty,
       child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: SingleChildScrollView(

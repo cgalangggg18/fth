@@ -6,6 +6,9 @@ import '../../providers/farmer_registration_provider.dart';
 import '../../services/address_service.dart';
 import '../../models/address/philippine_address_models.dart';
 import '../../utils/number_input.dart';
+import '../../widgets/address_load_notice.dart';
+import '../../widgets/help_sheet.dart';
+import '../../widgets/sign_up_back_guard.dart';
 import 'upload_documents_screen.dart';
 
 class FarmDetailsScreen extends StatefulWidget {
@@ -45,17 +48,32 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
     _loadRegions();
   }
 
+  // Address lists come from the internet. _addressLoading is true while one
+  // is downloading. When a download fails (no internet, weak signal),
+  // _retryAddressLoad holds what the "Try again" button should run.
+  bool _addressLoading = true;
+  VoidCallback? _retryAddressLoad;
+
   Future<void> _loadRegions() async {
+    setState(() {
+      _addressLoading = true;
+      _retryAddressLoad = null;
+    });
+    List<Region> regions = [];
     try {
-      final regions = await _addressService.getRegions();
-      setState(() {
-        _regions = regions;
-      });
-      if (regions.isNotEmpty) {
-        _onRegionChanged(regions.first);
-      }
+      regions = await _addressService.getRegions();
     } catch (e) {
       debugPrint('Error loading regions: $e');
+    }
+    if (!mounted) return; // Back was pressed while loading
+    setState(() {
+      _regions = regions;
+      _addressLoading = false;
+      // An empty list means the download failed.
+      if (regions.isEmpty) _retryAddressLoad = _loadRegions;
+    });
+    if (regions.isNotEmpty) {
+      _onRegionChanged(regions.first);
     }
   }
 
@@ -70,17 +88,25 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
       _provinces = [];
       _municipalities = [];
       _barangays = [];
+      _addressLoading = true;
+      _retryAddressLoad = null;
     });
+    List<Province> provinces = [];
     try {
-      final provinces = await _addressService.getProvinces(region.code);
-      setState(() {
-        _provinces = provinces;
-      });
-      if (provinces.isNotEmpty) {
-        _onProvinceChanged(provinces.first);
-      }
+      provinces = await _addressService.getProvinces(region.code);
     } catch (e) {
       debugPrint('Error loading provinces: $e');
+    }
+    if (!mounted) return;
+    // Another region was picked while this one was loading: ignore this answer.
+    if (_selectedRegionCode != region.code) return;
+    setState(() {
+      _provinces = provinces;
+      _addressLoading = false;
+      if (provinces.isEmpty) _retryAddressLoad = () => _onRegionChanged(region);
+    });
+    if (provinces.isNotEmpty) {
+      _onProvinceChanged(provinces.first);
     }
   }
 
@@ -93,17 +119,24 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
       _postalCodeController.clear();
       _municipalities = [];
       _barangays = [];
+      _addressLoading = true;
+      _retryAddressLoad = null;
     });
+    List<Municipality> municipalities = [];
     try {
-      final municipalities = await _addressService.getMunicipalities(province.code);
-      setState(() {
-        _municipalities = municipalities;
-      });
-      if (municipalities.isNotEmpty) {
-        _onMunicipalityChanged(municipalities.first);
-      }
+      municipalities = await _addressService.getMunicipalities(province.code);
     } catch (e) {
       debugPrint('Error loading municipalities: $e');
+    }
+    if (!mounted) return;
+    if (_selectedProvinceCode != province.code) return;
+    setState(() {
+      _municipalities = municipalities;
+      _addressLoading = false;
+      if (municipalities.isEmpty) _retryAddressLoad = () => _onProvinceChanged(province);
+    });
+    if (municipalities.isNotEmpty) {
+      _onMunicipalityChanged(municipalities.first);
     }
   }
 
@@ -114,18 +147,35 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
       _barangayController.clear();
       _postalCodeController.text = _addressService.getPostalCode(municipality.name);
       _barangays = [];
+      _addressLoading = true;
+      _retryAddressLoad = null;
     });
+    List<Barangay> barangays = [];
     try {
-      final barangays = await _addressService.getBarangays(municipality.code);
-      setState(() {
-        _barangays = barangays;
-      });
+      barangays = await _addressService.getBarangays(municipality.code);
     } catch (e) {
       debugPrint('Error loading barangays: $e');
     }
+    if (!mounted) return;
+    if (_selectedMunicipalityCode != municipality.code) return;
+    setState(() {
+      _barangays = barangays;
+      _addressLoading = false;
+      if (barangays.isEmpty) _retryAddressLoad = () => _onMunicipalityChanged(municipality);
+    });
   }
 
   String? _selectedBarangayCode;
+
+  /// True once the farmer typed the farm size or an address part here.
+  /// Region, province and city are filled in by the app, so they don't count.
+  bool _hasTypedSomething() =>
+      [
+        _farmSizeController,
+        _streetController,
+        _houseNumberController,
+      ].any((c) => c.text.trim().isNotEmpty) ||
+      _selectedBarangayCode != null;
 
   @override
   void dispose() {
@@ -146,13 +196,19 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
     final l10n = AppLocalizations.of(context)!;
     final provider = Provider.of<FarmerRegistrationProvider>(context, listen: false);
 
-    return Scaffold(
+    // Back goes to the previous step (it keeps its details). It asks first
+    // when something was typed here.
+    return SignUpBackGuard(
+      hasUnsavedInput: _hasTypedSomething,
+      color: _primaryColor,
+      child: Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () => Navigator.pop(context),
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
           '${l10n.translate('step_x_of_y').replaceAll('{current}', '3').replaceAll('{total}', '5')} . ${l10n.translate('farm_details')}',
@@ -160,7 +216,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () {},
+            onPressed: () => showHelpSheet(context, topic: 'signup'),
             child: Text(l10n.translate('help'), style: TextStyle(color: _primaryColor, fontWeight: FontWeight.bold)),
           ),
         ],
@@ -244,6 +300,8 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
                 hint: l10n.translate('select_barangay_hint'),
                 enabled: _barangays.isNotEmpty,
               ),
+              // Spinner while the lists load; error with "Try again" if they fail.
+              AddressLoadNotice(loading: _addressLoading, onRetry: _retryAddressLoad, color: _primaryColor),
               _buildTextField(l10n.translate('street_address'), _streetController, Icons.add_road_outlined, hint: 'e.g. Purok 4'),
               _buildTextField(l10n.translate('house_number_detailed'), _houseNumberController, Icons.home_outlined, hint: l10n.translate('enter_house_number_hint')),
               _buildTextField(l10n.translate('postal_code'), _postalCodeController, Icons.markunread_mailbox_outlined, hint: l10n.translate('enter_postal_code_hint'), readOnly: true),
@@ -279,13 +337,14 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
               const SizedBox(height: 16),
               Center(
                 child: TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => Navigator.maybePop(context),
                   child: Text(l10n.translate('cancel'), style: const TextStyle(color: Colors.grey)),
                 ),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

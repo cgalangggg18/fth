@@ -6,9 +6,11 @@ import 'package:http/http.dart' as http;
 import '../models/buyer_marketplace_models.dart';
 import '../models/farmer_listing_model.dart';
 import '../models/farmer_order_model.dart';
+import '../utils/custom_crop.dart';
+import '../utils/photo_privacy.dart';
 import 'api_constants.dart';
+import 'api_errors.dart';
 import 'auth_service.dart';
-import 'listing_management_service.dart';
 
 class FarmerService {
   static final FarmerService _instance = FarmerService._internal();
@@ -30,21 +32,36 @@ class FarmerService {
   /// The server's message for the last failed [updateListing], or null.
   String? lastUpdateListingError;
 
+  /// Longer wait for requests that add something: the free server needs up
+  /// to a minute to wake, and giving up early invites a duplicate.
+  static const Duration _createTimeout = Duration(seconds: 45);
+
+  /// Ids of every listing seen in a listings answer. A publish that timed
+  /// out is looked up among the listings that are NOT in here.
+  static final Set<String> _seenListingIds = <String>{};
+
   /// Sends with the current token and retries once after a token refresh.
-  static Future<http.Response> _send(Future<http.Response> Function() send) =>
-      AuthService.sendAuthorized(send).timeout(_timeout);
+  static Future<http.Response> _send(Future<http.Response> Function() send, {Duration timeout = _timeout}) =>
+      AuthService.sendAuthorized(send).timeout(timeout);
 
   static String _loadError(http.Response r, String what) {
     // 401 survives a token refresh only when the session is really gone. A 403
     // can carry a real reason (e.g. account not allowed), so show the server's
-    // text; errorFrom falls back to the session message when there is none.
-    if (r.statusCode == 401) return 'Your session has expired. Please log in again.';
-    return ListingManagementService.errorFrom(r, 'Couldn\'t load $what');
+    // text; ApiErrors falls back to the session message when there is none.
+    return ApiErrors.fromResponse(r, 'Couldn\'t load $what');
   }
 
-  static String _connectionError(Object e) => e is TimeoutException
-      ? 'The server took too long to answer. Please try again.'
-      : 'Couldn\'t reach the server. Check your internet connection.';
+  /// True when the server's error body has a message for [field].
+  static bool _hasFieldError(http.Response r, String field) {
+    try {
+      final decoded = jsonDecode(r.body);
+      return decoded is Map && decoded[field] != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static String _connectionError(Object e) => ApiErrors.fromException(e);
 
   /// Splits a plain list or a `{count, next, previous, results}` envelope
   /// into rows and paging info.
@@ -99,6 +116,7 @@ class FarmerService {
           debugPrint('Skipped unreadable listing row: $e');
         }
       }
+      _seenListingIds.addAll(items.map((l) => l.listingId));
       return (
         page: PaginatedResult(
           count: page.count ?? items.length,
@@ -115,6 +133,11 @@ class FarmerService {
   }
 
   /// POST /api/farmers/listings/
+  ///
+  /// A new crop needs [farmId] and an existing [cropTypeId]. For a crop that
+  /// is not in the crop type list, pass its [cropName] instead: servers with
+  /// custom crop support add it; today's server refuses it, and the message
+  /// says so.
   Future<({bool success, String message, String? listingId})> publishListing({
     required String title,
     required double pricePerKg,
@@ -123,6 +146,7 @@ class FarmerService {
     String? cropId,
     int? farmId,
     int? cropTypeId,
+    String? cropName,
     double? availableStockKg,
   }) async {
     final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}');
@@ -134,17 +158,25 @@ class FarmerService {
       if (batchNumber != null && batchNumber.trim().isNotEmpty) 'batch_number': batchNumber.trim(),
     };
 
-    if (cropId != null && cropId.isNotEmpty) {
+    final existingCrop = cropId != null && cropId.isNotEmpty;
+    // The typed crop name, used only for a new crop without a crop type id.
+    final newCropName = (existingCrop || cropTypeId != null) ? '' : CustomCrop.tidyName(cropName);
+
+    if (existingCrop) {
       payload['crop_id'] = cropId;
       // Do NOT send available_stock_kg for existing crop, set stock afterwards with PATCH
     } else {
       // Never guess these: a default id would attach the listing to someone
       // else's farm or the wrong crop. Callers must pass the farmer's own ids.
-      if (farmId == null || cropTypeId == null) {
+      if (farmId == null || (cropTypeId == null && newCropName.isEmpty)) {
         return (success: false, message: 'Choose a farm and crop type before publishing.', listingId: null);
       }
       payload['farm_id'] = farmId;
-      payload['crop_type_id'] = cropTypeId;
+      if (cropTypeId != null) {
+        payload['crop_type_id'] = cropTypeId;
+      } else {
+        payload['crop_name'] = newCropName;
+      }
       payload['available_stock_kg'] = double.parse((availableStockKg ?? 0.0).toStringAsFixed(2));
     }
 
@@ -153,6 +185,7 @@ class FarmerService {
     try {
       final response = await _send(
         () => http.post(url, headers: AuthService.authenticatedHeaders, body: jsonEncode(payload)),
+        timeout: _createTimeout,
       );
       debugPrint('POST Publish Listing Status: ${response.statusCode}');
 
@@ -162,17 +195,67 @@ class FarmerService {
           final decoded = jsonDecode(response.body);
           if (decoded is Map) newId = (decoded['listing_id'] ?? decoded['id'])?.toString();
         } catch (_) {}
+        if (newId != null) _seenListingIds.add(newId);
         return (success: true, message: 'Crop listing published to buyer marketplace!', listingId: newId);
+      }
+      // Today's server only takes crop types from its list, so it refuses a
+      // typed crop name. Explain that plainly (a server that does support
+      // crop names explains its own "crop_name" errors).
+      if (newCropName.isNotEmpty && response.statusCode == 400 && !_hasFieldError(response, 'crop_name')) {
+        return (
+          success: false,
+          message: '"$newCropName" isn\'t in the crop list yet, so it can\'t be published. '
+              'Pick the closest crop type, or ask the FTH admin to add this crop.',
+          listingId: null,
+        );
       }
       return (
         success: false,
-        message: ListingManagementService.errorFrom(response, 'Failed to publish listing.'),
+        message: ApiErrors.fromResponse(response, 'Couldn\'t publish the listing.'),
         listingId: null,
       );
+    } on TimeoutException {
+      // The server may have saved the listing and only the answer was slow.
+      // Publishing again would then show buyers the same crop twice, so look
+      // for it first.
+      debugPrint('Publish Listing timed out; checking whether it was saved.');
+      final savedId = await _findNewListing(
+        title: title.trim(),
+        pricePerKg: pricePerKg,
+        cropId: existingCrop ? cropId : null,
+        farmId: existingCrop ? null : farmId,
+      );
+      if (savedId != null) {
+        return (success: true, message: 'Crop listing published to buyer marketplace!', listingId: savedId);
+      }
+      return (success: false, message: ApiErrors.maybeNotSaved, listingId: null);
     } catch (e) {
       debugPrint('Publish Listing Error: $e');
       return (success: false, message: _connectionError(e), listingId: null);
     }
+  }
+
+  /// After a publish that timed out: reloads the listings and returns the id
+  /// of a listing that was not there before and matches what was sent, or
+  /// null when there is none (or the list couldn't be loaded).
+  Future<String?> _findNewListing({
+    required String title,
+    required double pricePerKg,
+    String? cropId,
+    int? farmId,
+  }) async {
+    final idsBefore = Set<String>.of(_seenListingIds);
+    final reloaded = await fetchFarmerListingsResult(limit: 100);
+    if (reloaded.error != null) return null;
+    for (final listing in reloaded.page.results) {
+      if (idsBefore.contains(listing.listingId)) continue;
+      final sameTitle = listing.title.trim().toLowerCase() == title.toLowerCase();
+      final samePrice = (listing.pricePerKg - pricePerKg).abs() < 0.005;
+      final sameCrop = cropId == null || listing.cropId == cropId;
+      final sameFarm = farmId == null || listing.farmId == null || listing.farmId == farmId;
+      if (sameTitle && samePrice && sameCrop && sameFarm) return listing.listingId;
+    }
+    return null;
   }
 
   /// PATCH /api/farmers/listings/{listing_id}/. Returns true on success; on
@@ -226,7 +309,7 @@ class FarmerService {
       if (response.statusCode == 200 || response.statusCode == 201 || response.statusCode == 204) {
         return (success: true, message: 'Listing updated.');
       }
-      return (success: false, message: ListingManagementService.errorFrom(response, 'Couldn\'t update the listing.'));
+      return (success: false, message: ApiErrors.fromResponse(response, 'Couldn\'t update the listing.'));
     } catch (e) {
       debugPrint('PATCH Listing Error: $e');
       return (success: false, message: _connectionError(e));
@@ -264,15 +347,12 @@ class FarmerService {
 
         return (uploadUrl: uploadUrl, uploadHeaders: headers, uploadToken: token, message: null);
       } else {
-        String msg = 'Failed to get upload slot (HTTP ${response.statusCode}).';
-        try {
-          final Map<String, dynamic> err = jsonDecode(response.body);
-          msg = (err['detail'] ?? err['error'] ?? err['message'] ?? msg).toString();
-        } catch (_) {}
+        final msg = ApiErrors.fromResponse(response, 'Couldn\'t start the photo upload.');
         return (uploadUrl: null, uploadHeaders: null, uploadToken: null, message: msg);
       }
     } catch (e) {
-      return (uploadUrl: null, uploadHeaders: null, uploadToken: null, message: 'Upload slot error: $e');
+      debugPrint('Upload slot error: $e');
+      return (uploadUrl: null, uploadHeaders: null, uploadToken: null, message: _connectionError(e));
     }
   }
 
@@ -286,7 +366,9 @@ class FarmerService {
       if (!file.existsSync()) {
         return (success: false, message: 'Photo file not found on local storage.');
       }
-      final bytes = await file.readAsBytes();
+      // Buyers get this file, so the camera's GPS position is removed first.
+      // Done before the size check: the upload slot is tied to the exact size.
+      final bytes = removePhotoLocation(await file.readAsBytes());
 
       if (bytes.length > 5242880) {
         return (success: false, message: 'Photo file size exceeds maximum limit of 5 MB.');
@@ -305,7 +387,8 @@ class FarmerService {
       ).timeout(const Duration(seconds: 25));
 
       if (putResp.statusCode != 200 && putResp.statusCode != 201) {
-        return (success: false, message: 'Direct photo upload failed (HTTP ${putResp.statusCode}).');
+        debugPrint('Crop photo PUT failed: HTTP ${putResp.statusCode}');
+        return (success: false, message: 'The photo couldn\'t be uploaded. Please try again.');
       }
 
       // Attach token to crop
@@ -323,11 +406,12 @@ class FarmerService {
       } else {
         return (
           success: false,
-          message: ListingManagementService.errorFrom(attachResp, 'Failed to link crop photo to crop record.'),
+          message: ApiErrors.fromResponse(attachResp, 'The photo was uploaded but couldn\'t be added to the crop.'),
         );
       }
     } catch (e) {
-      return (success: false, message: 'Error uploading crop photo: $e');
+      debugPrint('Error uploading crop photo: $e');
+      return (success: false, message: _connectionError(e));
     }
   }
 
@@ -344,7 +428,8 @@ class FarmerService {
       if (!file.existsSync()) {
         return (success: false, message: 'Photo file not found.');
       }
-      final bytes = await file.readAsBytes();
+      // Buyers get this file, so the camera's GPS position is removed first.
+      final bytes = removePhotoLocation(await file.readAsBytes());
 
       if (bytes.length > 5242880) {
         return (success: false, message: 'Photo file size exceeds maximum limit of 5 MB.');
@@ -363,7 +448,8 @@ class FarmerService {
       ).timeout(const Duration(seconds: 25));
 
       if (putResp.statusCode != 200 && putResp.statusCode != 201) {
-        return (success: false, message: 'Direct stage photo upload failed.');
+        debugPrint('Stage photo PUT failed: HTTP ${putResp.statusCode}');
+        return (success: false, message: 'The photo couldn\'t be uploaded. Please try again.');
       }
 
       // Attach stage photo token
@@ -384,15 +470,17 @@ class FarmerService {
       if (attachResp.statusCode == 200 || attachResp.statusCode == 201) {
         return (success: true, message: 'Stage photo uploaded successfully!');
       } else {
-        String msg = 'Failed to upload stage photo (Max 10 photos per stage).';
-        try {
-          final Map<String, dynamic> err = jsonDecode(attachResp.body);
-          msg = (err['detail'] ?? err['error'] ?? err['message'] ?? msg).toString();
-        } catch (_) {}
-        return (success: false, message: msg);
+        return (
+          success: false,
+          message: ApiErrors.fromResponse(
+            attachResp,
+            'Couldn\'t save the stage photo. A stage can hold up to 10 photos.',
+          ),
+        );
       }
     } catch (e) {
-      return (success: false, message: 'Error uploading stage photo: $e');
+      debugPrint('Error uploading stage photo: $e');
+      return (success: false, message: _connectionError(e));
     }
   }
 

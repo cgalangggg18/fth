@@ -110,7 +110,7 @@ class VerifiedBadge extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             label,
-            style: const TextStyle(color: BuyerColors.verified, fontSize: 11, fontWeight: FontWeight.bold),
+            style: const TextStyle(color: BuyerColors.verified, fontSize: 12, fontWeight: FontWeight.bold),
           ),
         ],
       ),
@@ -191,6 +191,19 @@ CropData newestListingCopy(CropData crop) {
   return crop;
 }
 
+/// Reloads the buyer feed quietly after something changed the stock on the
+/// server (an order placed or cancelled). The Browse and Farmers tabs, the
+/// crop page, the farmer profile and the cart pick up the new listings
+/// through [CropService.marketplaceFeedVersion]. A failure is only logged:
+/// the screens keep what they show, and pull to refresh shows the error.
+Future<void> reloadFeedAfterStockChange() async {
+  try {
+    await CropService.loadMarketplaceListings();
+  } catch (e) {
+    debugPrint('Reloading the listings after an order change failed: $e');
+  }
+}
+
 /// Pill for a listing that can't be ordered ("Sold out", "Stock not set").
 class UnavailableBadge extends StatelessWidget {
   final String label;
@@ -206,7 +219,7 @@ class UnavailableBadge extends StatelessWidget {
       ),
       child: Text(
         label.toUpperCase(),
-        style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold, letterSpacing: 0.4),
+        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.4),
       ),
     );
   }
@@ -255,31 +268,54 @@ class _IconFallback extends StatelessWidget {
   }
 }
 
-/// Coloured pill showing Upcoming / Growing / Ready for Harvest.
-class CropStatusBadge extends StatelessWidget {
-  final CropStatus status;
-  final bool solid;
-  const CropStatusBadge({super.key, required this.status, this.solid = false});
+/// "On sale" / "Pre-order" pill of a listing (rules in [SaleStatusResolver]).
+/// On sale is solid orange; Pre-order is cream with an orange border and,
+/// unless [compact], adds the expected harvest date when the farmer set one
+/// ("Pre-order · Harvest Jan 10"). Shrinks to fit at large text.
+class SaleStatusBadge extends StatelessWidget {
+  final CropData crop;
+
+  /// Short label only, for small tiles and rows.
+  final bool compact;
+
+  const SaleStatusBadge({super.key, required this.crop, this.compact = false});
+
+  /// Text of the Pre-order pill: a darker orange that stays readable on cream.
+  static const Color preOrderText = Color(0xFFB34700);
 
   @override
   Widget build(BuildContext context) {
-    final fg = solid ? Colors.white : status.color;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: solid ? status.color : status.background,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(status.icon, size: 12, color: fg),
-          const SizedBox(width: 4),
-          Text(
-            status.label,
-            style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.bold),
+    final status = SaleStatusResolver.of(crop);
+    final onSale = status == SaleStatus.onSale;
+    final text = compact ? SaleStatusResolver.label(status) : SaleStatusResolver.labelWithDate(crop);
+    final fg = onSale ? Colors.white : preOrderText;
+
+    return Tooltip(
+      // Long-press explains the badge in a sentence.
+      message: SaleStatusResolver.explanation(crop),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9, vertical: compact ? 3 : 4),
+          decoration: BoxDecoration(
+            color: onSale ? BuyerColors.orange : BuyerColors.cream,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: BuyerColors.orange, width: 1.2),
           ),
-        ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(onSale ? Icons.check_circle : Icons.schedule, size: compact ? 12 : 13, color: fg),
+              const SizedBox(width: 4),
+              Text(
+                text,
+                maxLines: 1,
+                style: TextStyle(color: fg, fontSize: compact ? 10.5 : 11.5, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

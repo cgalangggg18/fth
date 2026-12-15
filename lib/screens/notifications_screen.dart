@@ -114,7 +114,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         elevation: 0.5,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, size: 20),
-          onPressed: () => Navigator.pop(context),
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: () => Navigator.maybePop(context),
         ),
         actions: [
           AnimatedBuilder(

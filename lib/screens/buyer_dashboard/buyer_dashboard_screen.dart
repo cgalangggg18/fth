@@ -1,9 +1,12 @@
+import 'dart:async' show Timer;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:provider/provider.dart';
 import 'package:farmm/services/crop_service.dart';
 import 'package:farmm/providers/cart_provider.dart';
 import 'package:farmm/utils/crop_status.dart';
+import 'package:farmm/utils/delivery_estimate.dart' show SeenListings;
 import '../../services/auth_service.dart';
 import '../../services/buyer_saved_farmers.dart';
 import '../../services/notification_service.dart';
@@ -51,11 +54,23 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
   /// Loads started here that haven't finished yet.
   int _pendingLoads = 0;
 
+  /// How long the "Press back again to exit" note waits for the second press.
+  static const Duration _exitWindow = Duration(seconds: 2);
+
+  /// Runs while a second Back press would close the app.
+  Timer? _exitTimer;
+
   @override
   void initState() {
     super.initState();
     // Crops this account asked to hear about ("Notify me when ready").
     HarvestAlerts.instance.attach(buyerAccountId());
+    // Keeps every listing the feed shows, so an order that bought the last
+    // kg (and left the feed) is still named and estimated correctly.
+    SeenListings.startListening();
+    // The cart this account left on the phone (its lines come back after
+    // the listings load, see _restoreSavedCart).
+    Provider.of<CartProvider>(context, listen: false).attach(buyerAccountId());
     _listingsFuture = _loadListings();
     SavedFarmers.instance.attach(buyerAccountId()); // saved farmers of this account (safe to repeat)
     BuyerSession.requestedTab.addListener(_onTabRequested);
@@ -65,6 +80,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
 
   @override
   void dispose() {
+    _exitTimer?.cancel();
     CropService.marketplaceFeedVersion.removeListener(_onFeedReloadedElsewhere);
     WidgetsBinding.instance.removeObserver(this);
     BuyerSession.requestedTab.removeListener(_onTabRequested);
@@ -85,6 +101,41 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
     if (tab >= 0 && tab < BuyerSession.tabCount) setState(() => _selectedIndex = tab);
   }
 
+  /// Android Back on the dashboard: another tab goes back to Browse first.
+  /// On Browse, the first press shows "Press back again to exit" and a
+  /// second press within 2 seconds closes the app.
+  void _onBackPressed() {
+    // Logging out already leaves the dashboard; Back must not close the app
+    // halfway through it.
+    if (BuyerSession.isLoggingOut) return;
+    if (_selectedIndex != BuyerSession.browseTab) {
+      _exitTimer?.cancel();
+      setState(() => _selectedIndex = BuyerSession.browseTab);
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    if (_exitTimer?.isActive ?? false) {
+      _exitTimer!.cancel();
+      messenger.hideCurrentSnackBar();
+      final navigator = Navigator.of(context);
+      // The dashboard is normally the first screen (after logging in).
+      if (navigator.canPop()) {
+        navigator.pop();
+      } else {
+        SystemNavigator.pop();
+      }
+      return;
+    }
+    _exitTimer = Timer(_exitWindow, () {});
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(
+        content: Text('Press back again to exit'),
+        duration: _exitWindow,
+        behavior: SnackBarBehavior.floating,
+      ));
+  }
+
   /// Loads the feed, refreshes cart lines with the latest price/stock and
   /// tells the buyer about watched crops that are ready now.
   Future<List<CropData>> _loadListings() {
@@ -96,6 +147,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
     future.then((listings) {
       if (!mounted) return;
       Provider.of<CartProvider>(context, listen: false).syncWithListings(listings);
+      _restoreSavedCart(listings);
       _deliverHarvestAlerts(listings);
     }, onError: (_) {
       // Shown by the tabs' error state.
@@ -112,11 +164,27 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
     final listings = List<CropData>.of(CropService.lastMarketplaceListings);
     _loadStartedAt = DateTime.now();
     Provider.of<CartProvider>(context, listen: false).syncWithListings(listings);
+    _restoreSavedCart(listings);
     _deliverHarvestAlerts(listings);
     setState(() {
       // Already complete, so the tabs show it without a loading spinner.
       _listingsFuture = SynchronousFuture<List<CropData>>(listings);
     });
+  }
+
+  /// Puts the cart saved on the phone back (once, after the first listings
+  /// arrive) and tells the buyer when a saved crop is no longer for sale.
+  Future<void> _restoreSavedCart(List<CropData> listings) async {
+    final cart = Provider.of<CartProvider>(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    final dropped = await cart.restoreSaved(listings);
+    if (dropped.isEmpty || !mounted) return;
+    final what = dropped.length == 1 ? dropped.first : '${dropped.length} crops';
+    messenger.showSnackBar(SnackBar(
+      content: Text('$what from your saved cart ${dropped.length == 1 ? 'is' : 'are'} no longer available and '
+          '${dropped.length == 1 ? 'was' : 'were'} removed.'),
+      behavior: SnackBarBehavior.floating,
+    ));
   }
 
   /// Turns watched crops that are ready now into buyer notifications.
@@ -198,33 +266,42 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
       BottomNavigationBarItem(icon: Icon(Icons.shopping_bag), label: 'Orders'),
     ];
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
-      // The other tabs have their own app bars.
-      appBar: _selectedIndex == BuyerSession.browseTab ? _buildAppBar() : null,
-      // Loads orders on open, on resume and every 60 s for notifications,
-      // and checks for new messages every 45 s.
-      body: BuyerOrderWatcher(
-        child: BuyerMessagesWatcher(
-          // Closes any screen on top (a crop page, the cart, a chat) first,
-          // so the buyer really sees the Messages tab.
-          onOpenInbox: () {
-            if (mounted) BuyerSession.showDashboardTab(context, BuyerSession.messagesTab);
-          },
-          child: IndexedStack(
-            index: _selectedIndex,
-            children: tabs,
+    // Back never closes the app by accident (see _onBackPressed).
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBackPressed();
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF8F9FA),
+        // The other tabs have their own app bars.
+        appBar: _selectedIndex == BuyerSession.browseTab ? _buildAppBar() : null,
+        // Loads orders on open, on resume and every 60 s for notifications,
+        // and checks for new messages every 45 s.
+        body: BuyerOrderWatcher(
+          child: BuyerMessagesWatcher(
+            // Closes any screen on top (a crop page, the cart, a chat) first,
+            // so the buyer really sees the Messages tab.
+            onOpenInbox: () {
+              if (mounted) BuyerSession.showDashboardTab(context, BuyerSession.messagesTab);
+            },
+            // Keeps every tab alive, so each one keeps its scroll, search
+            // and filters when the buyer switches tabs or comes back.
+            child: IndexedStack(
+              index: _selectedIndex,
+              children: tabs,
+            ),
           ),
         ),
-      ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        onTap: (index) => setState(() => _selectedIndex = index),
-        selectedItemColor: Colors.orange[700],
-        unselectedItemColor: Colors.grey,
-        showUnselectedLabels: true,
-        type: BottomNavigationBarType.fixed,
-        items: navItems,
+        bottomNavigationBar: BottomNavigationBar(
+          currentIndex: _selectedIndex,
+          onTap: (index) => setState(() => _selectedIndex = index),
+          selectedItemColor: Colors.orange[700],
+          unselectedItemColor: Colors.grey,
+          showUnselectedLabels: true,
+          type: BottomNavigationBarType.fixed,
+          items: navItems,
+        ),
       ),
     );
   }
@@ -325,14 +402,20 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
               ),
               Stack(
                 children: [
-                  IconButton(
-                    icon: const Icon(Icons.shopping_cart_outlined, color: Colors.orange),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (context) => const CartScreen()),
-                      );
-                    },
+                  // The tooltip is also what a screen reader says.
+                  Consumer<CartProvider>(
+                    builder: (context, cart, _) => IconButton(
+                      tooltip: cart.itemCount == 0
+                          ? 'Cart (empty)'
+                          : 'Cart (${cart.itemCount} ${cart.itemCount == 1 ? 'item' : 'items'})',
+                      icon: const Icon(Icons.shopping_cart_outlined, color: Colors.orange),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (context) => const CartScreen()),
+                        );
+                      },
+                    ),
                   ),
                   const _CartBadge(),
                 ],
@@ -375,17 +458,23 @@ class _CartBadge extends StatelessWidget {
     return Positioned(
       right: 8,
       top: 8,
-      child: Container(
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          color: Colors.red,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-        child: Text(
-          '${cart.itemCount}',
-          style: const TextStyle(color: Colors.white, fontSize: 10),
-          textAlign: TextAlign.center,
+      // The cart button's tooltip already says the count, and taps on the
+      // badge go through to the button.
+      child: IgnorePointer(
+        child: ExcludeSemantics(
+          child: Container(
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              color: Colors.red,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+            child: Text(
+              '${cart.itemCount}',
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+              textAlign: TextAlign.center,
+            ),
+          ),
         ),
       ),
     );
@@ -409,7 +498,7 @@ class BrowseCropsTab extends StatefulWidget {
 }
 
 class _BrowseCropsTabState extends State<BrowseCropsTab> {
-  /// Ready now / Coming soon, location, price, stock and sort.
+  /// On sale / Pre-order, location, price, stock and sort.
   BrowseFilters _filters = const BrowseFilters();
 
   @override
@@ -517,19 +606,21 @@ class CropCard extends StatelessWidget {
     final text = 18 + // padding
         line(15) + // crop type
         line(12) + // listing title
-        4 + 4 * (2 + line(11.5)) + // farmer, location, stock, harvest
+        4 + 4 * (2 + line(12)) + // farmer, location, stock, harvest
         6 +
-        (line(14) > 28 ? line(14) : 28) + // price and cart button
+        (line(14) > 48 ? line(14) : 48) + // price and cart button (48 px to tap)
         4; // spare
     return photo + text;
   }
 
   @override
   Widget build(BuildContext context) {
-    final status = CropStatusResolver.of(crop);
+    final preOrder = SaleStatusResolver.of(crop) == SaleStatus.preOrder;
+    // The harvest date, else the farmer's latest growth stage; never a guess.
+    final stage = CropStatusResolver.readableStage(crop.growthStage);
     final harvestText = crop.hasHarvestDate
         ? 'Harvest ${BuyerFormat.date(crop.harvestDate)}'
-        : 'Harvest date not set';
+        : (stage.isNotEmpty ? 'Stage: $stage' : 'Harvest date not set');
     final unavailable = CartProvider.unavailableLabel(crop);
     final inCartKg = Provider.of<CartProvider>(context).quantityFor(crop.listingId);
     final stockText = !crop.hasAvailableKg
@@ -560,7 +651,8 @@ class CropCard extends StatelessWidget {
                 child: Stack(
                   children: [
                     CropPhoto(crop: crop),
-                    Positioned(top: 8, left: 8, right: 8, child: _PhotoBadge(CropStatusBadge(status: status, solid: true))),
+                    // On sale / Pre-order (with the harvest date when known).
+                    Positioned(top: 8, left: 8, right: 8, child: _PhotoBadge(SaleStatusBadge(crop: crop))),
                     if (unavailable != null)
                       Positioned(bottom: 8, left: 8, right: 8, child: _PhotoBadge(UnavailableBadge(label: unavailable))),
                     if (bestPrice && unavailable == null)
@@ -609,7 +701,11 @@ class CropCard extends StatelessWidget {
                     text: stockText,
                     color: unavailable != null ? Colors.red[700] : null,
                   ),
-                  _InfoLine(icon: Icons.event_outlined, text: harvestText, color: status.color),
+                  _InfoLine(
+                    icon: Icons.event_outlined,
+                    text: harvestText,
+                    color: preOrder ? SaleStatusBadge.preOrderText : null,
+                  ),
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -632,23 +728,30 @@ class CropCard extends StatelessWidget {
                             (inCartKg > 0 ? 'In cart: ${BuyerFormat.kg(inCartKg)}' : 'Add to cart'),
                         child: InkResponse(
                           onTap: () => showAddToCartSheet(context, crop),
-                          radius: 22,
-                          child: Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: unavailable != null
-                                  ? Colors.grey[200]
-                                  : (inCartKg > 0 ? Colors.orange : Colors.orange[100]),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              unavailable != null
-                                  ? Icons.block
-                                  : (inCartKg > 0 ? Icons.shopping_cart : Icons.add),
-                              color: unavailable != null
-                                  ? Colors.grey
-                                  : (inCartKg > 0 ? Colors.white : Colors.orange),
-                              size: 20,
+                          radius: 24,
+                          // A 48 px area to tap; the circle keeps its size.
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Center(
+                              child: Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  color: unavailable != null
+                                      ? Colors.grey[200]
+                                      : (inCartKg > 0 ? Colors.orange : Colors.orange[100]),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  unavailable != null
+                                      ? Icons.block
+                                      : (inCartKg > 0 ? Icons.shopping_cart : Icons.add),
+                                  color: unavailable != null
+                                      ? Colors.grey
+                                      : (inCartKg > 0 ? Colors.white : Colors.orange),
+                                  size: 20,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -700,7 +803,7 @@ class _InfoLine extends StatelessWidget {
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: c, fontSize: 11.5),
+              style: TextStyle(color: c, fontSize: 12),
             ),
           ),
         ],

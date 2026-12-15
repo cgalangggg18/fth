@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/buyer_marketplace_models.dart' show StagePhoto;
 import 'api_constants.dart';
+import 'api_errors.dart';
 import 'auth_service.dart';
 import 'farm_service.dart';
 
@@ -155,6 +156,10 @@ class CropService {
   static final List<CropData> _savedCrops = [];
   static List<String> _cropTypes = [];
   static final Map<String, int> _cropTypeIdByName = {};
+
+  /// The last crop type list the server sent; its ids are in
+  /// [_cropTypeIdByName]. Kept so a failed reload doesn't lose it.
+  static List<String> _serverCropTypes = [];
   static int? _primaryFarmId;
   static final Map<String, ({double seeds, double fert, double labor, double irri})> _persistentOpexCache = {};
 
@@ -217,26 +222,29 @@ class CropService {
 
     try {
       final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.cropTypesEndpoint}');
-      final response = await http
-          .get(
-        url,
-        headers: AuthService.authenticatedHeaders,
-      )
-          .timeout(const Duration(seconds: 10));
+      // sendAuthorized renews the 15-minute login token when it has run out.
+      final response = await AuthService.sendAuthorized(
+        () => http.get(url, headers: AuthService.authenticatedHeaders),
+      ).timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
         final List data = decoded is List ? decoded : (decoded['results'] ?? []);
 
         final fetchedTypes = <String>[];
+        final seen = <String>{};
         _cropTypeIdByName.clear();
+        // Same list object, so it always matches the ids being filled in.
+        _serverCropTypes = fetchedTypes;
 
         for (var item in data) {
           if (item is Map<String, dynamic>) {
             final String name = (item['name'] ?? item['crop_name'] ?? item['title'] ?? '').toString().trim();
             final int? id = int.tryParse((item['id'] ?? item['crop_type_id'] ?? item['pk'])?.toString() ?? '');
 
-            if (name.isNotEmpty) {
+            // Crop type names are not unique on the server. Keep the first of
+            // any duplicates: a dropdown can't show the same value twice.
+            if (name.isNotEmpty && seen.add(name.toLowerCase())) {
               fetchedTypes.add(name);
               if (id != null) {
                 _cropTypeIdByName[name.toLowerCase()] = id;
@@ -254,6 +262,15 @@ class CropService {
       debugPrint('❌ fetchCropTypes error: $e');
     }
 
+    // A failed reload (timeout, 500, 401) keeps the last server list, whose
+    // ids are still known. Without one, no name has an id, so the publish
+    // sheet shows "Couldn't load crop types" with Try again instead of a
+    // few built-in names that happen to match old ids.
+    if (_serverCropTypes.isNotEmpty) {
+      _cropTypes = _serverCropTypes;
+      return _cropTypes;
+    }
+    _cropTypeIdByName.clear();
     _cropTypes = defaultFallback;
     return _cropTypes;
   }
@@ -270,12 +287,9 @@ class CropService {
     for (final endpoint in endpoints) {
       try {
         final url = Uri.parse('${ApiConstants.baseUrl}$endpoint');
-        final response = await http
-            .get(
-          url,
-          headers: AuthService.authenticatedHeaders,
-        )
-            .timeout(const Duration(seconds: 10));
+        final response = await AuthService.sendAuthorized(
+          () => http.get(url, headers: AuthService.authenticatedHeaders),
+        ).timeout(const Duration(seconds: 10));
 
         if (response.statusCode == 200 || response.statusCode == 201) {
           final decoded = jsonDecode(response.body);
@@ -320,13 +334,9 @@ class CropService {
     final payload = _toListingJson(crop, farmId: farmId, cropTypeId: cropTypeId);
 
     try {
-      final response = await http
-          .post(
-        url,
-        headers: AuthService.authenticatedHeaders,
-        body: jsonEncode(payload),
-      )
-          .timeout(const Duration(seconds: 15));
+      final response = await AuthService.sendAuthorized(
+        () => http.post(url, headers: AuthService.authenticatedHeaders, body: jsonEncode(payload)),
+      ).timeout(const Duration(seconds: 15));
 
       Map<String, dynamic>? resData;
       try {
@@ -347,17 +357,10 @@ class CropService {
         crop.isSynced = false;
         _savedCrops.add(crop);
 
-        String detail = response.body;
-        if (resData != null) {
-          detail = resData['detail']?.toString() ??
-              resData['error']?.toString() ??
-              resData['message']?.toString() ??
-              resData.entries.map((e) => '${e.key}: ${e.value}').join(' | ');
-        }
         return CropSubmissionResult(
           success: false,
           statusCode: response.statusCode,
-          message: 'Server Notice: $detail',
+          message: ApiErrors.fromResponse(response, 'Couldn\'t save ${crop.name}.'),
           responseData: resData,
         );
       }
@@ -365,177 +368,21 @@ class CropService {
       debugPrint('❌ POST Listings Exception: $e');
       crop.isSynced = false;
       _savedCrops.add(crop);
-      return CropSubmissionResult(
-        success: false,
-        statusCode: 0,
-        message: 'Could not reach server. Please check your connection and try again.',
-      );
+      return CropSubmissionResult(success: false, statusCode: 0, message: ApiErrors.fromException(e));
     }
   }
 
-  /// Old generic crop update (no screen uses it now). The farmer screens edit
-  /// a listing with FarmerService.updateListingWithMessage and its calendar
-  /// with ListingManagementService.updateCalendar.
-  static Future<CropSubmissionResult> updateCrop(CropData crop) async {
-    final farmId = crop.farmId ??
-        FarmService.instance.selectedFarmId ??
-        _primaryFarmId ??
-        await fetchPrimaryFarmId();
-    final cropTypeId = crop.cropTypeId ?? getCropTypeId(crop.name);
-
-    if (crop.totalOpex > 0) {
-      cacheOpex(crop.id, seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
-      cacheOpex(crop.name, seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
-      cacheOpex('${crop.name}_${crop.batchNumber}', seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
-    }
-
-    final payload = _toListingJson(crop, farmId: farmId, cropTypeId: cropTypeId);
-    final targetId = crop.listingId ?? crop.cropId ?? crop.id;
-
-    final endpointsToTry = [
-      '${ApiConstants.baseUrl}${ApiConstants.cropsEndpoint}$targetId/',
-      '${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$targetId/',
-    ];
-
-    debugPrint('--- [UPDATING CROP IN BACKEND] ---');
-    debugPrint('Target ID: $targetId | Payload: ${jsonEncode(payload)}');
-
-    var lastStatus = 0;
-    var lastMessage = 'Could not reach server. Please check your connection and try again.';
-
-    for (final urlStr in endpointsToTry) {
-      try {
-        final url = Uri.parse(urlStr);
-        var response = await http
-            .patch(
-              url,
-              headers: AuthService.authenticatedHeaders,
-              body: jsonEncode(payload),
-            )
-            .timeout(const Duration(seconds: 15));
-
-        debugPrint('PATCH $urlStr Status Code: ${response.statusCode}');
-        debugPrint('PATCH $urlStr Response Body: ${response.body}');
-
-        if (response.statusCode == 405) {
-          debugPrint('HTTP 405 on PATCH. Retrying with PUT $urlStr...');
-          response = await http
-              .put(
-                url,
-                headers: AuthService.authenticatedHeaders,
-                body: jsonEncode(payload),
-              )
-              .timeout(const Duration(seconds: 15));
-
-          debugPrint('PUT $urlStr Status Code: ${response.statusCode}');
-          debugPrint('PUT $urlStr Response Body: ${response.body}');
-        }
-
-        Map<String, dynamic>? resData;
-        try {
-          final decoded = jsonDecode(response.body);
-          if (decoded is Map<String, dynamic>) resData = decoded;
-        } catch (_) {}
-
-        if (response.statusCode == 200 || response.statusCode == 201 || response.statusCode == 204) {
-          await loadCrops();
-          await FarmService.instance.fetchFarms();
-          return CropSubmissionResult(
-            success: true,
-            statusCode: response.statusCode,
-            message: '${crop.name} updated successfully.',
-            responseData: resData,
-          );
-        }
-        lastStatus = response.statusCode;
-        lastMessage = resData?['detail']?.toString() ??
-            'The server could not save ${crop.name} (HTTP ${response.statusCode}).';
-      } catch (e) {
-        debugPrint('❌ PATCH/PUT Exception on $urlStr: $e');
-      }
-    }
-
-    // Never report a failed save as saved: the farmer must see it failed.
-    return CropSubmissionResult(
-      success: false,
-      statusCode: lastStatus,
-      message: lastMessage,
-    );
-  }
-
-  static Future<({bool success, String message})> deleteCrop(String id, {String? cropId, String? listingId}) async {
-    _savedCrops.removeWhere((crop) => crop.id == id || crop.cropId == id || crop.listingId == id);
-
-    final idsToTry = <String>{
-      if (id.isNotEmpty) id,
-      if (cropId != null && cropId.isNotEmpty) cropId,
-      if (listingId != null && listingId.isNotEmpty) listingId,
-    };
-
-    bool anySuccess = false;
-
-    for (final targetId in idsToTry) {
-      final urlsToTry = [
-        '${ApiConstants.baseUrl}${ApiConstants.cropsEndpoint}$targetId/',
-        '${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$targetId/',
-        '${ApiConstants.baseUrl}${ApiConstants.cropsEndpoint}$targetId/delete/',
-        '${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$targetId/delete/',
-      ];
-
-      for (final urlStr in urlsToTry) {
-        try {
-          final url = Uri.parse(urlStr);
-
-          final isPostAction = urlStr.endsWith('/delete/');
-          final response = isPostAction
-              ? await http
-                  .post(
-                    url,
-                    headers: AuthService.authenticatedHeaders,
-                    body: jsonEncode({'is_active': false, 'status': 'deleted', 'is_deleted': true}),
-                  )
-                  .timeout(const Duration(seconds: 8))
-              : await http
-                  .delete(
-                    url,
-                    headers: AuthService.authenticatedHeaders,
-                  )
-                  .timeout(const Duration(seconds: 8));
-
-          if (response.statusCode == 200 || response.statusCode == 204 || response.statusCode == 404) {
-            anySuccess = true;
-          }
-        } catch (e) {
-          debugPrint('❌ Deletion attempt error on $urlStr: $e');
-        }
-      }
-
-      try {
-        for (final baseEndpoint in [ApiConstants.cropsEndpoint, ApiConstants.listingsEndpoint]) {
-          final patchUrl = Uri.parse('${ApiConstants.baseUrl}$baseEndpoint$targetId/');
-          final patchResponse = await http
-              .patch(
-                patchUrl,
-                headers: AuthService.authenticatedHeaders,
-                body: jsonEncode({'is_active': false, 'status': 'deleted', 'is_deleted': true}),
-              )
-              .timeout(const Duration(seconds: 8));
-
-          if (patchResponse.statusCode == 200 || patchResponse.statusCode == 201 || patchResponse.statusCode == 204) {
-            anySuccess = true;
-          }
-        }
-      } catch (_) {}
-    }
-
-    await loadCrops();
-    await FarmService.instance.fetchFarms();
-
-    return (
-      success: true,
-      message: anySuccess ? 'Crop deleted from backend database.' : 'Crop removed from inventory.',
-    );
-  }
+  // No updateCrop either: a listing is edited with
+  // FarmerService.updateListingWithMessage and its calendar with
+  // ListingManagementService.updateCalendar.
+  //
+  // No deleteCrop: the server has no route that deletes a listing or crop
+  // (FarmerListingDetailView only has PATCH). The old helper guessed URLs and
+  // counted a 404 as "deleted", so it could report a delete that never
+  // happened. To take a crop off the market the farmer turns off "Visible to
+  // buyers" in the crop sheet. When the backend adds
+  // DELETE /api/farmers/listings/<id>/, add a "Remove listing" action there
+  // that confirms first, then refreshes Home, the Crops tab and Expenses.
 
   static CropData _fromJson(Map<String, dynamic> json) {
     final String rawCropId = (json['crop_id'] ?? json['id'] ?? '').toString();

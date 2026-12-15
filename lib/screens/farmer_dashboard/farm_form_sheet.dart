@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/farm_service.dart';
 import '../../utils/number_input.dart';
+import 'form_back_guard.dart';
 
 Future<bool> showFarmFormSheet({
   required BuildContext context,
@@ -31,17 +32,31 @@ Future<bool> showFarmFormSheet({
   bool isSaving = false;
   String? errorMessage;
 
+  // What the form started with, to tell whether Back would lose anything.
+  final initialStatus = status;
+  final fields = [nameCtrl, sizeCtrl, streetCtrl, barangayCtrl, cityCtrl, provinceCtrl, postalCtrl, countryCtrl, gpsCtrl];
+  final initialTexts = [for (final c in fields) c.text];
+  bool hasChanges() {
+    if (status != initialStatus) return true;
+    for (var i = 0; i < fields.length; i++) {
+      if (fields[i].text.trim() != initialTexts[i].trim()) return true;
+    }
+    return false;
+  }
+
   const primaryGreen = Color(0xFF4CAF50);
   const darkGreen = Color(0xFF2E7D32);
 
   final result = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    // Back, X or a tap outside closes it (asking first about unsaved input).
+    enableDrag: false,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (sheetContext) {
-      return StatefulBuilder(
+      final content = StatefulBuilder(
         builder: (innerContext, setModalState) {
           OutlineInputBorder inputBorder({Color color = const Color(0xFFD0D7DE)}) =>
               OutlineInputBorder(
@@ -49,7 +64,7 @@ Future<bool> showFarmFormSheet({
                 borderSide: BorderSide(color: color),
               );
 
-          return Padding(
+          final form = Padding(
             padding: EdgeInsets.only(
               left: 20,
               right: 20,
@@ -64,13 +79,17 @@ Future<bool> showFarmFormSheet({
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        isEditing ? 'Edit Farm (#${existingFarm.id})' : 'Add Another Farm',
-                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                      Expanded(
+                        child: Text(
+                          isEditing ? 'Edit Farm (#${existingFarm.id})' : 'Add Another Farm',
+                          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                        ),
                       ),
                       IconButton(
                         icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(sheetContext, false),
+                        tooltip: 'Close',
+                        // Same as Back: waits while saving, asks about unsaved input.
+                        onPressed: () => Navigator.maybePop(sheetContext),
                       ),
                     ],
                   ),
@@ -110,14 +129,22 @@ Future<bool> showFarmFormSheet({
                         flex: 2,
                         child: DropdownButtonFormField<String>(
                           initialValue: status,
+                          // Large text shortens the choice instead of overflowing.
+                          isExpanded: true,
                           decoration: InputDecoration(
                             labelText: 'Status',
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
                           ),
                           items: const [
-                            DropdownMenuItem(value: 'Active', child: Text('Active')),
-                            DropdownMenuItem(value: 'Inactive', child: Text('Inactive')),
+                            DropdownMenuItem(
+                              value: 'Active',
+                              child: Text('Active', maxLines: 1, overflow: TextOverflow.ellipsis),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Inactive',
+                              child: Text('Inactive', maxLines: 1, overflow: TextOverflow.ellipsis),
+                            ),
                           ],
                           onChanged: (val) {
                             if (val != null) setModalState(() => status = val);
@@ -347,10 +374,39 @@ Future<bool> showFarmFormSheet({
               ),
             ),
           );
+          return FormBackGuard(saving: isSaving, hasChanges: hasChanges, child: form);
         },
       );
+
+      return _DisposeWhenClosed(controllers: fields, child: content);
     },
   );
 
   return result ?? false;
+}
+
+/// Frees the form's text controllers once the sheet has left the screen.
+/// (Disposing them right after `showModalBottomSheet` returns would be too
+/// early: the fields are still visible while the sheet slides away.)
+class _DisposeWhenClosed extends StatefulWidget {
+  final List<TextEditingController> controllers;
+  final Widget child;
+
+  const _DisposeWhenClosed({required this.controllers, required this.child});
+
+  @override
+  State<_DisposeWhenClosed> createState() => _DisposeWhenClosedState();
+}
+
+class _DisposeWhenClosedState extends State<_DisposeWhenClosed> {
+  @override
+  void dispose() {
+    for (final controller in widget.controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

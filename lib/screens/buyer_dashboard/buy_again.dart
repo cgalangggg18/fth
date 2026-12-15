@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import '../../models/buyer_order.dart';
 import '../../providers/cart_provider.dart';
 import '../../services/crop_service.dart';
+import '../../utils/custom_crop.dart';
+import '../../utils/delivery_estimate.dart' show SeenListings, knownListingForOrder, listingForOrder;
 import 'add_to_cart_sheet.dart';
 import 'buyer_session.dart';
 import 'crop_details_screen.dart';
@@ -14,43 +16,33 @@ import 'marketplace_widgets.dart';
 /// "Onion (White)": the crop type with the listing title, when they differ.
 String listingDisplayName(CropData crop) => crop.buyerDisplayName;
 
-/// The crop calendar id of a listing, used to find an order's listing when
-/// the order has no listing id (the live order list only sends the
-/// calendar id).
+/// The crop calendar id of a listing. The live order list only sends the
+/// calendar id, so without it an order can't be matched to its listing.
 String? _calendarIdOf(CropData crop) => crop.calendarId;
 
 /// The listing an order was placed for, from [listings]: by listing id, or
-/// else by crop calendar id. Null when it isn't there.
-CropData? findOrderListing(BuyerOrder order, List<CropData> listings) {
-  final listingId = order.listingId;
-  if (listingId != null) {
-    for (final crop in listings) {
-      if (crop.listingId == '$listingId') return crop;
-    }
-  }
-  final calendarId = order.calendarId;
-  if (calendarId != null) {
-    for (final crop in listings) {
-      if (_calendarIdOf(crop) == '$calendarId') return crop;
-    }
-  }
-  return null;
-}
+/// else by crop calendar id. Null when it isn't there. (The same lookup
+/// the delivery estimate uses.)
+CropData? findOrderListing(BuyerOrder order, List<CropData> listings) => listingForOrder(order, listings);
 
 /// How an order is named on buyer screens: the crop type as the title and
 /// the farmer's listing title as the description, as far as the order (or
-/// its listing in the last loaded feed) tells us.
+/// its listing: in [listings], by default the last loaded feed or a copy
+/// seen earlier this session) tells us.
 ({String title, String? description}) buyerOrderNames(BuyerOrder order, {List<CropData>? listings}) {
-  final listing = findOrderListing(order, listings ?? CropService.lastMarketplaceListings);
+  final listing = listings != null ? findOrderListing(order, listings) : knownListingForOrder(order);
   if (listing != null) return (title: listing.buyerTitle, description: listing.buyerDescription);
 
   final listingTitle = order.listingTitle;
-  final title = order.cropTypeName ??
-      listingTitle ??
-      order.title ??
+  // The crop type, or the farmer's typed crop name for an "Other" listing.
+  final title = CustomCrop.displayName(order.cropTypeName, listingTitle ?? order.title) ??
       (order.listingId != null ? 'Listing #${order.listingId}' : 'Crop not specified');
-  final sameAsTitle = listingTitle == null || listingTitle.trim().toLowerCase() == title.trim().toLowerCase();
-  return (title: title, description: sameAsTitle ? null : listingTitle);
+  // For an "Other" listing only the words after the crop name ("Red").
+  final description = (listingTitle != null && CustomCrop.isGenericType(order.cropTypeName))
+      ? CustomCrop.splitTitle(listingTitle).extra
+      : listingTitle;
+  final sameAsTitle = description == null || description.trim().toLowerCase() == title.trim().toLowerCase();
+  return (title: title, description: sameAsTitle ? null : description);
 }
 
 /// "Onion (White)" for an order (see [buyerOrderNames]).
@@ -221,7 +213,9 @@ Future<void> _buyAgain(BuildContext context, BuyerOrder order) async {
   }
 
   // It can't be ordered again: say why, and offer the same crop elsewhere.
-  final cropType = listing?.buyerTitle ?? order.cropTypeName ?? order.title;
+  // A listing that left the feed may still be known by name (SeenListings).
+  final cropType = (listing ?? SeenListings.forOrder(order))?.buyerTitle ??
+      CustomCrop.displayName(order.cropTypeName, order.listingTitle ?? order.title);
   final similar = similarListings(
     listings,
     cropType: cropType,
@@ -307,7 +301,7 @@ class BuyAgainButton extends StatelessWidget {
           style: OutlinedButton.styleFrom(
             foregroundColor: BuyerColors.orange,
             side: const BorderSide(color: BuyerColors.orange),
-            minimumSize: const Size(0, 40),
+            minimumSize: const Size(0, 48),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             textStyle: const TextStyle(fontWeight: FontWeight.bold),
           ),

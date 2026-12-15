@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../providers/locale_provider.dart';
 import '../providers/settings_provider.dart';
 import 'buyer_dashboard/marketplace_widgets.dart' show BuyerColors;
 
@@ -20,10 +21,19 @@ class SettingsScreen extends StatelessWidget {
   Color get _dark => forBuyer ? BuyerColors.orange : _darkGreen;
   Color get _lightBg => forBuyer ? BuyerColors.cream : _lightGreenBg;
 
+  /// Language code -> the language's own name (shown the same in every language).
+  static const Map<String, String> _languages = {
+    'en': 'English',
+    'fil': 'Filipino',
+    'pam': 'Kapampangan',
+  };
+
   @override
   Widget build(BuildContext context) {
     final settingsProvider = Provider.of<SettingsProvider>(context);
     final currentOption = settingsProvider.fontSizeOption;
+    final localeProvider = Provider.of<LocaleProvider>(context);
+    final currentLanguage = localeProvider.locale.languageCode;
     // Final size on this phone (phone text size x Font Size), e.g. 115%.
     final percent = (MediaQuery.textScalerOf(context).scale(100)).round();
 
@@ -38,7 +48,8 @@ class SettingsScreen extends StatelessWidget {
         elevation: 0.5,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, size: 22),
-          onPressed: () => Navigator.pop(context),
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: () => Navigator.maybePop(context),
         ),
       ),
       body: SingleChildScrollView(
@@ -46,6 +57,44 @@ class SettingsScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // --- LANGUAGE ---
+            Text(
+              'LANGUAGE',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+                color: _dark,
+                letterSpacing: 0.8,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Choose the language of the app. It changes right away and is remembered the next time you open the app.',
+              style: TextStyle(fontSize: 14, color: Colors.black87, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Column(
+                children: [
+                  for (final language in _languages.entries) ...[
+                    if (language.key != _languages.keys.first) const Divider(height: 1),
+                    _buildRadioTile(
+                      label: language.value,
+                      isSelected: language.key == currentLanguage,
+                      onSelect: () => localeProvider.setLocale(Locale(language.key)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+
+            // --- FONT SIZE ---
             Text(
               'FONT SIZE',
               style: TextStyle(
@@ -176,6 +225,48 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// One language choice, styled like the Font Size choices below it.
+  Widget _buildRadioTile({
+    required String label,
+    required bool isSelected,
+    required VoidCallback onSelect,
+  }) {
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: isSelected,
+      child: InkWell(
+        onTap: onSelect,
+        borderRadius: BorderRadius.circular(12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+            child: Row(
+              children: [
+                Icon(
+                  isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
+                  color: isSelected ? _primary : Colors.grey,
+                  size: 24,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: isSelected ? _dark : Colors.black87,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

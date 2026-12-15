@@ -280,6 +280,8 @@ class _ComparisonRow extends StatelessWidget {
                             fontSize: 12,
                           ),
                         ),
+                        // On sale or Pre-order, so buyers compare like with like.
+                        SaleStatusBadge(crop: crop, compact: true),
                         if (isBest) const BestPriceBadge(),
                         if (isCurrent) const _ThisListingBadge(),
                       ],
@@ -315,7 +317,7 @@ class _ThisListingBadge extends StatelessWidget {
       ),
       child: const Text(
         'This listing',
-        style: TextStyle(color: BuyerColors.orange, fontSize: 11, fontWeight: FontWeight.bold),
+        style: TextStyle(color: BuyerColors.orange, fontSize: 12, fontWeight: FontWeight.bold),
       ),
     );
   }

@@ -94,7 +94,35 @@ class MessageFarmerButton extends StatelessWidget {
   final String? farmerName;
   final bool compact;
 
-  const MessageFarmerButton({super.key, required this.farmerId, this.farmerName, this.compact = false});
+  /// The button's text ("Message farmer" on an order).
+  final String label;
+
+  /// Closes the current route first (e.g. the order sheet), so the chat
+  /// and its messages aren't opened from a sheet that is going away.
+  final bool closeSheetFirst;
+
+  /// Smallest height of the text button (48 on order cards, next to the
+  /// other full-size buttons).
+  final double minHeight;
+
+  const MessageFarmerButton({
+    super.key,
+    required this.farmerId,
+    this.farmerName,
+    this.compact = false,
+    this.label = 'Message',
+    this.closeSheetFirst = false,
+    this.minHeight = 40,
+  });
+
+  void _open(BuildContext context) {
+    var target = context;
+    if (closeSheetFirst) {
+      target = Navigator.of(context, rootNavigator: true).context;
+      Navigator.of(context).pop();
+    }
+    openFarmerChat(target, farmerId: farmerId, farmerName: farmerName);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -103,8 +131,7 @@ class MessageFarmerButton extends StatelessWidget {
       builder: (context, opening, _) {
         final busy = opening != null;
         final spinning = opening == farmerId.trim();
-        final VoidCallback? onPressed =
-            busy ? null : () => openFarmerChat(context, farmerId: farmerId, farmerName: farmerName);
+        final VoidCallback? onPressed = busy ? null : () => _open(context);
         final Widget icon = spinning
             ? const SizedBox(
                 width: 18,
@@ -128,10 +155,11 @@ class MessageFarmerButton extends StatelessWidget {
         return OutlinedButton.icon(
           onPressed: onPressed,
           icon: icon,
-          label: const Text('Message', maxLines: 1, overflow: TextOverflow.ellipsis),
+          label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
           style: OutlinedButton.styleFrom(
             foregroundColor: BuyerColors.orange,
             side: const BorderSide(color: BuyerColors.orange),
+            minimumSize: Size(64, minHeight),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
         );

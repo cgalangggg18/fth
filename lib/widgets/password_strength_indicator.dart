@@ -49,10 +49,14 @@ class PasswordStrengthIndicator extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
-              'Password Strength:',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87),
+            // Flexible: the label wraps instead of overflowing with large text.
+            const Flexible(
+              child: Text(
+                'Password Strength:',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87),
+              ),
             ),
+            const SizedBox(width: 8),
             Text(
               strengthText,
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: strengthColor),

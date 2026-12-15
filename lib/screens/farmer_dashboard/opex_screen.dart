@@ -20,13 +20,13 @@ String _kg(double value) => '${_kgNumber.format(value)} kg';
 String _crops(int n) => n == 1 ? '1 crop' : '$n crops';
 
 const TextStyle _sectionLabel = TextStyle(
-  fontSize: 11,
+  fontSize: 12,
   fontWeight: FontWeight.bold,
   color: _darkGreen,
   letterSpacing: 0.8,
 );
 const TextStyle _metricLabel = TextStyle(
-  fontSize: 10,
+  fontSize: 12,
   fontWeight: FontWeight.bold,
   color: Colors.grey,
   letterSpacing: 0.8,
@@ -293,9 +293,10 @@ class _OpexScreenState extends State<OpexScreen> {
         const SizedBox(height: 20),
         Row(
           children: [
-            const Text('EXPENSES BY CROP', style: _sectionLabel),
-            const Spacer(),
-            Text(_crops(visible.length), style: const TextStyle(fontSize: 11, color: Colors.grey)),
+            // Expanded: with a large Font Size the title wraps instead of overflowing.
+            const Expanded(child: Text('EXPENSES BY CROP', style: _sectionLabel)),
+            const SizedBox(width: 8),
+            Text(_crops(visible.length), style: const TextStyle(fontSize: 12, color: Colors.grey)),
           ],
         ),
         const SizedBox(height: 10),
@@ -306,7 +307,7 @@ class _OpexScreenState extends State<OpexScreen> {
             child: Text(
               'Totals cover the first ${OpexService.listingsLimit} crop listings loaded. '
               'Listings beyond that are not included.',
-              style: TextStyle(fontSize: 11, color: Colors.grey, fontStyle: FontStyle.italic),
+              style: TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic),
             ),
           ),
       ]);
@@ -411,15 +412,26 @@ class _OpexScreenState extends State<OpexScreen> {
         children: [
           Row(
             children: [
-              const Text('PROFIT ESTIMATE', style: _sectionLabel),
+              // A Wrap: with a large Font Size the tag drops under the title
+              // instead of overflowing.
+              const Expanded(
+                flex: 2,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('PROFIT ESTIMATE', style: _sectionLabel),
+                    _Tag(label: 'Estimate', color: _darkGreen, background: _lightGreenBg),
+                  ],
+                ),
+              ),
               const SizedBox(width: 8),
-              const _Tag(label: 'Estimate', color: _darkGreen, background: _lightGreenBg),
-              const Spacer(),
               Flexible(
                 child: Text(
                   _farmFilter == null ? 'All farms' : _farmLabel(_farmFilter!),
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ),
             ],
@@ -481,7 +493,7 @@ class _OpexScreenState extends State<OpexScreen> {
             const SizedBox(height: 6),
             Text(
               'Loading expenses for crop $done of ${s.listingCount}…',
-              style: const TextStyle(fontSize: 11, color: Colors.grey),
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
           ] else
             ..._summaryNotes(s),
@@ -543,7 +555,7 @@ class _OpexScreenState extends State<OpexScreen> {
               Expanded(
                 child: Text(
                   text,
-                  style: TextStyle(fontSize: 11, color: isWarning ? Colors.orange.shade900 : Colors.grey.shade700),
+                  style: TextStyle(fontSize: 12, color: isWarning ? Colors.orange.shade900 : Colors.grey.shade700),
                 ),
               ),
             ],
@@ -574,7 +586,7 @@ class _OpexScreenState extends State<OpexScreen> {
             tags.isEmpty
                 ? 'Spending by tag'
                 : 'Spending by tag across ${_crops(s.expensesCountedCount)}',
-            style: const TextStyle(fontSize: 11, color: Colors.grey),
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
           ),
           const SizedBox(height: 12),
           if (tags.isEmpty)
@@ -725,7 +737,7 @@ class _OpexScreenState extends State<OpexScreen> {
     if (pricing != null && pricing.suggestedPricePerKg != null) {
       suggestedValue = '${_peso.format(pricing.suggestedPricePerKg)}/kg';
       suggestedCaption = 'From your expenses, expected harvest and '
-          '${_peso.format(pricing.markupPerKg)}/kg markup. You sell at ${_peso.format(price)}/kg.';
+          '${_peso.format(pricing.markupPerKg)}/kg profit (markup). You sell at ${_peso.format(price)}/kg.';
     } else if (pricing != null) {
       suggestedValue = 'Not available';
       suggestedCaption = pricing.unavailableExplanation ?? 'The server gave no suggested price.';
@@ -826,7 +838,7 @@ class _OpexScreenState extends State<OpexScreen> {
                 Text(tag, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 Text(
                   date != null ? _dateFormat.format(date) : 'No date',
-                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ],
             ),
@@ -847,13 +859,11 @@ class _OpexScreenState extends State<OpexScreen> {
           else ...[
             IconButton(
               tooltip: 'Edit expense',
-              visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.blueAccent),
               onPressed: () => _openEditSheet(e, expense),
             ),
             IconButton(
               tooltip: 'Delete expense',
-              visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
               onPressed: () => _confirmDelete(e, expense),
             ),
@@ -957,7 +967,7 @@ class _Figure extends StatelessWidget {
         const SizedBox(height: 2),
         Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
         const SizedBox(height: 2),
-        Text(caption, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+        Text(caption, style: const TextStyle(fontSize: 12, color: Colors.grey)),
       ],
     );
   }
@@ -975,7 +985,7 @@ class _Tag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(10)),
-      child: Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
+      child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
     );
   }
 }

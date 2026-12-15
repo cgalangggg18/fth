@@ -35,7 +35,8 @@ class IconLabelTile extends StatelessWidget {
               minHeight: 56.0,
               minWidth: 48.0,
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            // Narrow side padding leaves room for the label on a small phone.
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: Colors.grey.shade200),
@@ -68,7 +69,7 @@ class IconLabelTile extends StatelessWidget {
                             badgeText!,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 9,
+                              fontSize: 12,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -85,7 +86,9 @@ class IconLabelTile extends StatelessWidget {
                     color: Colors.black87,
                   ),
                   textAlign: TextAlign.center,
-                  maxLines: 1,
+                  // Two lines, so "Add Crop" wraps instead of becoming "Add…".
+                  maxLines: 2,
+                  softWrap: true,
                   overflow: TextOverflow.ellipsis,
                 ),
               ],

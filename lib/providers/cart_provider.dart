@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/cart_item.dart';
 import '../services/buyer_order_service.dart';
 import '../services/crop_service.dart';
+import '../utils/delivery_estimate.dart';
 // A tiny extension file (no widgets): 'Onion (White)' names for messages.
 import '../screens/buyer_dashboard/listing_names.dart';
 
@@ -25,10 +29,239 @@ class CartAddResult {
   });
 }
 
+/// One cart line as it is kept on the phone: only what is needed to build
+/// the line again from the listings (never prices or farmer details).
+class _SavedCartLine {
+  final String listingId;
+  final double kg;
+  final DateTime? deliveryDate;
+  final String? idempotencyKey;
+
+  /// Crop name, only for the "no longer available" note.
+  final String name;
+
+  const _SavedCartLine({
+    required this.listingId,
+    required this.kg,
+    required this.name,
+    this.deliveryDate,
+    this.idempotencyKey,
+  });
+
+  factory _SavedCartLine.of(CartItem item) => _SavedCartLine(
+        listingId: item.listingId,
+        kg: item.quantityKg,
+        name: item.crop.buyerDisplayName,
+        deliveryDate: item.deliveryDate,
+        idempotencyKey: item.idempotencyKey,
+      );
+
+  /// Null when the stored entry can't be used.
+  static _SavedCartLine? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final id = json['listing_id']?.toString().trim() ?? '';
+    final kg = json['kg'];
+    if (id.isEmpty || kg is! num || !kg.isFinite || kg <= 0) return null;
+    final date = json['delivery_date'];
+    final key = json['idempotency_key'];
+    final name = json['name'];
+    return _SavedCartLine(
+      listingId: id,
+      kg: kg.toDouble(),
+      name: name is String && name.trim().isNotEmpty ? name.trim() : 'A crop',
+      deliveryDate: date is String ? DateTime.tryParse(date) : null,
+      idempotencyKey: key is String && key.isNotEmpty ? key : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    final date = deliveryDate;
+    return {
+      'listing_id': listingId,
+      'kg': kg,
+      'name': name,
+      if (date != null) 'delivery_date': DateFormat('yyyy-MM-dd', 'en_US').format(date),
+      'idempotency_key': ?idempotencyKey,
+    };
+  }
+}
+
 /// Buyer cart keyed by listing id; quantities are kilograms capped at each
 /// listing's available stock.
+///
+/// The cart is also kept on the phone for the logged-in account, so it is
+/// still there when Android closes the app: call [attach] when the buyer
+/// dashboard opens, [restoreSaved] after the listings load, and [signOut]
+/// on logout.
 class CartProvider with ChangeNotifier {
   final Map<String, CartItem> _items = {};
+
+  // ---------------------------------------------------------------------------
+  // Saved copy on the phone
+  // ---------------------------------------------------------------------------
+
+  /// SharedPreferences key of one account's saved cart.
+  static String storageKey(String accountId) => 'buyer_cart_v1_$accountId';
+
+  /// The account whose cart is saved, or null (then nothing is stored).
+  String? _accountId;
+
+  /// Saved lines waiting for the listings, so they can become cart lines.
+  List<_SavedCartLine> _pending = const [];
+
+  Future<void>? _loading;
+
+  /// Goes up on every account change / logout, so a slow read that finishes
+  /// afterwards is ignored.
+  int _session = 0;
+
+  /// True while a save is already planned for the end of this event.
+  bool _saveScheduled = false;
+
+  /// Writes run one after another, so an older save can never land after a
+  /// newer one (or after the logout that deletes the saved cart).
+  Future<void> _writes = Future<void>.value();
+
+  /// Reads the cart [accountId] left on this phone. The lines appear after
+  /// [restoreSaved]. Safe to call again: the same account is read once, and
+  /// a null or empty id is ignored (nothing is stored then).
+  Future<void> attach(String? accountId) {
+    final id = accountId?.trim();
+    if (id == null || id.isEmpty) return Future<void>.value();
+    if (id == _accountId) return _loading ?? Future<void>.value();
+
+    _session++;
+    // Another account's lines must never show up in this one's cart.
+    if (_accountId != null && _items.isNotEmpty) {
+      _items.clear();
+      notifyListeners();
+    }
+    _accountId = id;
+    _pending = const [];
+    final load = _readSaved(id, _session);
+    _loading = load;
+    return load;
+  }
+
+  Future<void> _readSaved(String accountId, int session) async {
+    var saved = <_SavedCartLine>[];
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final text = prefs.getString(storageKey(accountId));
+      final decoded = text == null ? null : jsonDecode(text);
+      if (decoded is List) saved = decoded.map(_SavedCartLine.fromJson).whereType<_SavedCartLine>().toList();
+    } catch (e) {
+      debugPrint('Couldn\'t read the saved cart: $e');
+    }
+    // Logged out or switched account while reading: drop the result.
+    if (session != _session) return;
+    _pending = saved;
+    _loading = null;
+    // Lines added while reading are in the cart now: store them too.
+    if (_items.isNotEmpty) _scheduleSave();
+  }
+
+  /// Turns the saved lines into cart lines, using the freshly loaded
+  /// [listings] for the price and stock. A line whose listing is gone (or
+  /// can't be ordered any more) is dropped; the names of those are returned
+  /// so the screen can tell the buyer. Does nothing once restored.
+  Future<List<String>> restoreSaved(List<CropData> listings) async {
+    final session = _session;
+    final running = _loading;
+    if (running != null) await running;
+    // An empty list can't tell which listings are gone: wait for the next one.
+    if (session != _session || _pending.isEmpty || listings.isEmpty) return const [];
+
+    final byId = {for (final crop in listings) crop.listingId: crop};
+    final dropped = <String>[];
+    for (final saved in _pending) {
+      if (_items.containsKey(saved.listingId)) continue; // added again already
+      final crop = byId[saved.listingId];
+      if (crop == null || unavailableReason(crop) != null) {
+        dropped.add(crop?.buyerDisplayName ?? saved.name);
+        continue;
+      }
+      final max = maxKgFor(crop);
+      _items[saved.listingId] = CartItem(
+        crop: crop,
+        quantityKg: saved.kg > max ? max : _round2(saved.kg),
+        deliveryDate: saved.deliveryDate,
+        idempotencyKey: saved.idempotencyKey,
+      );
+    }
+    _pending = const [];
+    _changed();
+    return dropped;
+  }
+
+  /// Logout: empties the cart and stops saving. With [forgetSaved] (the
+  /// buyer chose "Log out") the copy on the phone is deleted too; without it
+  /// (the session expired) the same account finds its cart again.
+  void signOut({bool forgetSaved = true}) {
+    final account = _accountId;
+    if (account != null) {
+      if (forgetSaved) {
+        _queueWrite((prefs) => prefs.remove(storageKey(account)));
+      } else {
+        _writeNow(); // the latest lines and order keys
+      }
+    }
+    _session++;
+    _accountId = null;
+    _pending = const [];
+    _loading = null;
+    _items.clear();
+    notifyListeners();
+  }
+
+  /// Tells the screens and saves the cart. Call after every change.
+  void _changed() {
+    notifyListeners();
+    _scheduleSave();
+  }
+
+  /// Saves once at the end of the current event, however many changes it
+  /// made (typing a quantity changes the cart on every key).
+  void _scheduleSave() {
+    if (_accountId == null || _saveScheduled) return;
+    _saveScheduled = true;
+    scheduleMicrotask(() {
+      _saveScheduled = false;
+      _writeNow();
+    });
+  }
+
+  void _writeNow() {
+    final account = _accountId;
+    if (account == null) return;
+    // Saved lines that are still waiting for the listings are kept.
+    final lines = [
+      for (final item in _items.values) _SavedCartLine.of(item),
+      for (final saved in _pending)
+        if (!_items.containsKey(saved.listingId)) saved,
+    ];
+    final key = storageKey(account);
+    if (lines.isEmpty) {
+      _queueWrite((prefs) => prefs.remove(key));
+    } else {
+      final text = jsonEncode([for (final line in lines) line.toJson()]);
+      _queueWrite((prefs) => prefs.setString(key, text));
+    }
+  }
+
+  void _queueWrite(Future<bool> Function(SharedPreferences prefs) write) {
+    _writes = _writes.then((_) async {
+      try {
+        await write(await SharedPreferences.getInstance());
+      } catch (e) {
+        debugPrint('Couldn\'t store the cart: $e');
+      }
+    });
+  }
+
+  /// Completes when every save so far has reached the phone's storage.
+  @visibleForTesting
+  Future<void> get savesDone => Future<void>.microtask(() => _writes);
 
   Map<String, CartItem> get items => {..._items};
 
@@ -97,7 +330,7 @@ class CartProvider with ChangeNotifier {
     } else {
       _items[id] = CartItem(crop: crop, quantityKg: quantity);
     }
-    notifyListeners();
+    _changed();
 
     final clamped = requested > max;
     return CartAddResult(
@@ -127,7 +360,7 @@ class CartProvider with ChangeNotifier {
     }
     if (value != item.quantityKg) {
       item.quantityKg = value;
-      notifyListeners();
+      _changed();
     }
     return value;
   }
@@ -136,19 +369,32 @@ class CartProvider with ChangeNotifier {
     final item = _items[listingId];
     if (item == null) return;
     item.deliveryDate = date == null ? null : DateTime(date.year, date.month, date.day);
-    notifyListeners();
+    _changed();
   }
+
+  /// Estimated delivery of each line (null when it can't be estimated yet,
+  /// e.g. a growing crop with no harvest date).
+  Map<String, DeliveryEstimate?> deliveryEstimates({DateTime? now}) => {
+        for (final l in _items.values) l.listingId: estimateForCrop(l.crop, chosenDate: l.deliveryDate, now: now),
+      };
 
   /// The line's idempotency key, created on first use.
   String ensureIdempotencyKey(String listingId) {
     final item = _items[listingId]!;
-    return item.idempotencyKey ??= BuyerOrderService.newIdempotencyKey();
+    final existing = item.idempotencyKey;
+    if (existing != null) return existing;
+    // Saved with the cart: a retry after the app was closed reuses the key,
+    // so the server can't create the same order twice.
+    final key = item.idempotencyKey = BuyerOrderService.newIdempotencyKey();
+    _scheduleSave();
+    return key;
   }
 
   /// Forget a line's key after the server definitely rejected the order, so
   /// the next attempt is a fresh request.
   void resetIdempotencyKey(String listingId) {
     _items[listingId]?.idempotencyKey = null;
+    _scheduleSave();
   }
 
   /// Refreshes cart lines with freshly loaded listings (price, stock) and
@@ -165,16 +411,36 @@ class CartProvider with ChangeNotifier {
       if (max > 0 && item.quantityKg > max) item.quantityKg = max;
       changed = true;
     }
-    if (changed) notifyListeners();
+    if (changed) _changed();
   }
 
-  void removeItem(String listingId) {
-    if (_items.remove(listingId) != null) notifyListeners();
+  /// Removes a line and returns it (null when it wasn't in the cart), so
+  /// the screen can offer "Undo" with [restoreItem].
+  CartItem? removeItem(String listingId) {
+    final removed = _items.remove(listingId);
+    if (removed != null) _changed();
+    return removed;
+  }
+
+  /// Puts a removed line back with its kg, delivery date and order key.
+  /// [index] is its old place in [lines]; by default it goes last. Returns
+  /// false when the listing is in the cart again already.
+  bool restoreItem(CartItem item, {int? index}) {
+    final id = item.listingId;
+    if (_items.containsKey(id)) return false;
+    final others = _items.values.toList();
+    final at = (index ?? others.length).clamp(0, others.length);
+    others.insert(at, item);
+    _items
+      ..clear()
+      ..addEntries([for (final line in others) MapEntry(line.listingId, line)]);
+    _changed();
+    return true;
   }
 
   void clearCart() {
     _items.clear();
-    notifyListeners();
+    _changed();
   }
 
   static double _round2(double v) => (v * 100).roundToDouble() / 100;

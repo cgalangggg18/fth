@@ -70,7 +70,7 @@ class CropOpexScreen extends StatelessWidget {
             elevation: 0,
             foregroundColor: Colors.black87,
             title: Text(
-              crop == null ? 'Crop OPEX' : '${crop.emoji} ${crop.name}',
+              crop == null ? 'Crop expenses (OPEX)' : '${crop.emoji} ${crop.name}',
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
             ),
           ),
@@ -108,7 +108,7 @@ class CropOpexScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
         children: [
           OpexTotalBanner(
-            title: 'TOTAL OPEX FOR THIS CROP',
+            title: 'TOTAL EXPENSES (OPEX) FOR THIS CROP',
             total: crop.totalOpex ?? 0,
             caption: !crop.expensesLoaded
                 ? (crop.error ?? 'Loading expenses…')

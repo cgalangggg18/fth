@@ -118,7 +118,7 @@ class AddressService {
       // This is the most reliable "catch-all" because it doesn't depend on city classification.
       if (cleanCode.length >= 6) {
         final prefix = cleanCode.substring(0, 6);
-        final regionCode = cleanCode.substring(0, 2) + '0000000';
+        final regionCode = '${cleanCode.substring(0, 2)}0000000';
         
         try {
           final url = '$baseUrl/regions/$regionCode/barangays.json';

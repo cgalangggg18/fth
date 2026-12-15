@@ -5,6 +5,8 @@ import '../../localization/app_localizations.dart';
 import '../../providers/logistics_registration_provider.dart';
 import '../../services/address_service.dart';
 import '../../models/address/philippine_address_models.dart';
+import '../../widgets/address_load_notice.dart';
+import '../../widgets/sign_up_back_guard.dart';
 import 'vehicle_details_screen.dart';
 
 class CompanyDetailsScreen extends StatefulWidget {
@@ -49,23 +51,55 @@ class _CompanyDetailsScreenState extends State<CompanyDetailsScreen> {
 
   final Color _primaryColor = const Color(0xFF03A9F4);
 
+  /// True once something was typed or picked here. Region, province and
+  /// city are filled in by the app, so they don't count.
+  bool _hasTypedSomething() =>
+      [
+        _companyNameController,
+        _bizRegNoController,
+        _emailController,
+        _contactNumberController,
+        _firstNameController,
+        _middleNameController,
+        _lastNameController,
+        _dobController,
+        _genderController,
+        _houseNumberController,
+      ].any((c) => c.text.trim().isNotEmpty) ||
+      _selectedBarangayCode != null;
+
   @override
   void initState() {
     super.initState();
     _loadRegions();
   }
 
+  // Address lists come from the internet. _addressLoading is true while one
+  // is downloading. When a download fails (no internet, weak signal),
+  // _retryAddressLoad holds what the "Try again" button should run.
+  bool _addressLoading = true;
+  VoidCallback? _retryAddressLoad;
+
   Future<void> _loadRegions() async {
+    setState(() {
+      _addressLoading = true;
+      _retryAddressLoad = null;
+    });
+    List<Region> regions = [];
     try {
-      final regions = await _addressService.getRegions();
-      setState(() {
-        _regions = regions;
-      });
-      if (regions.isNotEmpty) {
-        _onRegionChanged(regions.first);
-      }
+      regions = await _addressService.getRegions();
     } catch (e) {
       debugPrint('Error loading regions: $e');
+    }
+    if (!mounted) return; // Back was pressed while loading
+    setState(() {
+      _regions = regions;
+      _addressLoading = false;
+      // An empty list means the download failed.
+      if (regions.isEmpty) _retryAddressLoad = _loadRegions;
+    });
+    if (regions.isNotEmpty) {
+      _onRegionChanged(regions.first);
     }
   }
 
@@ -80,17 +114,25 @@ class _CompanyDetailsScreenState extends State<CompanyDetailsScreen> {
       _provinces = [];
       _municipalities = [];
       _barangays = [];
+      _addressLoading = true;
+      _retryAddressLoad = null;
     });
+    List<Province> provinces = [];
     try {
-      final provinces = await _addressService.getProvinces(region.code);
-      setState(() {
-        _provinces = provinces;
-      });
-      if (provinces.isNotEmpty) {
-        _onProvinceChanged(provinces.first);
-      }
+      provinces = await _addressService.getProvinces(region.code);
     } catch (e) {
       debugPrint('Error loading provinces: $e');
+    }
+    if (!mounted) return;
+    // Another region was picked while this one was loading: ignore this answer.
+    if (_selectedRegionCode != region.code) return;
+    setState(() {
+      _provinces = provinces;
+      _addressLoading = false;
+      if (provinces.isEmpty) _retryAddressLoad = () => _onRegionChanged(region);
+    });
+    if (provinces.isNotEmpty) {
+      _onProvinceChanged(provinces.first);
     }
   }
 
@@ -103,17 +145,24 @@ class _CompanyDetailsScreenState extends State<CompanyDetailsScreen> {
       _postalCodeController.clear();
       _municipalities = [];
       _barangays = [];
+      _addressLoading = true;
+      _retryAddressLoad = null;
     });
+    List<Municipality> municipalities = [];
     try {
-      final municipalities = await _addressService.getMunicipalities(province.code);
-      setState(() {
-        _municipalities = municipalities;
-      });
-      if (municipalities.isNotEmpty) {
-        _onMunicipalityChanged(municipalities.first);
-      }
+      municipalities = await _addressService.getMunicipalities(province.code);
     } catch (e) {
       debugPrint('Error loading municipalities: $e');
+    }
+    if (!mounted) return;
+    if (_selectedProvinceCode != province.code) return;
+    setState(() {
+      _municipalities = municipalities;
+      _addressLoading = false;
+      if (municipalities.isEmpty) _retryAddressLoad = () => _onProvinceChanged(province);
+    });
+    if (municipalities.isNotEmpty) {
+      _onMunicipalityChanged(municipalities.first);
     }
   }
 
@@ -124,15 +173,22 @@ class _CompanyDetailsScreenState extends State<CompanyDetailsScreen> {
       _barangayController.clear();
       _postalCodeController.text = _addressService.getPostalCode(municipality.name);
       _barangays = [];
+      _addressLoading = true;
+      _retryAddressLoad = null;
     });
+    List<Barangay> barangays = [];
     try {
-      final barangays = await _addressService.getBarangays(municipality.code);
-      setState(() {
-        _barangays = barangays;
-      });
+      barangays = await _addressService.getBarangays(municipality.code);
     } catch (e) {
       debugPrint('Error loading barangays: $e');
     }
+    if (!mounted) return;
+    if (_selectedMunicipalityCode != municipality.code) return;
+    setState(() {
+      _barangays = barangays;
+      _addressLoading = false;
+      if (barangays.isEmpty) _retryAddressLoad = () => _onMunicipalityChanged(municipality);
+    });
   }
 
   @override
@@ -165,13 +221,19 @@ class _CompanyDetailsScreenState extends State<CompanyDetailsScreen> {
     final isCompany = provider.model.isCompany;
     final totalSteps = isCompany ? 5 : 4;
 
-    return Scaffold(
+    // Back goes to the previous step (it keeps its details). It asks first
+    // when something was typed here.
+    return SignUpBackGuard(
+      hasUnsavedInput: _hasTypedSomething,
+      color: _primaryColor,
+      child: Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () => Navigator.pop(context),
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
           '${l10n.translate('step_x_of_y').replaceAll('{current}', '2').replaceAll('{total}', totalSteps.toString())} . ${l10n.translate('company_details')}',
@@ -263,6 +325,8 @@ class _CompanyDetailsScreenState extends State<CompanyDetailsScreen> {
                 hint: l10n.translate('select_barangay_hint'),
                 enabled: _barangays.isNotEmpty,
               ),
+              // Spinner while the lists load; error with "Try again" if they fail.
+              AddressLoadNotice(loading: _addressLoading, onRetry: _retryAddressLoad, color: _primaryColor),
               _buildTextField(l10n.translate('house_number_detailed'), _houseNumberController, Icons.home_outlined, hint: l10n.translate('enter_house_number_hint')),
               _buildTextField(l10n.translate('postal_code'), _postalCodeController, Icons.markunread_mailbox_outlined, hint: l10n.translate('enter_postal_code_hint'), readOnly: true),
               const SizedBox(height: 32),
@@ -307,13 +371,14 @@ class _CompanyDetailsScreenState extends State<CompanyDetailsScreen> {
               const SizedBox(height: 16),
               Center(
                 child: TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => Navigator.maybePop(context),
                   child: Text(l10n.translate('cancel'), style: const TextStyle(color: Colors.grey)),
                 ),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

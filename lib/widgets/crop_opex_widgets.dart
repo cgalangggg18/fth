@@ -34,7 +34,15 @@ class CropStageChip extends StatelessWidget {
         children: [
           Icon(stage.icon, size: 12, color: stage.color),
           const SizedBox(width: 4),
-          Text(stage.label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: stage.color)),
+          // Shortened in a narrow card (large text) instead of overflowing.
+          Flexible(
+            child: Text(
+              stage.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: stage.color),
+            ),
+          ),
         ],
       ),
     );
@@ -102,7 +110,7 @@ class OpexCropCard extends StatelessWidget {
                         children: [
                           if (crop.stage != null) CropStageChip(stage: crop.stage!),
                           if (!crop.isVisibleToBuyers)
-                            Text('Hidden', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                            Text('Hidden', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -111,46 +119,56 @@ class OpexCropCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('Total OPEX', style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
-                    const SizedBox(height: 2),
-                    total == null
-                        ? (crop.isLoading
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: FarmerThemeColors.primary),
-                              )
-                            : const Text('—', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))
-                        : Text(
-                            opexPesoShort.format(total),
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: FarmerThemeColors.dark),
-                          ),
-                    if (onAddExpense != null) ...[
-                      const SizedBox(height: 4),
-                      SizedBox(
-                        height: 28,
-                        child: TextButton.icon(
-                          onPressed: onAddExpense,
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            foregroundColor: FarmerThemeColors.dark,
-                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                          ),
-                          icon: const Icon(Icons.add, size: 16),
-                          label: const Text('Expense'),
-                        ),
-                      ),
-                    ],
-                  ],
+                // Kept narrow (shrunk with large text) so the crop name and
+                // stage keep their room.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 112),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topRight,
+                    child: _totalColumn(total),
+                  ),
                 ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _totalColumn(double? total) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text('Total expenses', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+        const SizedBox(height: 2),
+        total == null
+            ? (crop.isLoading
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: FarmerThemeColors.primary),
+                  )
+                : const Text('—', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))
+            : Text(
+                opexPesoShort.format(total),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: FarmerThemeColors.dark),
+              ),
+        if (onAddExpense != null) ...[
+          // Full-height button (48 px tap area) so it is easy to hit.
+          TextButton.icon(
+            onPressed: onAddExpense,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              foregroundColor: FarmerThemeColors.dark,
+              textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('Expense'),
+          ),
+        ],
+      ],
     );
   }
 
@@ -209,14 +227,12 @@ class OpexExpenseTile extends StatelessWidget {
           if (onEdit != null)
             IconButton(
               tooltip: 'Edit expense',
-              visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.edit_outlined, color: FarmerThemeColors.dark, size: 20),
               onPressed: onEdit,
             ),
           if (onDelete != null)
             IconButton(
               tooltip: 'Delete expense',
-              visualDensity: VisualDensity.compact,
               icon: Icon(Icons.delete_outline, color: Colors.grey.shade500, size: 20),
               onPressed: onDelete,
             ),
@@ -309,7 +325,8 @@ class OpexTotalBanner extends StatelessWidget {
               ],
             ),
           ),
-          ?trailing,
+          // Never wider than half the banner, so large text can't push it off.
+          if (trailing != null) Flexible(child: trailing!),
         ],
       ),
     );

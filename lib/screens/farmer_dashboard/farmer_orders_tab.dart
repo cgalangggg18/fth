@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../models/farmer_listing_model.dart';
 import '../../models/farmer_order_model.dart';
 import '../../services/farmer_service.dart';
+import '../../services/listing_management_service.dart' show ListingCalendar;
 import '../../utils/crop_icons.dart';
+import '../../utils/delivery_estimate.dart' show DeliveryEstimate;
 import 'farmer_chat_screen.dart';
 
 const Color _primaryGreen = Color(0xFF4CAF50);
@@ -41,7 +45,18 @@ class FarmerOrdersController extends ChangeNotifier {
 
   final FarmerService _service;
 
+  /// Orders as the server sent them, and as shown (typed crops renamed).
+  List<FarmerOrderModel> _raw = const [];
   List<FarmerOrderModel> _orders = const [];
+
+  /// Typed crops ("Other" type) by crop id: the type orders name, and the
+  /// farmer's own name for the crop. Set from the listings.
+  Map<String, ({String type, String name})> _typedCrops = const {};
+
+  /// Crop calendars loaded on Home, by crop id: the harvest start (null
+  /// when not set) and whether any season date is set. For the estimated
+  /// delivery of open orders.
+  Map<String, ({DateTime? harvestStart, bool scheduled})> _harvests = const {};
   bool _isLoading = false;
   bool _isLoadingMore = false;
   bool _loadedOnce = false;
@@ -70,6 +85,64 @@ class FarmerOrdersController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  /// Keeps [_raw] and the shown [orders] in step.
+  void _setOrders(List<FarmerOrderModel> raw) {
+    _raw = List.unmodifiable(raw);
+    _orders = List.unmodifiable(_raw.map(_named));
+  }
+
+  FarmerOrderModel _named(FarmerOrderModel order) {
+    final typed = order.cropId == null ? null : _typedCrops[order.cropId];
+    return typed == null ? order : order.withCropName(typed.type, typed.name);
+  }
+
+  /// Orders name a crop the farmer typed in by its type ("Other"). Shows the
+  /// name from the farmer's listing instead. Call whenever listings load.
+  void useListingNames(Iterable<FarmerListingModel> listings) {
+    final typed = {
+      for (final l in listings)
+        if (l.isCustomCrop && l.cropId != null && l.cropTypeName != null)
+          l.cropId!: (type: l.cropTypeName!, name: l.cropName),
+    };
+    if (mapEquals(typed, _typedCrops)) return;
+    _typedCrops = typed;
+    _setOrders(_raw);
+    _notify();
+  }
+
+  /// Takes the harvest dates of the crop calendars loaded on Home (by
+  /// listing id), for [deliveryEstimateFor]. Call whenever calendars load.
+  void useCropCalendars(Iterable<FarmerListingModel> listings, Map<String, ListingCalendar> calendars) {
+    final harvests = <String, ({DateTime? harvestStart, bool scheduled})>{};
+    for (final l in listings) {
+      final c = calendars[l.listingId];
+      if (l.cropId == null || c == null) continue;
+      harvests[l.cropId!] = (
+        harvestStart: c.harvestingStart,
+        scheduled: c.landPreparationStart != null || c.plantingStart != null || c.harvestingStart != null,
+      );
+    }
+    if (mapEquals(harvests, _harvests)) return;
+    _harvests = harvests;
+    _notify();
+  }
+
+  /// When an open order with no delivery date should arrive, counted like
+  /// the buyer's estimate: 2–4 days after the later of the order date and
+  /// the crop's harvest start. Null when the order isn't open, the buyer
+  /// picked a date, the crop's calendar isn't loaded, or the crop is still
+  /// growing with no harvest date (then nobody knows yet).
+  DeliveryEstimate? deliveryEstimateFor(FarmerOrderModel order, {DateTime? now}) {
+    if (order.statusGroup != OrderStatusGroup.open || order.deliveryDateRaw != null) return null;
+    final crop = order.cropId == null ? null : _harvests[order.cropId];
+    if (crop == null) return null;
+    final harvest = crop.harvestStart == null ? null : DateUtils.dateOnly(crop.harvestStart!);
+    if (harvest == null && crop.scheduled) return null;
+    final placed = DateUtils.dateOnly(order.createdAt ?? now ?? DateTime.now());
+    final fromHarvest = harvest != null && !harvest.isBefore(placed);
+    return DeliveryEstimate.after(fromHarvest ? harvest : placed, harvestStart: fromHarvest ? harvest : null);
+  }
+
   /// Reloads the first page (as many orders as are already shown). Calls made
   /// while a reload is running share it.
   Future<void> reload() => _reloadInFlight ??= _doReload().whenComplete(() => _reloadInFlight = null);
@@ -86,7 +159,7 @@ class FarmerOrdersController extends ChangeNotifier {
     _isLoadingMore = false;
     _error = result.error;
     if (result.error == null) {
-      _orders = List.unmodifiable(result.page.results);
+      _setOrders(result.page.results);
       _next = result.page.next;
       _skippedRows = result.skipped;
       _loadedOnce = true;
@@ -110,9 +183,9 @@ class FarmerOrdersController extends ChangeNotifier {
 
     _isLoadingMore = false;
     if (result.error == null) {
-      final known = {for (final o in _orders) if (o.orderId.isNotEmpty) o.orderId};
-      _orders = List.unmodifiable([
-        ..._orders,
+      final known = {for (final o in _raw) if (o.orderId.isNotEmpty) o.orderId};
+      _setOrders([
+        ..._raw,
         ...result.page.results.where((o) => o.orderId.isEmpty || !known.contains(o.orderId)),
       ]);
       _next = result.page.next;
@@ -238,7 +311,9 @@ class FarmerOrdersController extends ChangeNotifier {
   /// Forgets the account's orders (logout).
   void reset() {
     _generation++;
+    _raw = const [];
     _orders = const [];
+    _typedCrops = const {};
     _isLoading = false;
     _isLoadingMore = false;
     _loadedOnce = false;
@@ -477,7 +552,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
             padding: const EdgeInsets.only(bottom: 10),
             child: Text(
               '${_ctl.skippedRows} order(s) from the server couldn\'t be read and are not shown.',
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
           ),
         if (visible.isEmpty)
@@ -534,7 +609,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
           Expanded(
             child: Text(
               '$message Showing your last loaded orders.',
-              style: TextStyle(fontSize: 11, color: Colors.amber.shade900),
+              style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
             ),
           ),
           TextButton(onPressed: _ctl.isLoading ? null : _ctl.reload, child: const Text('Retry')),
@@ -553,6 +628,17 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
 
   Widget _buildOrderCard(FarmerOrderModel order) {
     final buyer = order.buyerDisplayName;
+    final estimate = _ctl.deliveryEstimateFor(order);
+    // A full-size (48 px) button. With a large Font Size it gets its own line.
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final messageButton = TextButton.icon(
+      onPressed: () => _messageBuyer(order),
+      icon: const Icon(Icons.chat_bubble_outline, size: 18, color: _primaryGreen),
+      label: const Text(
+        'Message buyer',
+        style: TextStyle(fontSize: 13, color: _primaryGreen, fontWeight: FontWeight.bold),
+      ),
+    );
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
@@ -567,7 +653,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () => showFarmerOrderDetailSheet(context, order),
+          onTap: () => showFarmerOrderDetailSheet(context, order, estimate: estimate),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -657,23 +743,24 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                           else if (order.deliveryDateRaw != null)
                             order.deliveryDateRaw!,
                         ].join(' • '),
-                        style: const TextStyle(fontSize: 11, color: Colors.black87),
+                        style: const TextStyle(fontSize: 12, color: Colors.black87),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (order.canMessageBuyer)
-                      TextButton.icon(
-                        onPressed: () => _messageBuyer(order),
-                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                        icon: const Icon(Icons.chat_bubble_outline, size: 14, color: _primaryGreen),
-                        label: const Text(
-                          'Message buyer',
-                          style: TextStyle(fontSize: 11, color: _primaryGreen, fontWeight: FontWeight.bold),
-                        ),
-                      ),
+                    if (order.canMessageBuyer && !largeText) messageButton,
                   ],
                 ),
+                if (order.canMessageBuyer && largeText) Align(alignment: Alignment.centerRight, child: messageButton),
+                // No delivery date picked: the same kind of estimate the buyer sees.
+                if (estimate != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 18, top: 2),
+                    child: Text(
+                      'Estimated delivery: ${estimate.label}',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _darkGreen),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -737,8 +824,10 @@ Widget _detailRow(String label, String value, {bool muted = false}) {
 }
 
 /// Opens the details of [order] in a bottom sheet. Used by the order cards
-/// and when the farmer taps an order notification.
-Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel order) {
+/// and when the farmer taps an order notification. [estimate] is shown when
+/// the buyer picked no delivery date (see
+/// [FarmerOrdersController.deliveryEstimateFor]).
+Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel order, {DeliveryEstimate? estimate}) {
   final buyer = order.buyerDisplayName;
   return showModalBottomSheet<void>(
     context: context,
@@ -766,7 +855,7 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    _statusChip(order, fontSize: 11),
+                    _statusChip(order, fontSize: 12),
                   ],
                 ),
                 if (order.createdAt != null) ...[
@@ -779,7 +868,7 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                 const Divider(height: 24),
                 const Text(
                   'ITEMS',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
                 ),
                 const SizedBox(height: 8),
                 if (order.items.isEmpty)
@@ -800,11 +889,21 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                 _detailRow('Buyer', buyer ?? 'Not provided', muted: buyer == null),
                 if (order.farmName != null) _detailRow('Farm', order.farmName!),
                 _detailRow('Delivery', order.deliveryStatusLabel, muted: order.deliveryStatus == null),
-                _detailRow(
-                  'Delivery date',
-                  order.deliveryDate != null ? _date.format(order.deliveryDate!) : (order.deliveryDateRaw ?? 'Not set'),
-                  muted: order.deliveryDateRaw == null,
-                ),
+                if (order.deliveryDateRaw == null && estimate != null) ...[
+                  _detailRow('Estimated delivery', estimate.label),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 110, bottom: 6),
+                    child: Text(
+                      '${estimate.basis} The buyer picked no delivery date.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                    ),
+                  ),
+                ] else
+                  _detailRow(
+                    'Delivery date',
+                    order.deliveryDate != null ? _date.format(order.deliveryDate!) : (order.deliveryDateRaw ?? 'Not set'),
+                    muted: order.deliveryDateRaw == null,
+                  ),
                 const SizedBox(height: 12),
 
                 // VIEW-ONLY NOTICE
@@ -823,7 +922,7 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                         child: Text(
                           'Orders are reserved directly by buyers. There is no manual accept/reject step: '
                           'this screen is view only.',
-                          style: TextStyle(fontSize: 11, color: Colors.black87, height: 1.3),
+                          style: TextStyle(fontSize: 12, color: Colors.black87, height: 1.3),
                         ),
                       ),
                     ],
@@ -852,7 +951,7 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                 else
                   Text(
                     'Messaging isn\'t available for this order because the server didn\'t send the buyer\'s account.',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                   ),
               ],
             ),

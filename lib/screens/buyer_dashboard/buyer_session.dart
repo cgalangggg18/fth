@@ -6,6 +6,7 @@ import '../../providers/user_provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/buyer_saved_farmers.dart';
 import '../../services/notification_service.dart';
+import '../../utils/delivery_estimate.dart' show SeenListings;
 import '../authentication_screen.dart';
 import '../language_selection_screen.dart';
 import '../user_type_selection_screen.dart';
@@ -37,13 +38,22 @@ class BuyerSession {
 
   static bool _loggingOut = false;
 
+  /// True while [logout] runs (the server logout can take a few seconds).
+  /// The dashboard ignores Android Back meanwhile.
+  static bool get isLoggingOut => _loggingOut;
+
   /// Logs the buyer out: server logout, then clears the cart, orders, order
   /// notifications, messages, saved farmers and harvest alerts in memory,
   /// and any SnackBars, so the next account never sees them, and resets
   /// navigation to the app's home. With [openLogin] the bulk buyer login
   /// screen is opened on top of the normal Language -> Role stack, so its
   /// back arrow still works.
-  static Future<void> logout(BuildContext context, {bool openLogin = false}) async {
+  ///
+  /// The cart saved on the phone is deleted too, as the "Log out?" dialog
+  /// says. With [keepSavedCart] (the session expired, the buyer didn't ask
+  /// to leave) it stays under this account's id, so logging in again brings
+  /// the cart back.
+  static Future<void> logout(BuildContext context, {bool openLogin = false, bool keepSavedCart = false}) async {
     if (_loggingOut) return;
     _loggingOut = true;
     final cart = Provider.of<CartProvider>(context, listen: false);
@@ -61,7 +71,7 @@ class BuyerSession {
       messenger
         ?..clearSnackBars()
         ..removeCurrentSnackBar();
-      cart.clearCart();
+      cart.signOut(forgetSaved: !keepSavedCart);
       orders.clear();
       // Order notifications of this account (its own saved copy on the
       // phone is kept under its account id, so other accounts never see it).
@@ -71,6 +81,8 @@ class BuyerSession {
       // Saved farmers and watched crops stay stored under this account's id.
       SavedFarmers.instance.reset();
       HarvestAlerts.instance.reset();
+      // Listings remembered for this account's orders.
+      SeenListings.clear();
       requestedTab.value = null;
       _loggingOut = false;
     }
@@ -82,7 +94,9 @@ class BuyerSession {
     if (openLogin) {
       users.setRole(UserRole.bulkBuyer);
       navigator.push(MaterialPageRoute(builder: (_) => const UserTypeSelectionScreen()));
-      navigator.push(MaterialPageRoute(builder: (_) => const AuthenticationScreen()));
+      // The named login route, so a sign-up or account check started from
+      // it comes back to this login (and Back from it to the role screen).
+      navigator.push(AuthenticationScreen.route());
     }
   }
 
@@ -136,7 +150,7 @@ class BuyerSession {
       ),
     );
     if (relogin != true || !context.mounted) return;
-    await logout(context, openLogin: true);
+    await logout(context, openLogin: true, keepSavedCart: true);
   }
 
   /// Name shown for the logged-in business, or null when unknown.

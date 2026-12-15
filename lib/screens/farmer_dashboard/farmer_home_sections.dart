@@ -6,6 +6,8 @@ import '../../models/farmer_order_model.dart';
 import '../../services/farmer_service.dart';
 import '../../services/notification_service.dart';
 import 'farmer_orders_tab.dart';
+import 'form_back_guard.dart';
+import 'sales_report_screen.dart';
 
 // Compact Home sections of the farmer dashboard. Everything shown here is
 // computed from the farmer's real listings, orders and crop calendars.
@@ -18,7 +20,7 @@ final NumberFormat _pesoWhole = NumberFormat.currency(locale: 'en_PH', symbol: '
 final NumberFormat _kg = NumberFormat.decimalPattern('en_PH');
 
 const TextStyle _sectionLabel = TextStyle(
-  fontSize: 10,
+  fontSize: 12,
   fontWeight: FontWeight.bold,
   color: Colors.grey,
   letterSpacing: 0.8,
@@ -26,10 +28,11 @@ const TextStyle _sectionLabel = TextStyle(
 
 // --- Sales summary --------------------------------------------------------
 
+/// Value and kg of the orders received (pending ones too), for Home.
 class SalesTotals {
   final double revenueThisMonth;
   final double revenueAllTime;
-  final double kgSold;
+  final double kgOrdered;
   final int openOrders;
 
   /// Non-cancelled orders whose total the server didn't send.
@@ -41,13 +44,15 @@ class SalesTotals {
   const SalesTotals({
     required this.revenueThisMonth,
     required this.revenueAllTime,
-    required this.kgSold,
+    required this.kgOrdered,
     required this.openOrders,
     required this.ordersWithoutTotal,
     required this.ordersWithoutDate,
   });
 
-  /// Totals over non-cancelled orders.
+  /// Totals over non-cancelled orders, delivered or not, by the day they
+  /// were placed. So Home shows them as orders received, not as sales: the
+  /// monthly sales report counts only delivered or paid orders.
   factory SalesTotals.from(List<FarmerOrderModel> orders, {DateTime? now}) {
     final today = now ?? DateTime.now();
     double month = 0, all = 0, kg = 0;
@@ -72,7 +77,7 @@ class SalesTotals {
     return SalesTotals(
       revenueThisMonth: month,
       revenueAllTime: all,
-      kgSold: kg,
+      kgOrdered: kg,
       openOrders: open,
       ordersWithoutTotal: noTotal,
       ordersWithoutDate: noDate,
@@ -80,8 +85,9 @@ class SalesTotals {
   }
 }
 
-/// Revenue, kg sold and open orders from the farmer's real orders. Shows
-/// dashes with a retry when orders couldn't be loaded, never guesses.
+/// Value and kg of the orders received, and open orders, from the farmer's
+/// real orders. Shows dashes with a retry when orders couldn't be loaded,
+/// never guesses. Its button opens the monthly sales report.
 class SalesSummaryCard extends StatelessWidget {
   final FarmerOrdersController controller;
   final VoidCallback onOpenOrders;
@@ -138,7 +144,8 @@ class SalesSummaryCard extends StatelessWidget {
                         Expanded(
                           child: Text.rich(
                             TextSpan(children: [
-                              const TextSpan(text: 'SALES FROM ORDERS'),
+                              // Not "sales": these count pending orders too.
+                              const TextSpan(text: 'ORDERS RECEIVED'),
                               if (showsAllFarms)
                                 TextSpan(text: '  • all farms', style: _sectionLabel.copyWith(letterSpacing: 0.2)),
                             ]),
@@ -172,8 +179,8 @@ class SalesSummaryCard extends StatelessWidget {
                         ),
                         _divider(),
                         _stat(
-                          'Kg sold',
-                          totals != null ? _kg.format(totals.kgSold) : placeholder,
+                          'Kg ordered',
+                          totals != null ? _kg.format(totals.kgOrdered) : placeholder,
                           Colors.blueGrey.shade700,
                         ),
                         _divider(),
@@ -193,14 +200,13 @@ class SalesSummaryCard extends StatelessWidget {
                           Expanded(
                             child: Text(
                               'Couldn\'t load orders. ${controller.error}',
-                              style: TextStyle(fontSize: 11, color: Colors.red.shade700),
+                              style: TextStyle(fontSize: 12, color: Colors.red.shade700),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           TextButton(
                             onPressed: controller.isLoading ? null : controller.reload,
-                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                             child: Text(controller.isLoading ? 'Loading…' : 'Retry'),
                           ),
                         ],
@@ -209,13 +215,18 @@ class SalesSummaryCard extends StatelessWidget {
                       const SizedBox(height: 6),
                       Text(
                         'Last refresh failed. Showing your last loaded orders.',
-                        style: TextStyle(fontSize: 10, color: Colors.amber.shade900),
+                        style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
                       ),
                     ],
                     for (final note in notes) ...[
                       const SizedBox(height: 4),
-                      Text(note, style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
+                      Text(note, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                     ],
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _buildReportButton(context),
+                    ),
                   ],
                 ),
               ),
@@ -223,6 +234,47 @@ class SalesSummaryCard extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  /// Opens the monthly sales report on top of the dashboard, so Back returns
+  /// to Home as it was. It shares this card's orders.
+  Widget _buildReportButton(BuildContext context) {
+    return Material(
+      color: _lightGreenBg,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => SalesReportScreen(controller: controller)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+          child: Row(
+            children: [
+              const Icon(Icons.bar_chart_rounded, size: 22, color: _darkGreen),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Monthly sales report',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: _darkGreen),
+                    ),
+                    Text(
+                      'Delivered or paid sales, top crops and net after expenses',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: _darkGreen),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -243,7 +295,7 @@ class SalesSummaryCard extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
             ),
           ],
         ),
@@ -362,57 +414,86 @@ class _NeedsAttentionSectionState extends State<NeedsAttentionSection> {
 
   Widget _buildRow(AttentionItem item) {
     final busy = _busy.contains(item.key);
+    // With a large Font Size the button moves under the text, so the crop
+    // name in the title is not squeezed to "Sold out: Yel...".
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+
+    final icon = Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(color: item.color.withValues(alpha: 0.12), shape: BoxShape.circle),
+      child: Icon(item.icon, size: 18, color: item.color),
+    );
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          item.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87),
+        ),
+        const SizedBox(height: 2),
+        Text(item.subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.25)),
+      ],
+    );
+    // At least 48 px tall, so it is easy to hit with a thumb.
+    final action = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: busy
+          ? const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 18),
+              child: Center(
+                widthFactor: 1,
+                child: SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: _primaryGreen),
+                ),
+              ),
+            )
+          : OutlinedButton(
+              onPressed: () => _run(item),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: item.color,
+                side: BorderSide(color: item.color.withValues(alpha: 0.6)),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                minimumSize: const Size(64, 48),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: Text(
+                item.actionLabel,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+            ),
+    );
+
+    if (largeText) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [icon, const SizedBox(width: 10), Expanded(child: text)],
+            ),
+            const SizedBox(height: 8),
+            action,
+          ],
+        ),
+      );
+    }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: item.color.withValues(alpha: 0.12), shape: BoxShape.circle),
-            child: Icon(item.icon, size: 18, color: item.color),
-          ),
+          icon,
           const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87),
-                ),
-                const SizedBox(height: 2),
-                Text(item.subtitle, style: TextStyle(fontSize: 11, color: Colors.grey.shade700, height: 1.25)),
-              ],
-            ),
-          ),
+          Expanded(child: text),
           const SizedBox(width: 6),
-          SizedBox(
-            height: 32,
-            child: busy
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 18),
-                    child: Center(
-                      child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: _primaryGreen),
-                      ),
-                    ),
-                  )
-                : OutlinedButton(
-                    onPressed: () => _run(item),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: item.color,
-                      side: BorderSide(color: item.color.withValues(alpha: 0.6)),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      visualDensity: VisualDensity.compact,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    child: Text(item.actionLabel, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                  ),
-          ),
+          // The button never takes more than about a third of the row.
+          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 124), child: action),
         ],
       ),
     );
@@ -445,26 +526,30 @@ class UpcomingHarvestsStrip extends StatelessWidget {
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
         ),
         const SizedBox(height: 2),
-        Text('From your crop calendars, next 60 days', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+        Text('From your crop calendars, next 60 days', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
         const SizedBox(height: 10),
         SizedBox(
-          height: 112,
+          // Taller and wider cards for large text, so nothing is cut off.
+          height: 24 + MediaQuery.textScalerOf(context).scale(88),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: harvests.length,
             separatorBuilder: (_, _) => const SizedBox(width: 10),
-            itemBuilder: (context, i) => _buildCard(harvests[i]),
+            itemBuilder: (context, i) => _buildCard(
+              harvests[i],
+              width: MediaQuery.textScalerOf(context).scale(150).clamp(150, 220).toDouble(),
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildCard(UpcomingHarvest h) {
+  Widget _buildCard(UpcomingHarvest h, {required double width}) {
     final underway = h.timing.phase == HarvestPhase.now || h.timing.phase == HarvestPhase.started;
     final accent = underway ? _darkGreen : Colors.orange.shade800;
     return SizedBox(
-      width: 150,
+      width: width,
       child: Material(
         color: underway ? _lightGreenBg : Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -495,13 +580,18 @@ class UpcomingHarvestsStrip extends StatelessWidget {
                   ],
                 ),
                 const Spacer(),
-                Text(h.timing.label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: accent)),
+                Text(
+                  h.timing.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: accent),
+                ),
                 const SizedBox(height: 2),
                 Text(
                   h.timing.dateLine,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                 ),
               ],
             ),
@@ -644,7 +734,11 @@ class _RestockDialogState extends State<_RestockDialog> {
         ),
       ],
     );
-    // Don't let a stray tap close the dialog while the save is in flight.
-    return PopScope(canPop: !_saving, child: dialog);
+    // Back waits while saving and asks first if a number was typed.
+    return FormBackGuard(
+      saving: _saving,
+      hasChanges: () => _ctrl.text.trim().isNotEmpty,
+      child: dialog,
+    );
   }
 }

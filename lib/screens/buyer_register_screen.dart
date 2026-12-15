@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -8,7 +7,9 @@ import '../services/api_constants.dart';
 import '../services/region3_address_service.dart';
 import '../services/registration_service.dart';
 import '../utils/password_validator.dart';
+import '../widgets/help_sheet.dart';
 import '../widgets/password_strength_indicator.dart';
+import '../widgets/sign_up_back_guard.dart';
 import 'bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
 
 class BuyerRegisterScreen extends StatefulWidget {
@@ -30,7 +31,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   final _firstNameController = TextEditingController();
   final _middleNameController = TextEditingController();
   final _lastNameController = TextEditingController();
-  final _dobController = TextEditingController(text: '1998-05-24');
+  static const String _defaultDob = '1998-05-24';
+  final _dobController = TextEditingController(text: _defaultDob);
   String _businessType = 'Wholesaler';
 
   // --- STEP 2: CREDENTIALS CONTROLLERS ---
@@ -164,18 +166,31 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     }
   }
 
+  /// True (and shows a message) when a document photo is over the server's
+  /// 10 MB limit.
+  Future<bool> _isTooLarge(XFile image) async {
+    final fileLength = await image.length();
+    if (fileLength <= 10 * 1024 * 1024) return false;
+    if (mounted) {
+      setState(() => _errorMessage = 'File size exceeds maximum allowed size of 10 MB.');
+    }
+    return true;
+  }
+
   Future<void> _pickDocumentImage(int index) async {
+    // Photos are made smaller right away (about 0.3-1 MB instead of
+    // 3-10 MB) so all four upload on slow mobile data. 1600 px keeps the
+    // words on a permit or ID easy to read.
     try {
       final XFile? image = await _picker.pickImage(
         source: ImageSource.camera,
+        maxWidth: 1600,
+        maxHeight: 1600,
         imageQuality: 85,
       );
       if (image != null) {
-        final fileLength = await image.length();
-        if (fileLength > 10 * 1024 * 1024) {
-          setState(() => _errorMessage = 'File size exceeds maximum allowed size of 10 MB.');
-          return;
-        }
+        if (await _isTooLarge(image)) return;
+        if (!mounted) return;
 
         setState(() {
           _uploadedDocPaths[index] = image.path;
@@ -183,12 +198,17 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
         });
       }
     } catch (_) {
+      // No camera (or it failed to open): choose a photo from the gallery.
       try {
         final XFile? image = await _picker.pickImage(
           source: ImageSource.gallery,
+          maxWidth: 1600,
+          maxHeight: 1600,
           imageQuality: 85,
         );
         if (image != null) {
+          if (await _isTooLarge(image)) return;
+          if (!mounted) return;
           setState(() {
             _uploadedDocPaths[index] = image.path;
             _uploadedDocNames[index] = image.name;
@@ -330,8 +350,10 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       'document_urls': cleanDocUrls,
     };
 
+    // The payload holds the password and personal details, so it is never
+    // printed here. RegistrationService logs a copy with the password
+    // hidden, in debug builds only.
     debugPrint('--- [BULK BUYER REGISTRATION SUBMISSION] ---');
-    debugPrint('Payload: ${jsonEncode(payload)}');
 
     final bool success = await RegistrationService.submitRegistration(
       role: 'Bulk_Buyer',
@@ -400,6 +422,38 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   /// later "username already in use" can be recognised as our own account.
   bool _registerMayHaveSucceeded = false;
 
+  /// Back on steps 2 to 4 shows the previous step (everything typed stays).
+  /// Returns false on step 1, where Back leaves the registration.
+  bool _goToPreviousStep() {
+    if (_currentStep <= 1) return false;
+    setState(() {
+      _currentStep--;
+      _errorMessage = null;
+    });
+    return true;
+  }
+
+  /// True once anything was typed, picked or photographed, so leaving asks first.
+  bool _hasTypedSomething() =>
+      _dobController.text != _defaultDob ||
+      _businessType != _businessTypeOptions.first ||
+      [
+        _businessNameController,
+        _firstNameController,
+        _middleNameController,
+        _lastNameController,
+        _usernameController,
+        _emailController,
+        _phoneController,
+        _passwordController,
+        _confirmPasswordController,
+        _home.street,
+        _business.street,
+      ].any((c) => c.text.trim().isNotEmpty) ||
+      _home.province != null ||
+      _business.province != null ||
+      _uploadedDocPaths.any((path) => path != null);
+
   @override
   void dispose() {
     _businessNameController.dispose();
@@ -422,20 +476,27 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return Scaffold(
+    // The app bar arrow, "Back to Previous Step" / "Cancel Registration" and
+    // the Android back button all follow these rules: one step back at a
+    // time, nothing while sending, and a question before leaving with
+    // typed details.
+    return SignUpBackGuard(
+      busy: _isSubmitting,
+      onBack: _goToPreviousStep,
+      hasUnsavedInput: _hasTypedSomething,
+      title: SignUpBackGuard.leaveSignUpTitle,
+      message: SignUpBackGuard.leaveSignUpMessage,
+      leaveLabel: 'Leave',
+      color: primaryOrange,
+      child: Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () {
-            if (_currentStep > 1) {
-              setState(() => _currentStep--);
-            } else {
-              Navigator.pop(context);
-            }
-          },
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
         ),
         title: Text(
           'Step $_currentStep of 4 . Buyer Registration',
@@ -443,7 +504,12 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () {},
+            // Step 4 is the document photos; the other steps are the form.
+            onPressed: () => showHelpSheet(
+              context,
+              topic: _currentStep == 4 ? 'documents' : 'signup',
+              forBuyer: true,
+            ),
             child: const Text('Help', style: TextStyle(color: primaryOrange, fontWeight: FontWeight.bold)),
           ),
         ],
@@ -488,7 +554,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                 _buildTextField(l10n.translate('first_name').toUpperCase(), _firstNameController, Icons.person_outline, hint: 'e.g. Maria'),
                 _buildTextField(l10n.translate('middle_name').toUpperCase(), _middleNameController, Icons.person_outline, hint: 'e.g. Santos', isOptional: true),
                 _buildTextField(l10n.translate('last_name').toUpperCase(), _lastNameController, Icons.person, hint: 'e.g. Dela Cruz'),
-                _buildDateField(l10n.translate('dob').toUpperCase() + ' (YYYY-MM-DD)', _dobController, Icons.cake_outlined, onTap: _selectDateOfBirth),
+                _buildDateField('${l10n.translate('dob').toUpperCase()} (YYYY-MM-DD)',_dobController, Icons.cake_outlined, onTap: _selectDateOfBirth),
               ] else if (_currentStep == 2) ...[
                 const Text('Account Credentials', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
@@ -505,6 +571,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   onChanged: (_) => setState(() {}),
                   suffixIcon: IconButton(
                     icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
+                    tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                     onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                   ),
                 ),
@@ -521,6 +588,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   obscureText: _obscureConfirmPassword,
                   suffixIcon: IconButton(
                     icon: Icon(_obscureConfirmPassword ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
+                    tooltip: _obscureConfirmPassword ? 'Show password' : 'Hide password',
                     onPressed: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
                   ),
                 ),
@@ -634,19 +702,14 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               const SizedBox(height: 16),
               Center(
                 child: TextButton(
-                  onPressed: () {
-                    if (_currentStep > 1) {
-                      setState(() => _currentStep--);
-                    } else {
-                      Navigator.pop(context);
-                    }
-                  },
+                  onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
                   child: Text(_currentStep > 1 ? 'Back to Previous Step' : 'Cancel Registration', style: const TextStyle(color: Colors.grey)),
                 ),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

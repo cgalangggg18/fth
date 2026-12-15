@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../models/farmer_listing_model.dart';
@@ -15,7 +16,6 @@ import '../../services/farmer_service.dart';
 import '../../services/listing_management_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/opex_service.dart';
-import '../../utils/number_input.dart';
 import '../../widgets/icon_label_tile.dart';
 import '../../widgets/notification_bell_button.dart';
 import '../language_selection_screen.dart';
@@ -28,6 +28,7 @@ import 'farmer_messages_screen.dart';
 import 'farmer_orders_tab.dart';
 import 'farmer_profile_tab.dart';
 import 'opex_screen.dart';
+import 'publish_listing_sheet.dart';
 
 const Color _primaryGreen = Color(0xFF4CAF50);
 const Color _darkGreen = Color(0xFF2E7D32);
@@ -61,6 +62,12 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   static const int _tabProfile = 3;
 
   int _currentIndex = _tabHome;
+
+  /// Back on Home twice within this time closes the app (same as the buyer side).
+  static const Duration _exitWindow = Duration(seconds: 2);
+
+  /// Runs for [_exitWindow] after the first Back on Home.
+  Timer? _exitTimer;
 
   /// Crops tab: each crop's own OPEX list and total (shares OpexService's
   /// cache with the Expenses screen).
@@ -109,6 +116,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     _orders.dispose();
     _cropOpex.dispose();
     _autoRefreshTimer?.cancel();
+    _exitTimer?.cancel();
     // Method tear-offs of the same object compare equal.
     if (NotificationService.instance.refreshHandler == _notificationRefresh) {
       NotificationService.instance.refreshHandler = null;
@@ -211,7 +219,20 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         _calendars.removeWhere((id, _) => !ids.contains(id));
       }
     });
+    if (result.error == null) _shareListings();
     _pushListingAlerts();
+    // Orders that arrived before the listings are checked for alerts now,
+    // with the farmer's crop names (nothing happens if they already were).
+    _onOrdersChanged();
+  }
+
+  /// Hands freshly loaded listings to the other screens that show them, so
+  /// an edit made anywhere shows up everywhere right away.
+  void _shareListings() {
+    // Crops tab, Expenses screen and sales report (names, price, visibility).
+    OpexService.instance.syncListings(_farmerListings);
+    // Orders name a typed crop by its type ("Other"); use the farmer's name.
+    _orders.useListingNames(_farmerListings);
   }
 
   /// Retry buttons: listings, then the calendars of any newly shown listings
@@ -243,6 +264,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     if (result.error != null) {
       _showSnack(result.error!, error: true);
     } else {
+      _shareListings();
       _pushListingAlerts();
       _loadCalendars();
     }
@@ -311,6 +333,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
 
   void _pushHarvestAlerts() {
     if (!_listingsLoadedOnce) return;
+    // Harvest dates also give open orders their estimated delivery.
+    _orders.useCropCalendars(_farmerListings, _calendars);
     NotificationService.instance.replaceAlerts(
       NotificationService.sourceHarvests,
       NotificationService.alertsFromCalendars(_farmerListings, _calendars),
@@ -327,6 +351,10 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       return;
     }
     if (!_orders.loadedOnce) return;
+    // Wait for the first listings load: until then orders of a typed crop
+    // still read "Other", and an alert keeps the name it was made with.
+    // _loadListings calls this again when it ends.
+    if (!_listingsLoadedOnce && _listingsError == null) return;
     // Only compare orders when a new list arrived.
     final snapshot = _orders.orders;
     if (identical(_lastAlertedOrdersList, snapshot)) return;
@@ -368,7 +396,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       _selectTab(_tabOrders);
       final order = _orders.orders.where((o) => o.orderId == alert.orderId).firstOrNull;
       if (order != null) {
-        showFarmerOrderDetailSheet(context, order);
+        showFarmerOrderDetailSheet(context, order, estimate: _orders.deliveryEstimateFor(order));
       } else if (alert.orderId != null) {
         _showSnack('That order isn\'t in your loaded orders. Pull down on Orders to refresh.');
       }
@@ -391,6 +419,39 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     setState(() => _currentIndex = index);
     if (index == _tabOrders) _onOrdersTabShown();
     if (index == _tabCrops) _cropOpex.ensureLoaded();
+  }
+
+  /// Android Back on the dashboard itself (sheets, dialogs and pushed screens
+  /// close first on their own). Another tab goes back to Home; on Home a
+  /// second Back within 2 seconds closes the app, so one stray press can't.
+  void _onBackPressed(bool didPop, Object? result) {
+    if (didPop || _isLoggingOut) return;
+    if (_currentIndex != _tabHome) {
+      _exitTimer?.cancel();
+      _selectTab(_tabHome);
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    if (_exitTimer?.isActive ?? false) {
+      _exitTimer!.cancel();
+      messenger.hideCurrentSnackBar();
+      final navigator = Navigator.of(context);
+      // The dashboard is normally the first screen (after logging in).
+      if (navigator.canPop()) {
+        navigator.pop();
+      } else {
+        SystemNavigator.pop();
+      }
+      return;
+    }
+    _exitTimer = Timer(_exitWindow, () {});
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(
+        content: Text('Press back again to exit'),
+        duration: _exitWindow,
+        behavior: SnackBarBehavior.floating,
+      ));
   }
 
   /// The centre `+` button: add a new crop or log an OPEX expense.
@@ -430,6 +491,9 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      // Back, X or a tap outside closes it, asking first about unsaved edits;
+      // a swipe would drop them silently.
+      enableDrag: false,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => FarmerCropDetailSheet(
         listing: item,
@@ -464,27 +528,22 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   }
 
   Future<void> _showPublishCropModal() async {
-    final published = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => const _PublishListingSheet(),
-    );
+    // Null when closed; else what was published (e.g. a typed "Other" crop).
+    final message = await showPublishListingSheet(context);
 
-    if (published == true && mounted) {
+    if (message != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Crop listing published to the buyer marketplace!'),
+        SnackBar(
+          content: Text(message),
           backgroundColor: _primaryGreen,
           behavior: SnackBarBehavior.floating,
         ),
       );
+      // The new crop belongs in the Crops tab and Expenses too. Started
+      // first, so the listings sync below doesn't load them a second time.
+      if (_cropOpex.hasLoaded) unawaited(_cropOpex.refresh());
       await _loadListings();
       _loadCalendars();
-      // The new crop belongs in the Crops tab too.
-      if (_cropOpex.hasLoaded) unawaited(_cropOpex.refresh());
     }
   }
 
@@ -671,6 +730,15 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     }
     if (farmerName.isEmpty) farmerName = 'Farmer';
 
+    // Back never closes the dashboard by itself; see _onBackPressed.
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: _onBackPressed,
+      child: _buildScaffold(farmerName, userData),
+    );
+  }
+
+  Widget _buildScaffold(String farmerName, Map<String, dynamic> userData) {
     return Scaffold(
       backgroundColor: const Color(0xFFF9FBF9),
       body: SafeArea(
@@ -686,6 +754,10 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
               onFarmsChanged: () => _refreshAll(full: true),
               onLogout: _logout,
               onAlertSelected: _handleAlertSelected,
+              ordersController: _orders,
+              calendars: _calendars,
+              onPublishCrop: _showPublishCropModal,
+              onOpenCrops: () => _selectTab(_tabCrops),
             ),
           ],
         ),
@@ -761,7 +833,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                 child: Text(
                   label,
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                     color: isSelected ? _primaryGreen : Colors.grey.shade400,
                   ),
@@ -940,20 +1012,39 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       ),
       ('Orders', Icons.shopping_bag_outlined, () => _selectTab(_tabOrders), newOrders > 0 ? '$newOrders' : null),
     ];
+    final tiles = [
+      for (final (label, icon, onTap, badge) in shortcuts)
+        IconLabelTile(label: label, icon: icon, onTap: onTap, badgeText: badge),
+    ];
+
+    // One row of equally tall tiles (a label may wrap to two lines).
+    Widget shortcutRow(List<Widget> rowTiles) {
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < rowTiles.length; i++) ...[
+              if (i > 0) const SizedBox(width: 10),
+              Expanded(child: rowTiles[i]),
+            ],
+          ],
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('QUICK SHORTCUTS', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8)),
+        const Text('QUICK SHORTCUTS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8)),
         const SizedBox(height: 10),
-        Row(
-          children: [
-            for (final (label, icon, onTap, badge) in shortcuts) ...[
-              Expanded(child: IconLabelTile(label: label, icon: icon, onTap: onTap, badgeText: badge)),
-              if (label != shortcuts.last.$1) const SizedBox(width: 10),
-            ],
-          ],
-        ),
+        // Four in a row normally; with a large Font Size, two rows of two so
+        // each label has room.
+        if (MediaQuery.textScalerOf(context).scale(1) > 1.15) ...[
+          shortcutRow(tiles.sublist(0, 2)),
+          const SizedBox(height: 10),
+          shortcutRow(tiles.sublist(2)),
+        ] else
+          shortcutRow(tiles),
       ],
     );
   }
@@ -1047,7 +1138,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           Icon(Icons.info_outline, size: 16, color: Colors.amber.shade900),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('$message Showing your last loaded listings.', style: TextStyle(fontSize: 11, color: Colors.amber.shade900)),
+            child: Text('$message Showing your last loaded listings.', style: TextStyle(fontSize: 12, color: Colors.amber.shade900)),
           ),
           TextButton(onPressed: _isLoadingListings ? null : _retryListings, child: const Text('Retry')),
         ],
@@ -1204,7 +1295,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                           _pesoCents.format(item.pricePerKg),
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: _primaryGreen),
                         ),
-                        const Text('/ kg', style: TextStyle(fontSize: 10, color: Colors.grey)),
+                        const Text('/ kg', style: TextStyle(fontSize: 12, color: Colors.grey)),
                       ],
                     ),
                   ],
@@ -1212,30 +1303,44 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                 const Divider(height: 20),
                 Row(
                   children: [
-                    Icon(statusIcon, size: 16, color: statusColor),
-                    const SizedBox(width: 4),
-                    Text(statusText, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor)),
-                    if (timing != null) ...[
-                      const SizedBox(width: 8),
-                      Icon(Icons.agriculture_outlined, size: 14, color: Colors.orange.shade800),
-                      const SizedBox(width: 3),
-                      Flexible(
-                        child: Text(
-                          timing.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.orange.shade800),
-                        ),
+                    // Large text shortens the status instead of overflowing.
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Icon(statusIcon, size: 16, color: statusColor),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              statusText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: statusColor),
+                            ),
+                          ),
+                          if (timing != null) ...[
+                            const SizedBox(width: 8),
+                            Icon(Icons.agriculture_outlined, size: 14, color: Colors.orange.shade800),
+                            const SizedBox(width: 3),
+                            Flexible(
+                              child: Text(
+                                timing.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.orange.shade800),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    ],
-                    const Spacer(),
+                    ),
+                    const SizedBox(width: 8),
                     if (item.stagePhotos.isNotEmpty) ...[
                       Icon(Icons.photo_library_outlined, size: 14, color: Colors.grey.shade600),
                       const SizedBox(width: 3),
-                      Text('${item.stagePhotos.length}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                      Text('${item.stagePhotos.length}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                       const SizedBox(width: 10),
                     ],
-                    const Text('Manage', style: TextStyle(fontSize: 11, color: _primaryGreen, fontWeight: FontWeight.bold)),
+                    const Text('Manage', style: TextStyle(fontSize: 12, color: _primaryGreen, fontWeight: FontWeight.bold)),
                     const Icon(Icons.chevron_right, size: 16, color: _primaryGreen),
                   ],
                 ),
@@ -1294,7 +1399,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8)),
+          Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8)),
           const SizedBox(height: 8),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -1309,317 +1414,11 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
               badgeText,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: badgeColor),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: badgeColor),
             ),
           ),
         ],
       ),
     );
-  }
-}
-
-/// Bottom sheet for publishing a new listing. It loads the farmer's own farms
-/// and the server's crop types, so the listing is never attached to a
-/// guessed farm or crop. Pops `true` once the listing is published.
-class _PublishListingSheet extends StatefulWidget {
-  const _PublishListingSheet();
-
-  @override
-  State<_PublishListingSheet> createState() => _PublishListingSheetState();
-}
-
-class _PublishListingSheetState extends State<_PublishListingSheet> {
-  final _titleCtrl = TextEditingController();
-  final _priceCtrl = TextEditingController();
-  final _stockCtrl = TextEditingController();
-  final _batchCtrl = TextEditingController();
-
-  bool _isLoadingOptions = true;
-  String? _optionsError;
-  List<FarmModel> _farms = [];
-  List<String> _cropTypes = [];
-
-  FarmModel? _selectedFarm;
-  String? _selectedCropType;
-  bool _isActive = true;
-  bool _isSubmitting = false;
-  String? _errorText;
-
-  @override
-  void initState() {
-    super.initState();
-    // fetchFarms notifies FarmService listeners (the dashboard, the profile
-    // tab) synchronously; doing that while this sheet is being built makes
-    // them call setState during build. Start after the first frame instead.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _loadOptions();
-    });
-  }
-
-  @override
-  void dispose() {
-    _titleCtrl.dispose();
-    _priceCtrl.dispose();
-    _stockCtrl.dispose();
-    _batchCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadOptions() async {
-    setState(() {
-      _isLoadingOptions = true;
-      _optionsError = null;
-    });
-
-    final results = await Future.wait([
-      FarmService.instance.fetchFarms(),
-      CropService.fetchCropTypes(),
-    ]);
-    if (!mounted) return;
-
-    final farms = results[0] as List<FarmModel>;
-    // fetchCropTypes falls back to a built-in name list when the server is
-    // unreachable; those names have no server id and can't be published.
-    final types = (results[1] as List<String>).where((t) => CropService.getCropTypeId(t) != null).toList();
-
-    setState(() {
-      _isLoadingOptions = false;
-      _farms = farms;
-      _cropTypes = types;
-      _selectedFarm = farms.length == 1 ? farms.first : FarmService.instance.selectedFarm;
-      if (_selectedFarm != null && !farms.any((f) => f.id == _selectedFarm!.id)) _selectedFarm = null;
-      if (types.isEmpty) {
-        _optionsError = 'Couldn\'t load crop types from the server. Check your connection and try again.';
-      }
-    });
-  }
-
-  Future<void> _submit() async {
-    final title = _titleCtrl.text.trim().isNotEmpty ? _titleCtrl.text.trim() : (_selectedCropType ?? '');
-    final price = DecimalInput.parse(_priceCtrl.text);
-    final stock = DecimalInput.parse(_stockCtrl.text);
-    // Price must be more than 0, stock 0 or more (both in kg, 2 decimals).
-    final priceError = DecimalInput.check(_priceCtrl.text, fieldName: 'Price per kg');
-    final stockError = DecimalInput.check(_stockCtrl.text, fieldName: 'Available stock', allowZero: true);
-
-    String? error;
-    if (_selectedFarm == null) {
-      error = 'Choose which farm this crop is from.';
-    } else if (_selectedCropType == null) {
-      error = 'Choose a crop type.';
-    } else if (title.isEmpty) {
-      error = 'Enter a listing title.';
-    } else if (title.length > 255) {
-      error = 'Keep the listing title under 255 characters.';
-    } else if (priceError != null) {
-      error = priceError;
-    } else if (stockError != null) {
-      error = stockError;
-    }
-    if (error != null) {
-      setState(() => _errorText = error);
-      return;
-    }
-
-    setState(() {
-      _isSubmitting = true;
-      _errorText = null;
-    });
-
-    final res = await FarmerService().publishListing(
-      title: title,
-      pricePerKg: price!,
-      isActive: _isActive,
-      batchNumber: _batchCtrl.text.trim(),
-      availableStockKg: stock,
-      farmId: _selectedFarm!.id,
-      cropTypeId: CropService.getCropTypeId(_selectedCropType!),
-    );
-    if (!mounted) return;
-
-    if (res.success) {
-      Navigator.pop(context, true);
-    } else {
-      // Keep the sheet open so the farmer doesn't have to retype everything.
-      setState(() {
-        _isSubmitting = false;
-        _errorText = res.message;
-      });
-    }
-  }
-
-  InputDecoration _decoration(String label, {String? hint, String? prefix, String? suffix}) {
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      prefixText: prefix,
-      suffixText: suffix,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 24,
-        right: 24,
-        top: 24,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('PUBLISH CROP TO BUYER MARKETPLACE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: _darkGreen)),
-            const SizedBox(height: 16),
-            if (_isLoadingOptions)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 32),
-                child: Center(child: CircularProgressIndicator(color: _primaryGreen)),
-              )
-            else if (_farms.isEmpty)
-              _buildNoFarmsMessage()
-            else if (_optionsError != null)
-              _buildOptionsError()
-            else
-              ..._buildForm(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNoFarmsMessage() {
-    return Column(
-      children: [
-        const Icon(Icons.landscape_outlined, size: 40, color: _primaryGreen),
-        const SizedBox(height: 10),
-        const Text('Add a farm first', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 6),
-        const Text(
-          'Every listing belongs to one of your farms. Add your farm, then publish your crop.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: Colors.grey),
-        ),
-        const SizedBox(height: 16),
-        ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(backgroundColor: _primaryGreen),
-          onPressed: () async {
-            final added = await showFarmFormSheet(context: context);
-            if (added && mounted) _loadOptions();
-          },
-          icon: const Icon(Icons.add, color: Colors.white),
-          label: const Text('Add Farm', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildOptionsError() {
-    return Column(
-      children: [
-        Icon(Icons.cloud_off_rounded, size: 40, color: Colors.red.shade400),
-        const SizedBox(height: 10),
-        Text(_optionsError!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
-        const SizedBox(height: 12),
-        TextButton.icon(onPressed: _loadOptions, icon: const Icon(Icons.refresh), label: const Text('Try again')),
-      ],
-    );
-  }
-
-  List<Widget> _buildForm() {
-    return [
-      DropdownButtonFormField<int>(
-        initialValue: _selectedFarm?.id,
-        decoration: _decoration('Farm'),
-        isExpanded: true,
-        items: [
-          for (final farm in _farms) DropdownMenuItem(value: farm.id, child: Text(farm.name, overflow: TextOverflow.ellipsis)),
-        ],
-        onChanged: _isSubmitting
-            ? null
-            : (id) => setState(() => _selectedFarm = _farms.firstWhere((f) => f.id == id)),
-      ),
-      const SizedBox(height: 12),
-      DropdownButtonFormField<String>(
-        initialValue: _selectedCropType,
-        decoration: _decoration('Crop type'),
-        isExpanded: true,
-        items: [
-          for (final type in _cropTypes) DropdownMenuItem(value: type, child: Text(type, overflow: TextOverflow.ellipsis)),
-        ],
-        onChanged: _isSubmitting ? null : (type) => setState(() => _selectedCropType = type),
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        controller: _titleCtrl,
-        enabled: !_isSubmitting,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: _decoration(
-          'Listing title (optional)',
-          hint: _selectedCropType != null ? 'Defaults to "$_selectedCropType"' : 'e.g. Fresh Yellow Corn (Mais)',
-        ),
-      ),
-      const SizedBox(height: 12),
-      Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _priceCtrl,
-              enabled: !_isSubmitting,
-              keyboardType: DecimalInput.keyboard,
-              // Digits and one dot, at most 2 decimals (server: 12 digits, 2 decimals).
-              inputFormatters: [DecimalInput.formatter(decimals: 2, maxIntegerDigits: 10)],
-              decoration: _decoration('Price / kg', prefix: '₱ '),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: TextField(
-              controller: _stockCtrl,
-              enabled: !_isSubmitting,
-              keyboardType: DecimalInput.keyboard,
-              inputFormatters: [DecimalInput.formatter(decimals: 2, maxIntegerDigits: 10)],
-              decoration: _decoration('Available stock', suffix: 'kg'),
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        controller: _batchCtrl,
-        enabled: !_isSubmitting,
-        decoration: _decoration('Batch number (optional)'),
-      ),
-      const SizedBox(height: 4),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        activeThumbColor: _primaryGreen,
-        title: const Text('Visible to buyers immediately', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-        value: _isActive,
-        onChanged: _isSubmitting ? null : (val) => setState(() => _isActive = val),
-      ),
-      const SizedBox(height: 8),
-      if (_errorText != null) ...[
-        Text(_errorText!, style: const TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 12),
-      ],
-      SizedBox(
-        width: double.infinity,
-        height: 52,
-        child: ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _primaryGreen,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-          onPressed: _isSubmitting ? null : _submit,
-          child: _isSubmitting
-              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-              : const Text('Publish Produce Listing', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-        ),
-      ),
-    ];
   }
 }

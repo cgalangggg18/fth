@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/logistics_registration_provider.dart';
@@ -42,6 +41,7 @@ class _CompanyDocumentsScreenState extends State<CompanyDocumentsScreen> {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.close, color: Colors.white),
+                    tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                     onPressed: () => Navigator.pop(context),
                   ),
                   const SizedBox(width: 8),
@@ -127,7 +127,14 @@ class _CompanyDocumentsScreenState extends State<CompanyDocumentsScreen> {
   }
 
   Future<void> _pickFile(Function(String?) onFilePicked) async {
-    final XFile? image = await _picker.pickImage(source: ImageSource.camera);
+    // The photo is made smaller right away so it uploads on slow mobile
+    // data. 1600 px keeps the words on a document easy to read.
+    final XFile? image = await _picker.pickImage(
+      source: ImageSource.camera,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 85,
+    );
     if (image != null) {
       onFilePicked(image.path);
     }
@@ -145,9 +152,12 @@ class _CompanyDocumentsScreenState extends State<CompanyDocumentsScreen> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
+        // Photos are saved in the sign-up as soon as they are taken, so
+        // Back needs no question here.
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () => Navigator.pop(context),
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
           provider.model.isVerified 
@@ -159,6 +169,7 @@ class _CompanyDocumentsScreenState extends State<CompanyDocumentsScreen> {
           if (provider.model.isVerified)
             IconButton(
               icon: Icon(_isManualEditMode ? Icons.close : Icons.edit, color: _primaryColor),
+              tooltip: _isManualEditMode ? 'Stop editing' : 'Edit documents',
               onPressed: () {
                 setState(() {
                   _isManualEditMode = !_isManualEditMode;
@@ -268,7 +279,7 @@ class _CompanyDocumentsScreenState extends State<CompanyDocumentsScreen> {
             const SizedBox(height: 16),
             Center(
               child: TextButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => Navigator.maybePop(context),
                 child: Text(
                   provider.model.isVerified ? l10n.translate('back_to_profile') : l10n.translate('cancel'),
                   style: const TextStyle(color: Colors.grey),
@@ -292,7 +303,7 @@ class _CompanyDocumentsScreenState extends State<CompanyDocumentsScreen> {
           child: Stack(
             children: [
               GestureDetector(
-                onTap: isUploaded ? () => _viewFile(filePath!, isPdf) : (isReadOnly ? null : onPick),
+                onTap: isUploaded ? () => _viewFile(filePath, isPdf) : (isReadOnly ? null : onPick),
                 child: Container(
                   width: double.infinity,
                   decoration: BoxDecoration(
@@ -305,8 +316,8 @@ class _CompanyDocumentsScreenState extends State<CompanyDocumentsScreen> {
                         ? ClipRRect(
                             borderRadius: BorderRadius.circular(12),
                             child: kIsWeb
-                                ? Image.network(filePath!, fit: BoxFit.cover, width: double.infinity, height: double.infinity)
-                                : Image.file(File(filePath!), fit: BoxFit.cover, width: double.infinity, height: double.infinity),
+                                ? Image.network(filePath, fit: BoxFit.cover, width: double.infinity, height: double.infinity)
+                                : Image.file(File(filePath), fit: BoxFit.cover, width: double.infinity, height: double.infinity),
                           )
                         : Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -331,12 +342,15 @@ class _CompanyDocumentsScreenState extends State<CompanyDocumentsScreen> {
                 Positioned(
                   top: 4,
                   right: 4,
-                  child: GestureDetector(
-                    onTap: onPick,
-                    child: CircleAvatar(
-                      radius: 12,
-                      backgroundColor: _primaryColor.withValues(alpha: 0.9),
-                      child: const Icon(Icons.sync, size: 14, color: Colors.white),
+                  child: Tooltip(
+                    message: 'Take a new photo',
+                    child: GestureDetector(
+                      onTap: onPick,
+                      child: CircleAvatar(
+                        radius: 12,
+                        backgroundColor: _primaryColor.withValues(alpha: 0.9),
+                        child: const Icon(Icons.sync, size: 14, color: Colors.white),
+                      ),
                     ),
                   ),
                 ),

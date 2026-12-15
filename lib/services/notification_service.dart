@@ -7,9 +7,11 @@ import '../models/buyer_order.dart';
 import '../models/farmer_listing_model.dart';
 import '../models/farmer_order_model.dart';
 import '../models/notification_model.dart';
+import '../screens/buyer_dashboard/listing_names.dart';
+import '../utils/custom_crop.dart';
+import '../utils/delivery_estimate.dart' show knownListingForOrder;
 import 'api_constants.dart';
 import 'auth_service.dart';
-import 'crop_service.dart';
 import 'listing_management_service.dart';
 
 /// Where a listing is in its harvest, worked out from its crop calendar.
@@ -613,8 +615,14 @@ class NotificationService extends ChangeNotifier {
   static NotificationModel _buyerOrderAlert(BuyerOrder o, {required bool isNew, required DateTime now}) {
     final key = buyerStatusKey(o);
     final code = o.displayCode;
+    // The order's listing (in the feed, or seen earlier this session) names
+    // the crop as the Orders tab does: "Dragon fruit (Red)", not the "Other"
+    // crop type that the order list sends for a crop the farmer typed in.
+    final listing = knownListingForOrder(o);
     final details = <String>[
-      o.title ?? 'Crop not specified',
+      listing?.buyerDisplayName ??
+          CustomCrop.displayName(o.cropTypeName, o.listingTitle ?? o.title) ??
+          'Crop not specified',
       if (o.quantityKg != null) '${_kg.format(o.quantityKg)} kg',
       if (o.total != null) _peso.format(o.total),
     ].join(' • ');
@@ -632,8 +640,7 @@ class NotificationService extends ChangeNotifier {
     } else if (isNew) {
       title = 'Order $code placed';
       // The farmer's name first, as on the other buyer screens; orders carry
-      // none today, so it may come from the order's listing in the feed.
-      final listing = CropService.lastListingFor(listingId: o.listingId, calendarId: o.calendarId);
+      // none today, so it may come from the order's listing.
       final seller = o.farmerName ?? listing?.farmerName ?? o.farmName ?? listing?.farmName;
       if (seller != null) message = '$details • from $seller';
     } else if (key.startsWith('delivery_')) {

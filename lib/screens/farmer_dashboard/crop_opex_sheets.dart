@@ -14,8 +14,10 @@ Future<CropsQuickAction?> showCropsQuickActionsSheet(BuildContext context) {
   return showModalBottomSheet<CropsQuickAction>(
     context: context,
     shape: _sheetShape,
+    // Grows (and scrolls) with large text instead of overflowing.
+    isScrollControlled: true,
     builder: (ctx) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -33,7 +35,7 @@ Future<CropsQuickAction?> showCropsQuickActionsSheet(BuildContext context) {
             const SizedBox(height: 10),
             _QuickActionTile(
               icon: Icons.receipt_long_rounded,
-              title: 'Log an OPEX expense',
+              title: 'Add a farm expense (OPEX)',
               subtitle: 'Seeds, fertilizer, inputs, fuel or labor for one crop.',
               onTap: () => Navigator.pop(ctx, CropsQuickAction.logExpense),
             ),

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../models/crop_opex.dart';
+import '../../services/api_errors.dart';
 import '../../services/opex_service.dart';
 import '../../utils/number_input.dart';
 import '../../widgets/crop_opex_widgets.dart';
+import 'form_back_guard.dart';
 
 /// Expense amounts: digits and one dot, at most 2 decimals, and at most 10
 /// digits before the dot (the server's DECIMAL(12, 2) amount column).
@@ -56,6 +58,9 @@ Future<void> showAddExpensesSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    // Back or a tap outside closes it (asking first if amounts were typed);
+    // a swipe would drop them silently.
+    enableDrag: false,
     shape: _sheetShape,
     builder: (_) => cropsListenable == null
         ? sheet()
@@ -129,6 +134,9 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
   }
 
   List<_Line> get _filled => _lines.where((l) => l.isFilled).toList();
+
+  /// Amounts or notes typed but not saved yet.
+  bool get _hasChanges => _lines.any((l) => l.isFilled || l.note.text.trim().isNotEmpty);
   double get _total => _filled.fold<double>(0, (sum, l) => sum + (l.value ?? 0));
 
   ExpenseCropOption? get _crop {
@@ -208,6 +216,7 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
     var savedCount = 0;
     var savedTotal = 0.0;
     var failed = 0;
+    var unsure = 0;
     for (final (line, draft) in drafts) {
       OpexWriteResult result;
       try {
@@ -228,6 +237,8 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
         }
       } else {
         failed++;
+        // The server was too slow to say whether this row was saved.
+        if (result.message == ApiErrors.maybeNotSaved) unsure++;
         line.error = result.message;
       }
       if (mounted) setState(() {});
@@ -241,9 +252,15 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
     }
     setState(() {
       _saving = false;
-      _error = savedCount == 0
-          ? 'Nothing was saved. Check the rows marked in red and try again.'
-          : 'Saved $savedCount of ${drafts.length}. The rows still filled in were not saved; tap Save to try them again.';
+      if (unsure > 0) {
+        // Saving again blindly could record the same expense twice.
+        _error = 'The server was slow, so the rows still filled in may or may not have been saved. '
+            'Check the crop\'s expense list before saving them again.';
+      } else {
+        _error = savedCount == 0
+            ? 'Nothing was saved. Check the rows marked in red and try again.'
+            : 'Saved $savedCount of ${drafts.length}. The rows still filled in were not saved; tap Save to try them again.';
+      }
     });
   }
 
@@ -252,8 +269,9 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
     final filled = _filled.length;
     final total = _total;
 
-    return PopScope(
-      canPop: !_saving,
+    return FormBackGuard(
+      saving: _saving,
+      hasChanges: () => _hasChanges,
       child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: Column(
@@ -311,11 +329,13 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          filled == 1 ? 'Total · 1 expense' : 'Total · $filled expenses',
-                          style: TextStyle(color: Colors.grey.shade700),
+                        Expanded(
+                          child: Text(
+                            filled == 1 ? 'Total · 1 expense' : 'Total · $filled expenses',
+                            style: TextStyle(color: Colors.grey.shade700),
+                          ),
                         ),
-                        const Spacer(),
+                        const SizedBox(width: 8),
                         Text(
                           opexPeso.format(total),
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: FarmerThemeColors.dark),
@@ -399,16 +419,27 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(c.label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    if (!line.showNote)
-                      GestureDetector(
-                        onTap: _saving ? null : () => setState(() => line.showNote = true),
-                        child: Text('+ note', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-                      ),
-                  ],
+                // The whole label is the "+ note" button (at least 48 px
+                // tall), not just the small grey words.
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: _saving || line.showNote ? null : () => setState(() => line.showNote = true),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(c.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        if (!line.showNote)
+                          Text(
+                            '+ note',
+                            semanticsLabel: 'Add a note',
+                            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
               SizedBox(
@@ -429,7 +460,6 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
               if (line.extra)
                 IconButton(
                   tooltip: 'Remove',
-                  visualDensity: VisualDensity.compact,
                   icon: Icon(Icons.close, size: 18, color: Colors.grey.shade600),
                   onPressed: _saving ? null : () => _removeLine(line),
                 ),
@@ -525,6 +555,15 @@ class _EditExpenseSheetState extends State<EditExpenseSheet> {
     if (_error != null) setState(() => _error = null);
   }
 
+  /// The form differs from the saved expense.
+  bool get _hasChanges {
+    final e = widget.expense;
+    return _category != e.category ||
+        _amount.text.trim() != e.amount.toStringAsFixed(2) ||
+        _note.text.trim() != (e.editNote ?? '').trim() ||
+        _date != e.date;
+  }
+
   Future<void> _pickDate() async {
     final picked = await _pickExpenseDate(context, _date);
     if (picked != null && mounted) {
@@ -583,8 +622,9 @@ class _EditExpenseSheetState extends State<EditExpenseSheet> {
   Widget build(BuildContext context) {
     final cropName = widget.cropName?.trim() ?? '';
 
-    return PopScope(
-      canPop: !_saving,
+    return FormBackGuard(
+      saving: _saving,
+      hasChanges: () => _hasChanges,
       child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: SingleChildScrollView(

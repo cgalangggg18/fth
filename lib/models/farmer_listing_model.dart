@@ -1,4 +1,5 @@
 import '../utils/crop_icons.dart';
+import '../utils/custom_crop.dart';
 import 'buyer_marketplace_models.dart';
 
 class FarmerListingModel {
@@ -8,7 +9,13 @@ class FarmerListingModel {
   final int? cropTypeId;
   final String? calendarId;
   final String title;
+
+  /// The crop to show: the crop type ("Onion"), or the farmer's own crop
+  /// name from the title when the type is a catch-all like "Other".
   final String cropName;
+
+  /// The crop type exactly as the server sent it ("Onion", "Other").
+  final String? cropTypeName;
   final String farmName;
   final String? batchNumber;
   final double pricePerKg;
@@ -25,6 +32,7 @@ class FarmerListingModel {
     this.calendarId,
     required this.title,
     required this.cropName,
+    this.cropTypeName,
     required this.farmName,
     this.batchNumber,
     required this.pricePerKg,
@@ -35,6 +43,11 @@ class FarmerListingModel {
   });
 
   bool get isSoldOut => availableStockKg <= 0;
+
+  /// True when the farmer typed the crop name ("Other" crop type): the name
+  /// lives in [title], and the crop type can't be changed on the server.
+  bool get isCustomCrop => CustomCrop.isGenericType(cropTypeName);
+
   /// Emoji and tint for this crop, from the crop name or else the title.
   CropIconData get cropIcon => CropIcons.cropIconForAny([cropName, title]);
   String get cropEmoji => cropIcon.emoji;
@@ -54,14 +67,17 @@ class FarmerListingModel {
     bool clearImageUrl = false,
     List<StagePhoto>? stagePhotos,
   }) {
+    final newTitle = title ?? this.title;
     return FarmerListingModel(
       listingId: listingId,
       cropId: cropId ?? this.cropId,
       farmId: farmId,
       cropTypeId: cropTypeId,
       calendarId: calendarId,
-      title: title ?? this.title,
-      cropName: cropName,
+      title: newTitle,
+      // An "Other" crop is named by its title, so a new title renames it.
+      cropName: isCustomCrop ? (CustomCrop.displayName(cropTypeName, newTitle) ?? cropName) : cropName,
+      cropTypeName: cropTypeName,
       farmName: farmName,
       batchNumber: clearBatchNumber ? null : (batchNumber ?? this.batchNumber),
       pricePerKg: pricePerKg ?? this.pricePerKg,
@@ -112,6 +128,8 @@ class FarmerListingModel {
     final calendarId = idFrom(json['calendar_id']) ?? idFrom(calendar, const ['calendar_id', 'id']);
 
     final nestedCropName = crop is Map ? text(crop['crop_name'] ?? crop['name']) : null;
+    final typeName = text(json['crop_name']) ?? nestedCropName;
+    final title = text(json['title']);
     final nestedFarmName = farm is Map ? text(farm['farm_name'] ?? farm['name']) : null;
     // A bare "farm" value is usually the farm's id, which is not a name.
     final flatFarmName = farm is String && double.tryParse(farm) == null ? text(farm) : null;
@@ -132,8 +150,9 @@ class FarmerListingModel {
       farmId: farmId == null ? null : int.tryParse(farmId),
       cropTypeId: cropTypeId == null ? null : int.tryParse(cropTypeId),
       calendarId: calendarId,
-      title: text(json['title']) ?? text(json['crop_name']) ?? nestedCropName ?? 'Farm Produce Listing',
-      cropName: text(json['crop_name']) ?? nestedCropName ?? text(json['title']) ?? 'Produce',
+      title: title ?? typeName ?? 'Farm Produce Listing',
+      cropName: CustomCrop.displayName(typeName, title) ?? 'Produce',
+      cropTypeName: typeName,
       farmName: text(json['farm_name']) ?? nestedFarmName ?? flatFarmName ?? 'My Farm',
       batchNumber: text(json['batch_number']),
       pricePerKg: parseNum(json['price_per_kg'] ?? json['price']),
@@ -151,7 +170,7 @@ class FarmerListingModel {
     'crop_type_id': cropTypeId,
     'calendar_id': calendarId,
     'title': title,
-    'crop_name': cropName,
+    'crop_name': cropTypeName ?? cropName,
     'farm_name': farmName,
     'batch_number': batchNumber,
     'price_per_kg': pricePerKg,

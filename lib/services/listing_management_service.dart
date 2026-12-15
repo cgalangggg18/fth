@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'api_constants.dart';
+import 'api_errors.dart';
 import 'auth_service.dart';
 
 // Farmer-side management of one listing: crop calendar, pricing and expenses.
@@ -36,7 +37,12 @@ class ListingOpResult<T> {
   final bool success;
   final String message;
   final T? data;
-  const ListingOpResult({required this.success, required this.message, this.data});
+
+  /// True when the server never answered in time. For a request that adds
+  /// something, it may have been saved anyway: check before sending it again.
+  final bool timedOut;
+
+  const ListingOpResult({required this.success, required this.message, this.data, this.timedOut = false});
 }
 
 class ListingCalendar {
@@ -151,46 +157,42 @@ class ListingManagementService {
 
   static const Duration _timeout = Duration(seconds: 20);
 
+  /// Longer wait for requests that add something: the free server needs up
+  /// to a minute to wake, and giving up early invites a duplicate.
+  static const Duration _createTimeout = Duration(seconds: 45);
+
   Uri _uri(String listingId, String suffix) =>
       Uri.parse('${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$listingId/$suffix');
 
   /// The server's error text (detail / message / first field error), or [fallback].
-  static String errorFrom(http.Response r, String fallback) {
-    try {
-      final d = jsonDecode(r.body);
-      if (d is Map) {
-        final direct = d['detail'] ?? d['message'] ?? d['error'];
-        if (direct != null) return direct.toString();
-        for (final entry in d.entries) {
-          final v = entry.value;
-          final text = v is List && v.isNotEmpty ? v.first.toString() : v?.toString();
-          if (text != null && text.isNotEmpty) {
-            return '${entry.key.toString().replaceAll('_', ' ')}: $text';
-          }
-        }
-      }
-    } catch (_) {}
-    if (r.statusCode == 401 || r.statusCode == 403) return 'Your session has expired. Please log in again.';
-    return '$fallback (HTTP ${r.statusCode})';
-  }
+  /// Same as [ApiErrors.fromResponse]; kept so older callers still work.
+  static String errorFrom(http.Response r, String fallback) => ApiErrors.fromResponse(r, fallback);
 
   Future<ListingOpResult<T>> _run<T>(
     Future<http.Response> Function() send,
     T Function(dynamic decoded) parse,
     String failMessage, {
     String okMessage = 'Saved.',
+    Duration timeout = _timeout,
   }) async {
     try {
-      final r = await AuthService.sendAuthorized(send).timeout(_timeout);
+      final r = await AuthService.sendAuthorized(send).timeout(timeout);
       if (r.statusCode >= 200 && r.statusCode < 300) {
         final decoded = r.body.isEmpty ? null : jsonDecode(r.body);
         return ListingOpResult(success: true, message: okMessage, data: parse(decoded));
       }
-      return ListingOpResult(success: false, message: errorFrom(r, failMessage));
+      return ListingOpResult(success: false, message: ApiErrors.fromResponse(r, failMessage));
     } on TimeoutException {
-      return ListingOpResult(success: false, message: '$failMessage The server took too long to answer.');
+      return ListingOpResult(
+        success: false,
+        message: '$failMessage The server took too long to answer.',
+        timedOut: true,
+      );
     } catch (e) {
       debugPrint('ListingManagementService error: $e');
+      if (e is FormatException || e is TypeError) {
+        return ListingOpResult(success: false, message: '$failMessage ${ApiErrors.unexpectedAnswer}');
+      }
       return ListingOpResult(success: false, message: '$failMessage Check your internet connection.');
     }
   }
@@ -235,8 +237,8 @@ class ListingManagementService {
           body: jsonEncode({'markup_per_kg': markupPerKg.toStringAsFixed(2)}),
         ),
         (d) => d is Map ? ListingPricing.fromJson(Map<String, dynamic>.from(d)) : ListingPricing(markupPerKg: markupPerKg),
-        'Couldn\'t save the markup.',
-        okMessage: 'Markup saved.',
+        'Couldn\'t save your profit per kg.',
+        okMessage: 'Profit per kg saved.',
       );
 
   // --- Expenses ---------------------------------------------------------
@@ -251,26 +253,54 @@ class ListingManagementService {
         okMessage: '',
       );
 
+  /// Adds one expense. If the server doesn't answer in time, the expenses
+  /// are reloaded to see whether it was saved anyway, so the farmer is not
+  /// asked to send it a second time (which would double it).
+  ///
+  /// [idsBefore] are the expense ids already on the listing (null when the
+  /// list was never loaded; a timeout then can't be checked).
   Future<ListingOpResult<ListingExpense>> addExpense(
     String listingId, {
     required String tag,
     required double amount,
     DateTime? date,
-  }) =>
-      _run(
-        () => http.post(
-          _uri(listingId, 'expenses/'),
-          headers: AuthService.authenticatedHeaders,
-          body: jsonEncode({
-            'tag': tag.trim(),
-            'amount': amount.toStringAsFixed(2),
-            if (date != null) 'expense_date': apiDate(date),
-          }),
-        ),
-        (d) => ListingExpense.fromJson(Map<String, dynamic>.from(d as Map)),
-        'Couldn\'t add the expense.',
-        okMessage: 'Expense added.',
-      );
+    Set<int>? idsBefore,
+  }) async {
+    final result = await _run(
+      () => http.post(
+        _uri(listingId, 'expenses/'),
+        headers: AuthService.authenticatedHeaders,
+        body: jsonEncode({
+          'tag': tag.trim(),
+          'amount': amount.toStringAsFixed(2),
+          if (date != null) 'expense_date': apiDate(date),
+        }),
+      ),
+      (d) => ListingExpense.fromJson(Map<String, dynamic>.from(d as Map)),
+      'Couldn\'t add the expense.',
+      okMessage: 'Expense added.',
+      timeout: _createTimeout,
+    );
+    if (!result.timedOut) return result;
+
+    const notSure = ListingOpResult<ListingExpense>(
+      success: false,
+      message: ApiErrors.maybeNotSaved,
+      timedOut: true,
+    );
+    if (idsBefore == null) return notSure;
+    final reloaded = await fetchExpenses(listingId);
+    final expenses = reloaded.data;
+    if (!reloaded.success || expenses == null) return notSure;
+    for (final e in expenses) {
+      if (idsBefore.contains(e.id)) continue;
+      final sameDate = date == null || (e.expenseDate != null && apiDate(e.expenseDate!) == apiDate(date));
+      if (e.tag.trim() == tag.trim() && (e.amount - amount).abs() < 0.005 && sameDate) {
+        return ListingOpResult(success: true, message: 'Expense added.', data: e);
+      }
+    }
+    return notSure;
+  }
 
   Future<ListingOpResult<ListingExpense>> updateExpense(
     String listingId,

@@ -2,16 +2,36 @@ import 'package:flutter/material.dart';
 import '../../localization/app_localizations.dart';
 import '../../services/auth_service.dart';
 import '../../services/registration_service.dart';
+import '../../widgets/help_sheet.dart';
+import '../../widgets/sign_up_back_guard.dart';
+import '../authentication_screen.dart';
 import '../farmer_signup/approval_success_screen.dart';
+import '../farmer_signup/request_code_button.dart';
 
 class BuyerMailboxVerificationScreen extends StatefulWidget {
+  /// The mobile number used at sign-up. When it is missing or is not a
+  /// mobile number (for example the screen was opened from the login screen,
+  /// where only the username is typed), the screen asks for it.
   final String? phoneNumber;
   final String? email;
+
+  /// The account's username and password, when the screen that opened this
+  /// one knows them (sign-up or login). They are only used to ask the FTH
+  /// team for a new code; without them "Request a new code" is hidden.
+  /// They are kept in memory only, never saved or logged.
+  final String? username;
+  final String? password;
+
+  /// True when the screen was opened from the login screen.
+  final bool fromLogin;
 
   const BuyerMailboxVerificationScreen({
     super.key,
     this.phoneNumber,
     this.email,
+    this.username,
+    this.password,
+    this.fromLogin = false,
   });
 
   @override
@@ -21,16 +41,28 @@ class BuyerMailboxVerificationScreen extends StatefulWidget {
 class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificationScreen> {
   final List<TextEditingController> _otpControllers = List.generate(8, (index) => TextEditingController());
   final List<FocusNode> _focusNodes = List.generate(8, (index) => FocusNode());
+  final TextEditingController _phoneController = TextEditingController();
   bool _isLoading = false;
-  bool _isResending = false;
   String? _errorMessage;
 
   static const Color primaryOrange = Color(0xFFF57C00);
   static const Color creamTopBg = Color(0xFFFFF5E6);
   static const Color greenLabelColor = Color(0xFFF57C00);
 
+  /// The code is looked up by mobile number, so when the number passed in is
+  /// not a mobile number the user types it here.
+  bool get _askPhone => !RegistrationService.isPhMobileNumber(widget.phoneNumber);
+
+  /// The mobile number to check the code against.
+  String get _phone => _askPhone ? _phoneController.text.trim() : widget.phoneNumber!.trim();
+
+  /// A new code can only be requested with the username and password.
+  bool get _canRequestNewCode =>
+      (widget.username ?? '').trim().isNotEmpty && (widget.password ?? '').isNotEmpty;
+
   @override
   void dispose() {
+    _phoneController.dispose();
     for (var controller in _otpControllers) {
       controller.dispose();
     }
@@ -64,13 +96,20 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
       });
       return;
     }
+    if (_askPhone && !RegistrationService.isPhMobileNumber(_phone)) {
+      setState(() {
+        _errorMessage = l10n?.translate('verify_phone_error') ??
+            'Please enter the mobile number you used at sign-up (for example 09171234567).';
+      });
+      return;
+    }
 
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
-    final targetIdentifier = widget.phoneNumber ?? widget.email;
+    final targetIdentifier = _phone.isNotEmpty ? _phone : widget.email;
 
     // Bulk buyer codes are issued per business request, so they must be
     // checked against the business verify endpoint.
@@ -85,65 +124,58 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
     setState(() => _isLoading = false);
 
     if (isCodeValid) {
-      // Transition to Account Approved screen ONLY when backend confirms code is valid
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (context) => const ApprovalSuccessScreen()),
-        (route) => false,
-      );
+      // Transition to Account Approved screen ONLY when backend confirms code is valid.
+      // The finished sign-up steps are closed, so Back there goes to the login screen.
+      AuthenticationScreen.showAfterSignUp(context, const ApprovalSuccessScreen());
     } else {
       setState(() {
-        _errorMessage = RegistrationService.lastError ?? l10n?.translate('invalid_code') ?? 'Invalid or expired verification code. Please check your SMS or email.';
+        _errorMessage = RegistrationService.lastError ?? l10n?.translate('invalid_code') ?? 'Invalid or expired verification code. Please check the code in the letter.';
       });
     }
   }
 
-  Future<void> _handleResend() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final target = widget.phoneNumber ?? widget.email;
+  /// "Request a new code", step 1: confirm.
+  Future<bool> _confirmNewCode() async {
+    final answer = await confirmNewCodeRequest(context, color: primaryOrange);
+    return answer != null;
+  }
 
-    if (target == null || target.isEmpty) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('No contact detail available for resending code.')),
-      );
-      return;
-    }
-
-    setState(() => _isResending = true);
-
-    final bool resent = await AuthService().sendOTP(target);
-
-    if (mounted) {
-      setState(() => _isResending = false);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(resent ? 'Verification code resent successfully.' : 'Failed to resend code. Please try again.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+  /// "Request a new code", step 2: asks the FTH team to review the account
+  /// again and mail a new code (POST /api/businesses/code-requests/).
+  /// Nothing is sent by SMS.
+  Future<AccountActionResult> _sendNewCodeRequest() {
+    return AuthService().requestBusinessCode(
+      username: widget.username ?? '',
+      password: widget.password ?? '',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
 
-    return Scaffold(
+    // Back asks before a typed code is lost. It also works while the code is
+    // being checked (a slow server can take minutes): a late answer is ignored.
+    return SignUpBackGuard(
+      hasUnsavedInput: () => _otpControllers.any((c) => c.text.trim().isNotEmpty),
+      color: primaryOrange,
+      child: Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: creamTopBg,
         elevation: 0,
         leading: IconButton(
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
-        title: const Text(
-          'Verification Code',
-          style: TextStyle(color: primaryOrange, fontSize: 14, fontWeight: FontWeight.bold),
+        title: Text(
+          l10n?.translate('enter_verification_code') ?? 'Verification Code',
+          style: const TextStyle(color: primaryOrange, fontSize: 14, fontWeight: FontWeight.bold),
         ),
         actions: [
           TextButton(
-            onPressed: () {},
+            onPressed: () => showHelpSheet(context, topic: 'verification', forBuyer: true),
             child: Text(l10n?.translate('help') ?? 'Help', style: const TextStyle(color: primaryOrange, fontWeight: FontWeight.bold)),
           ),
         ],
@@ -162,9 +194,9 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'ONE-TIME VERIFICATION',
-                    style: TextStyle(
+                  Text(
+                    l10n?.translate('one_time_verification') ?? 'ONE-TIME VERIFICATION',
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: greenLabelColor,
@@ -182,7 +214,9 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    l10n?.translate('mailbox_sub') ?? 'We have sent an 8-character verification code to verify your commercial bulk buyer account.',
+                    widget.fromLogin
+                        ? (l10n?.translate('verify_from_login_note') ?? 'If your account is waiting for verification, enter the code we mailed you.')
+                        : (l10n?.translate('mailbox_sub') ?? 'After the FTH team reviews your registration, an 8-character verification code is mailed to your registered address. Enter it here when it arrives.'),
                     style: const TextStyle(
                       fontSize: 13,
                       color: Colors.grey,
@@ -198,29 +232,37 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        l10n?.translate('enter_verification_code') ?? 'ENTER 8-CHARACTER CODE',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
-                      ),
-                      GestureDetector(
-                        onTap: _isResending ? null : _handleResend,
-                        child: _isResending
-                            ? const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2, color: primaryOrange))
-                            : Text(
-                                l10n?.translate('resend_otp') ?? 'Resend Code',
-                                style: const TextStyle(color: primaryOrange, fontWeight: FontWeight.bold, fontSize: 12),
-                              ),
-                      ),
-                    ],
+                  if (_askPhone) ...[
+                    SignUpPhoneField(
+                      controller: _phoneController,
+                      color: primaryOrange,
+                      onChanged: (_) => setState(() => _errorMessage = null),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
+
+                  Text(
+                    l10n?.translate('enter_verification_code') ?? 'ENTER 8-CHARACTER CODE',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
                   ),
                   const SizedBox(height: 16),
 
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: List.generate(8, (index) => _buildOTPBox(index)),
+                  // FittedBox: on a narrow phone the eight boxes shrink
+                  // together instead of running off the screen.
+                  Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (int index = 0; index < 8; index++)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 0.5),
+                              child: _buildOTPBox(index),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 24),
 
@@ -272,11 +314,20 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
                             ),
                     ),
                   ),
+                  if (_canRequestNewCode) ...[
+                    const SizedBox(height: 8),
+                    RequestNewCodeButton(
+                      color: primaryOrange,
+                      onConfirm: _confirmNewCode,
+                      onSend: _sendNewCodeRequest,
+                    ),
+                  ],
                 ],
               ),
             ),
           ],
         ),
+      ),
       ),
     );
   }

@@ -1,4 +1,5 @@
 import '../services/crop_service.dart';
+import '../utils/custom_crop.dart';
 
 /// One farm of a farmer, as a buyer may see it (no street or GPS).
 class FarmerFarm {
@@ -59,12 +60,13 @@ class FarmerPublicProfile {
   double get totalAvailableKg =>
       listings.where((l) => l.hasAvailableKg && l.availableKg > 0).fold(0.0, (sum, l) => sum + l.availableKg);
 
-  /// Distinct crop types for sale ("Peanut", "Rice").
+  /// Distinct crop types for sale ("Peanut", "Rice"). A listing under a
+  /// catch-all type ("Other") counts as the crop the farmer typed.
   List<String> get cropTypes {
     final seen = <String>{};
     final out = <String>[];
     for (final l in listings) {
-      final t = (l.cropTypeName ?? l.name).trim();
+      final t = CustomCrop.displayName(l.cropTypeName, l.name) ?? '';
       if (t.isNotEmpty && seen.add(t.toLowerCase())) out.add(t);
     }
     return out;

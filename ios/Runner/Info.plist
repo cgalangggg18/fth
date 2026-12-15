@@ -66,5 +66,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Farm-to-Home uses the camera to take photos of your documents and crops.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Farm-to-Home lets you choose photos of your documents and crops from your gallery.</string>
 </dict>
 </plist>

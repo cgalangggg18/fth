@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'package:flutter/foundation.dart';
+import '../models/farmer_listing_model.dart';
 import '../models/opex_item.dart';
 import 'farmer_service.dart';
 import 'listing_management_service.dart';
@@ -128,6 +129,58 @@ class OpexService extends ChangeNotifier {
     }
   }
 
+  /// Loads the listings and their expenses only when nothing is loaded or
+  /// loading yet, so screens that just read the cache (e.g. the monthly
+  /// sales report) don't send the same requests again.
+  Future<void> ensureLoaded() async {
+    if (_hasLoaded || _isLoadingListings) return;
+    await refresh();
+  }
+
+  /// Takes fresh copies of the farmer's listings (Home reloads them after
+  /// every change and each minute), so names, prices, stock and visibility on
+  /// the Crops tab and the Expenses screen match Home without a reload. A
+  /// listing not in the cache yet (just published) reloads everything.
+  void syncListings(List<FarmerListingModel> listings) {
+    if (!_hasLoaded || _isLoadingListings) return;
+    var changed = false;
+    for (final listing in listings) {
+      final entry = entryFor(listing.listingId);
+      if (entry == null) {
+        // With more listings than the cache holds, it may just be past the limit.
+        if (!_mayHaveMoreListings) {
+          unawaited(refresh());
+          return;
+        }
+        continue;
+      }
+      if (!_sameListing(entry.listing, listing)) {
+        entry.listing = listing;
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
+  }
+
+  /// True when nothing these screens show differs.
+  static bool _sameListing(FarmerListingModel a, FarmerListingModel b) =>
+      a.title == b.title &&
+      a.cropName == b.cropName &&
+      a.batchNumber == b.batchNumber &&
+      a.pricePerKg == b.pricePerKg &&
+      a.availableStockKg == b.availableStockKg &&
+      a.isActive == b.isActive &&
+      a.farmId == b.farmId &&
+      a.imageUrl == b.imageUrl;
+
+  /// Retries every listing whose expenses couldn't be loaded.
+  Future<void> retryFailedExpenses() async {
+    await Future.wait([
+      for (final e in _entries)
+        if (e.expenses == null && !e.isLoading) retryListing(e.listingId),
+    ]);
+  }
+
   /// Reloads one listing's expenses, pricing and calendar (inline retry).
   Future<void> retryListing(String listingId) async {
     final entry = entryFor(listingId);
@@ -151,11 +204,14 @@ class OpexService extends ChangeNotifier {
     required double amount,
     DateTime? date,
   }) async {
-    final result = await _api.addExpense(listingId, tag: tag, amount: amount, date: date);
+    // The ids already saved, so a request that timed out can be checked
+    // against a fresh list instead of being sent twice.
+    final idsBefore = entryFor(listingId)?.expenses?.map((e) => e.id).toSet();
+    final result = await _api.addExpense(listingId, tag: tag, amount: amount, date: date, idsBefore: idsBefore);
     if (result.success) {
       final entry = entryFor(listingId);
       final added = result.data;
-      if (entry != null && added != null && entry.expenses != null) {
+      if (entry != null && added != null && entry.expenses != null && !entry.expenses!.any((e) => e.id == added.id)) {
         entry.expenses = [...entry.expenses!, added];
         notifyListeners();
       }

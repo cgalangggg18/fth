@@ -122,6 +122,9 @@ class FarmerOrderModel {
   /// Every crop line in the order (never invented: empty when unknown).
   final List<FarmerOrderItem> items;
 
+  /// The ordered crop's id (`crop_id`), the same id the farmer's listing has.
+  final String? cropId;
+
   final String? farmName;
 
   /// A real buyer id from the server, or null. Never a placeholder.
@@ -140,6 +143,14 @@ class FarmerOrderModel {
   /// Lower-case `delivery_status`, or null when missing.
   final String? deliveryStatus;
 
+  /// Lower-case `order_status` when the server sends it as text (e.g.
+  /// "delivered"). The live server sends a number id today, which is ignored.
+  final String? orderStatus;
+
+  /// Lower-case `payment_status` ("paid" when `is_paid` is true), or null.
+  /// The live server sends neither today.
+  final String? paymentStatus;
+
   /// `delivery_date` exactly as sent, and parsed when it is a date.
   final String? deliveryDateRaw;
   final DateTime? deliveryDate;
@@ -149,6 +160,7 @@ class FarmerOrderModel {
   const FarmerOrderModel({
     required this.orderId,
     this.items = const [],
+    this.cropId,
     this.farmName,
     this.buyerId,
     this.buyerName,
@@ -157,6 +169,8 @@ class FarmerOrderModel {
     this.totalPayment,
     this.reservationStatus = '',
     this.deliveryStatus,
+    this.orderStatus,
+    this.paymentStatus,
     this.deliveryDateRaw,
     this.deliveryDate,
     this.createdAt,
@@ -196,8 +210,11 @@ class FarmerOrderModel {
 
   OrderStatusGroup get statusGroup {
     final s = reservationStatus;
-    if (_cancelledStatuses.contains(s)) return OrderStatusGroup.cancelled;
-    if (_deliveredStatuses.contains(s) || _deliveredStatuses.contains(deliveryStatus ?? '')) {
+    final o = orderStatus ?? '';
+    if (_cancelledStatuses.contains(s) || _cancelledStatuses.contains(o)) return OrderStatusGroup.cancelled;
+    if (_deliveredStatuses.contains(s) ||
+        _deliveredStatuses.contains(o) ||
+        _deliveredStatuses.contains(deliveryStatus ?? '')) {
       return OrderStatusGroup.delivered;
     }
     if (_openStatuses.contains(s)) return OrderStatusGroup.open;
@@ -205,6 +222,55 @@ class FarmerOrderModel {
   }
 
   bool get isCancelled => statusGroup == OrderStatusGroup.cancelled;
+
+  static const _paidStatuses = {'paid', 'fully_paid', 'settled'};
+
+  /// The buyer has paid: a "paid" payment, reservation or order status.
+  /// A paid order stays open on the Orders tab until it is delivered.
+  bool get isPaid =>
+      _paidStatuses.contains(paymentStatus ?? '') ||
+      _paidStatuses.contains(reservationStatus) ||
+      _paidStatuses.contains(orderStatus ?? '');
+
+  /// A copy whose items read [name] where they say [typeName]. Orders name
+  /// a typed crop by its catch-all type ("Other"); the farmer's listing
+  /// knows the real name ("Dragon fruit").
+  FarmerOrderModel withCropName(String typeName, String name) {
+    final type = typeName.trim().toLowerCase();
+    return FarmerOrderModel(
+      orderId: orderId,
+      items: List.unmodifiable([
+        for (final item in items)
+          item.cropName?.trim().toLowerCase() == type
+              ? FarmerOrderItem(
+                  cropName: name,
+                  listingId: item.listingId,
+                  quantityKg: item.quantityKg,
+                  pricePerKg: item.pricePerKg,
+                  subtotal: item.subtotal,
+                )
+              : item,
+      ]),
+      cropId: cropId,
+      farmName: farmName,
+      buyerId: buyerId,
+      buyerName: buyerName,
+      businessName: businessName,
+      quantityKg: quantityKg,
+      totalPayment: totalPayment,
+      reservationStatus: reservationStatus,
+      deliveryStatus: deliveryStatus,
+      orderStatus: orderStatus,
+      paymentStatus: paymentStatus,
+      deliveryDateRaw: deliveryDateRaw,
+      deliveryDate: deliveryDate,
+      createdAt: createdAt,
+    );
+  }
+
+  /// The day this order counts on in the monthly sales report: its delivery
+  /// date, else when it was placed. Null when the server sent neither.
+  DateTime? get salesDate => deliveryDate ?? createdAt;
 
   static String _humanise(String raw) {
     final words = raw.split('_').where((w) => w.isNotEmpty).toList();
@@ -218,6 +284,10 @@ class FarmerOrderModel {
     // Delivered per delivery_status while the reservation still says e.g. "reserved".
     if (statusGroup == OrderStatusGroup.delivered && !_deliveredStatuses.contains(reservationStatus)) {
       return 'Delivered';
+    }
+    // Cancelled per order_status while the reservation still says e.g. "reserved".
+    if (statusGroup == OrderStatusGroup.cancelled && !_cancelledStatuses.contains(reservationStatus)) {
+      return 'Cancelled';
     }
     return reservationStatus.isEmpty ? 'Status not set' : _humanise(reservationStatus);
   }
@@ -255,19 +325,32 @@ class FarmerOrderModel {
         } catch (_) {}
       }
     }
-    if (items.isEmpty) {
-      // Single-crop orders may put the crop and quantity on the order itself.
-      try {
-        final top = FarmerOrderItem.fromJson(json);
-        if (top.hasContent) {
-          items.add(FarmerOrderItem(
-            cropName: top.cropName,
-            listingId: top.listingId,
-            quantityKg: top.quantityKg,
-            pricePerKg: top.pricePerKg,
-          ));
-        }
-      } catch (_) {}
+    // Single-crop orders may put the crop and quantity on the order itself.
+    FarmerOrderItem? top;
+    try {
+      final t = FarmerOrderItem.fromJson(json);
+      if (t.hasContent) top = t;
+    } catch (_) {}
+    if (items.isEmpty && top != null) {
+      items.add(FarmerOrderItem(
+        cropName: top.cropName,
+        listingId: top.listingId,
+        quantityKg: top.quantityKg,
+        pricePerKg: top.pricePerKg,
+      ));
+    } else if (top?.cropName != null && items.every((i) => i.cropName == null)) {
+      // Live items only carry calendar_id, quantity_kg and price_per_kg; the
+      // order's one crop is named on the order itself (`crop_name`).
+      for (var i = 0; i < items.length; i++) {
+        final item = items[i];
+        items[i] = FarmerOrderItem(
+          cropName: top!.cropName,
+          listingId: item.listingId,
+          quantityKg: item.quantityKg,
+          pricePerKg: item.pricePerKg,
+          subtotal: item.subtotal,
+        );
+      }
     }
 
     String? buyerId;
@@ -330,10 +413,21 @@ class FarmerOrderModel {
 
     String status = '';
     String? delivery;
+    String? orderStatus;
+    String? payment;
     try {
       status = _normalise(_str(json['reservation_status']) ?? _str(json['status']) ?? '');
       final d = _str(json['delivery_status']) ?? _str(json['trip_status']);
       delivery = d == null ? null : _normalise(d);
+      // A number here is an internal status id with no meaning for the app.
+      final o = _str(json['order_status']);
+      if (o != null && num.tryParse(o) == null) orderStatus = _normalise(o);
+      final p = _str(json['payment_status']);
+      if (p != null) {
+        payment = _normalise(p);
+      } else if (_str(json['is_paid'])?.toLowerCase() == 'true') {
+        payment = 'paid';
+      }
     } catch (_) {}
 
     final deliveryRaw = _str(json['delivery_date']);
@@ -341,6 +435,7 @@ class FarmerOrderModel {
     return FarmerOrderModel(
       orderId: _idStr(json['order_id']) ?? _idStr(json['reservation_id']) ?? _idStr(json['id']) ?? '',
       items: List.unmodifiable(items),
+      cropId: _idStr(json['crop_id']) ?? _ref(json['crop']).id,
       farmName: farmName,
       buyerId: buyerId,
       buyerName: buyerName,
@@ -349,6 +444,8 @@ class FarmerOrderModel {
       totalPayment: total,
       reservationStatus: status,
       deliveryStatus: delivery,
+      orderStatus: orderStatus,
+      paymentStatus: payment,
       deliveryDateRaw: deliveryRaw,
       deliveryDate: _date(deliveryRaw),
       createdAt: _date(json['created_at'] ?? json['reserved_at'] ?? json['ordered_at'] ?? json['date']),

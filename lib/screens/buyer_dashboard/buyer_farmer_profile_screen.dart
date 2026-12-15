@@ -47,6 +47,32 @@ class _BuyerFarmerProfileScreenState extends State<BuyerFarmerProfileScreen> {
       _profile = FarmerPublicProfile.fromListings(widget.farmerId, cached, seed: widget.seed);
     }
     _load();
+    CropService.marketplaceFeedVersion.addListener(_onFeedReloaded);
+  }
+
+  @override
+  void dispose() {
+    CropService.marketplaceFeedVersion.removeListener(_onFeedReloaded);
+    super.dispose();
+  }
+
+  /// The listings were reloaded somewhere else (e.g. after an order changed
+  /// the stock): show the new stock and counts here too.
+  void _onFeedReloaded() {
+    final profile = _profile;
+    if (!mounted || profile == null || _loading) return;
+    if (profile.fromServer) {
+      // The server's own profile: ask it again for the new stock.
+      _load();
+    } else {
+      setState(() {
+        _profile = FarmerPublicProfile.fromListings(
+          widget.farmerId,
+          CropService.lastMarketplaceListings,
+          seed: widget.seed,
+        );
+      });
+    }
   }
 
   Future<void> _load({bool refreshFeed = false}) async {
@@ -410,12 +436,12 @@ class _StatsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ready = profile.listings.where((c) => CropStatusResolver.of(c) == CropStatus.ready).length;
+    final onSale = profile.listings.where((c) => SaleStatusResolver.of(c) == SaleStatus.onSale).length;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
-          Expanded(child: _Stat(value: '${profile.listings.length}', label: 'For sale', icon: Icons.storefront_outlined)),
+          Expanded(child: _Stat(value: '${profile.listings.length}', label: 'Listings', icon: Icons.storefront_outlined)),
           const SizedBox(width: 10),
           Expanded(
             child: _Stat(
@@ -425,7 +451,8 @@ class _StatsRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          Expanded(child: _Stat(value: '$ready', label: 'Ready now', icon: Icons.check_circle_outline)),
+          // The rest are Pre-order (still growing).
+          Expanded(child: _Stat(value: '$onSale', label: 'On sale', icon: Icons.check_circle_outline)),
         ],
       ),
     );
@@ -621,18 +648,20 @@ class _CropTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = CropStatusResolver.of(crop);
+    final preOrder = SaleStatusResolver.of(crop) == SaleStatus.preOrder;
     final unavailable = CartProvider.unavailableLabel(crop);
     final inCartKg = context.watch<CartProvider>().quantityFor(crop.listingId);
     final days = CropStatusResolver.daysToHarvest(crop);
+    final stage = CropStatusResolver.readableStage(crop.growthStage);
 
+    // The harvest date, else the farmer's latest growth stage; never a guess.
     final String when;
-    if (status == CropStatus.ready) {
-      when = 'Ready for harvest';
-    } else if (days != null && days > 0) {
+    if (preOrder && days != null && days > 0) {
       when = 'Harvest ${BuyerFormat.relativeDays(days)}';
     } else if (crop.hasHarvestDate) {
       when = 'Harvest ${BuyerFormat.date(crop.harvestDate)}';
+    } else if (stage.isNotEmpty) {
+      when = 'Stage: $stage';
     } else {
       when = 'Harvest date not set';
     }
@@ -683,7 +712,7 @@ class _CropTile extends StatelessWidget {
                               '• viewing',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: Colors.grey[500], fontSize: 11.5),
+                              style: TextStyle(color: Colors.grey[500], fontSize: 12),
                             ),
                           ),
                         ],
@@ -698,12 +727,8 @@ class _CropTile extends StatelessWidget {
                         style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
                       ),
                     const SizedBox(height: 4),
-                    // Shrinks instead of overflowing at large text sizes.
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: CropStatusBadge(status: status),
-                    ),
+                    // On sale / Pre-order; shrinks to fit at large text sizes.
+                    SaleStatusBadge(crop: crop, compact: true),
                     const SizedBox(height: 5),
                     Text(
                       '$when • $stock',
@@ -750,25 +775,31 @@ class _AddButton extends StatelessWidget {
           InkResponse(
             onTap: blocked ? null : () => showAddToCartSheet(context, crop),
             radius: 26,
-            child: Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: blocked ? Colors.grey[200] : (inCart ? BuyerColors.orange : BuyerColors.cream),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                blocked ? Icons.block : (inCart ? Icons.shopping_cart : Icons.add_shopping_cart),
-                color: blocked ? Colors.grey : (inCart ? Colors.white : BuyerColors.orange),
-                size: 21,
+            // A 48 px area to tap; the circle keeps its size.
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Center(
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: blocked ? Colors.grey[200] : (inCart ? BuyerColors.orange : BuyerColors.cream),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    blocked ? Icons.block : (inCart ? Icons.shopping_cart : Icons.add_shopping_cart),
+                    color: blocked ? Colors.grey : (inCart ? Colors.white : BuyerColors.orange),
+                    size: 21,
+                  ),
+                ),
               ),
             ),
           ),
           if (inCart) ...[
-            const SizedBox(height: 3),
             Text(
               BuyerFormat.kg(inCartKg),
-              style: const TextStyle(color: BuyerColors.orange, fontSize: 10.5, fontWeight: FontWeight.bold),
+              style: const TextStyle(color: BuyerColors.orange, fontSize: 12, fontWeight: FontWeight.bold),
             ),
           ],
         ],
