@@ -63,6 +63,38 @@ DateTime earliestDeliveryDate(CropData crop, {DateTime? now}) {
 bool isTooEarlyForDelivery(CropData crop, DateTime date, {DateTime? now}) =>
     _dateOnly(date).isBefore(earliestDeliveryDate(crop, now: now));
 
+/// Last day of the farmer's harvest window (date only), or the harvest start
+/// date when no end date is set; null when the farmer set no harvest date.
+DateTime? harvestEndOf(CropData crop) {
+  if (!crop.hasHarvestDate) return null;
+  final start = _dateOnly(crop.harvestDate);
+  final end = crop.harvestEndDate == null ? start : _dateOnly(crop.harvestEndDate!);
+  return end.isAfter(start) ? end : start;
+}
+
+/// The last delivery date a buyer may pick for [crop]: the end of the
+/// harvest window (or harvest start when no end date is set) plus
+/// [DeliveryBuffer.maxDays] for packing and travel, and never earlier than
+/// [earliestDeliveryDate] + [DeliveryBuffer.maxDays].
+DateTime latestDeliveryDate(CropData crop, {DateTime? now}) {
+  final earliest = earliestDeliveryDate(crop, now: now);
+  final minLatest = DateTime(earliest.year, earliest.month, earliest.day + DeliveryBuffer.maxDays);
+  final end = harvestEndOf(crop);
+  if (end == null) return minLatest;
+  final harvestLatest = DateTime(end.year, end.month, end.day + DeliveryBuffer.maxDays);
+  return harvestLatest.isAfter(minLatest) ? harvestLatest : minLatest;
+}
+
+/// True when [date] is after [latestDeliveryDate] (outside the crop's
+/// harvest/estimated delivery window).
+bool isTooLateForDelivery(CropData crop, DateTime date, {DateTime? now}) =>
+    _dateOnly(date).isAfter(latestDeliveryDate(crop, now: now));
+
+/// True when [date] is before [earliestDeliveryDate] or after
+/// [latestDeliveryDate].
+bool isOutsideDeliveryWindow(CropData crop, DateTime date, {DateTime? now}) =>
+    isTooEarlyForDelivery(crop, date, now: now) || isTooLateForDelivery(crop, date, now: now);
+
 /// When an order should arrive: one day the buyer picked, or a window.
 class DeliveryEstimate {
   /// First and last day of the window (the same day for a picked date).
@@ -127,9 +159,18 @@ class DeliveryEstimate {
   bool isPastDue({DateTime? now}) => to.isBefore(_dateOnly(now ?? DateTime.now()));
 }
 
+/// True when the farmer set no harvest date, so nobody knows yet when the
+/// crop can be harvested or delivered.
+bool _noHarvestDateYet(CropData crop) => !crop.hasHarvestDate;
 
 /// The estimate for ordering [crop] now: the buyer's [chosenDate] when set
+/// and inside `[earliestDeliveryDate, latestDeliveryDate]`, else 2–4 days
+/// after the later of today and the harvest start. A chosen date outside the
+/// allowed window is not used; the cart asks the buyer to change it. Null
+/// when the farmer set no harvest date.
 DeliveryEstimate? estimateForCrop(CropData crop, {DateTime? chosenDate, DateTime? now}) {
+  if (_noHarvestDateYet(crop)) return null;
+  if (chosenDate != null && !isOutsideDeliveryWindow(crop, chosenDate, now: now)) {
     return DeliveryEstimate.chosen(chosenDate);
   }
   final today = serverToday(now: now);
@@ -261,6 +302,7 @@ DeliveryEstimate? estimateForOrder(BuyerOrder order, {List<CropData>? listings, 
   if (picked != null) return DeliveryEstimate.chosen(picked);
 
   final crop = listings != null ? listingForOrder(order, listings) : knownListingForOrder(order);
+  if (crop == null || _noHarvestDateYet(crop)) return null;
   final placed = order.createdAt == null ? null : _dateOnly(order.createdAt!.toLocal());
   final base = placed ?? serverToday(now: now);
   final harvest = harvestStartOf(crop);
