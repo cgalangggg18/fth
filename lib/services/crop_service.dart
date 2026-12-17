@@ -35,6 +35,8 @@ class CropData {
   // so buyer screens can show "Not set" instead of a made-up date.
   bool hasPlantingDate;
   bool hasHarvestDate;
+  // False when growthStage is the 'Vegetative Growth' placeholder.
+  bool hasGrowthStage;
 
   CropData({
     required this.id,
@@ -62,6 +64,7 @@ class CropData {
     this.photoUrl,
     this.hasPlantingDate = true,
     this.hasHarvestDate = true,
+    this.hasGrowthStage = true,
   });
 
   double get totalOpex => seedsCost + fertilizerCost + laborCost + irrigationMiscCost;
@@ -629,6 +632,7 @@ class CropService {
       photoUrl: _parsePhotoUrl(json),
       hasPlantingDate: json['planting_date'] != null && DateTime.tryParse(json['planting_date'].toString()) != null,
       hasHarvestDate: hDateStr.isNotEmpty,
+      hasGrowthStage: json['growth_stage'] != null && json['growth_stage'].toString().trim().isNotEmpty,
     );
   }
 

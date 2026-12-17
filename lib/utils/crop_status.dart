@@ -49,7 +49,7 @@ class CropStatusResolver {
   /// - Growing: everything in between.
   static CropStatus of(CropData crop, {DateTime? now}) {
     final today = _dateOnly(now ?? DateTime.now());
-    final stage = crop.growthStage.toLowerCase();
+    final stage = crop.hasGrowthStage ? crop.growthStage.toLowerCase() : '';
 
     if (stage.contains('ready') ||
         stage.contains('harvested') ||

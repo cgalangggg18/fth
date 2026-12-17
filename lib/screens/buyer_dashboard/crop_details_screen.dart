@@ -89,7 +89,7 @@ class CropDetailsScreen extends StatelessWidget {
                       ),
                       if (crop.hasHarvestDate)
                         _DetailRow(icon: Icons.wb_sunny_outlined, label: 'Harvest period', value: crop.harvestPeriod),
-                      _DetailRow(icon: Icons.timeline, label: 'Growth stage', value: crop.growthStage),
+                      _DetailRow(icon: Icons.timeline, label: 'Growth stage', value: crop.hasGrowthStage ? crop.growthStage : 'Not set'),
                       if (days != null && status != CropStatus.ready)
                         _DetailRow(
                           icon: Icons.hourglass_bottom,

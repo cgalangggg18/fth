@@ -303,6 +303,97 @@ class _BrowseCropsTabState extends State<BrowseCropsTab> {
       },
     );
   }
+<<<<<<< HEAD
+=======
+
+  Widget _buildBody(BuildContext context, AsyncSnapshot<List<CropData>> snapshot, List<CropData> all, bool loading) {
+    if (loading) return const MarketplaceLoading();
+    if (snapshot.hasError) {
+      return MarketplaceError(error: snapshot.error, onRetry: widget.onRefresh);
+    }
+    if (all.isEmpty) {
+      return const MarketplaceMessage(
+        icon: Icons.eco_outlined,
+        title: 'No crops listed yet',
+        message: 'Farmers haven\'t listed any crops right now. Pull down to refresh or check back later.',
+      );
+    }
+
+    final crops = all
+        .where((c) => _statusFilter == null || CropStatusResolver.of(c) == _statusFilter)
+        .where(_matchesSearch)
+        .toList();
+
+    if (crops.isEmpty) {
+      return MarketplaceMessage(
+        icon: Icons.search_off,
+        title: 'No matching crops',
+        message: 'Try a different search or status filter.',
+        action: TextButton(
+          onPressed: () => setState(() => _statusFilter = null),
+          child: const Text('Show all crops', style: TextStyle(color: Colors.orange)),
+        ),
+      );
+    }
+
+    return GridView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        childAspectRatio: 0.52,
+        crossAxisSpacing: 14,
+        mainAxisSpacing: 14,
+      ),
+      itemCount: crops.length,
+      itemBuilder: (context, index) => CropCard(crop: crops[index]),
+    );
+  }
+
+  Widget _buildStatusFilters(int total, Map<CropStatus, int> counts, {required bool enabled}) {
+    final options = <(CropStatus?, String)>[
+      (null, 'All ($total)'),
+      (CropStatus.ready, 'Ready (${counts[CropStatus.ready]})'),
+      (CropStatus.growing, 'Growing (${counts[CropStatus.growing]})'),
+      (CropStatus.upcoming, 'Upcoming (${counts[CropStatus.upcoming]})'),
+    ];
+
+    return Container(
+      height: 56,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
+      ),
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        children: [
+          for (final (status, label) in options)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(enabled ? label : label.split(' (').first),
+                selected: _statusFilter == status,
+                onSelected: enabled ? (_) => setState(() => _statusFilter = status) : null,
+                avatar: status == null
+                    ? null
+                    : Icon(status.icon, size: 16, color: _statusFilter == status ? Colors.white : status.color),
+                selectedColor: status?.color ?? Colors.orange,
+                backgroundColor: Colors.grey[100],
+                showCheckmark: false,
+                labelStyle: TextStyle(
+                  color: _statusFilter == status ? Colors.white : Colors.black87,
+                  fontWeight: _statusFilter == status ? FontWeight.bold : FontWeight.normal,
+                  fontSize: 12,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+>>>>>>> b93d4052e20413829feb199b62bf39a1987d9f35
 }
 
 class CropCard extends StatelessWidget {
@@ -311,6 +402,14 @@ class CropCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+<<<<<<< HEAD
+=======
+    final status = CropStatusResolver.of(crop);
+    final fmt = DateFormat('MMM d, yyyy');
+    final plantedText = crop.hasPlantingDate ? fmt.format(crop.plantingDate) : 'Not set';
+    final harvestText = crop.hasHarvestDate ? fmt.format(crop.harvestDate) : 'Not set';
+
+>>>>>>> b93d4052e20413829feb199b62bf39a1987d9f35
     return GestureDetector(
       onTap: () {
         Navigator.push(
@@ -358,11 +457,21 @@ class CropCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+<<<<<<< HEAD
                   Text(
                     'Stock: ${crop.stockQuantity} ${crop.unit}',
                     style: TextStyle(color: Colors.grey[600], fontSize: 12),
                   ),
                   const SizedBox(height: 8),
+=======
+                  const SizedBox(height: 4),
+                  _InfoLine(icon: Icons.person_outline, text: 'Farmer: ${crop.farmerName ?? crop.farmName ?? 'Not provided'}'),
+                  _InfoLine(icon: Icons.place_outlined, text: 'Location: ${crop.farmLocation ?? 'Not provided'}'),
+                  _InfoLine(icon: Icons.grass, text: 'Planted: $plantedText'),
+                  _InfoLine(icon: Icons.event_outlined, text: 'Harvest: $harvestText', color: status.color),
+                  _InfoLine(icon: Icons.inventory_2_outlined, text: '${crop.stockQuantity} ${crop.unit} available'),
+                  const SizedBox(height: 6),
+>>>>>>> b93d4052e20413829feb199b62bf39a1987d9f35
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
