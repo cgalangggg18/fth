@@ -46,6 +46,8 @@ class BuyerChatScreen extends StatelessWidget {
       palette: buyerChatPalette,
       inbox: BuyerMessagesController.instance,
       otherWord: 'farmer',
+      // Labelled auto-reply when the farmer hasn't been active recently.
+      farmerAutoReply: true,
       emptyHint: 'Say hello to $name. You can ask about price, quantity, harvest dates or delivery.',
       onNeedsLogin: (message) {
         if (context.mounted) BuyerSession.showSessionExpired(context, message: message);

@@ -167,8 +167,8 @@ Future<bool> showFarmFormSheet({
                   TextField(
                     controller: streetCtrl,
                     decoration: InputDecoration(
-                      labelText: 'Street Address / Lot',
-                      hintText: 'e.g. Blk 70 Lot 7 Purok 4',
+                      labelText: 'Street Address / Landmark',
+                      hintText: 'e.g. Blk 70 Lot 7 Purok 4, near Barangay Hall',
                       border: inputBorder(),
                       focusedBorder: inputBorder(color: darkGreen),
                     ),

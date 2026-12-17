@@ -525,14 +525,17 @@ class RegistrationService {
     String? identifier,
     String? email,
     bool isBusiness = false,
+    bool isLogistics = false,
   }) async {
     lastError = null;
     final String inputCode = code.trim().toUpperCase();
     if (inputCode.isEmpty) return false;
 
-    final String endpoint = isBusiness
-        ? ApiConstants.verifyBusinessCodeEndpoint
-        : ApiConstants.verifyMailboxEndpoint;
+    // Logistics codes are checked by /api/logistics/verify-code/
+    // ({phone_number, verification_code}).
+    final String endpoint = isLogistics
+        ? ApiConstants.verifyLogisticsCodeEndpoint
+        : (isBusiness ? ApiConstants.verifyBusinessCodeEndpoint : ApiConstants.verifyMailboxEndpoint);
     final String? cleanEmail = (email != null && email.contains('@'))
         ? email.trim()
         : ((identifier != null && identifier.contains('@')) ? identifier.trim() : null);

@@ -302,7 +302,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
               ),
               // Spinner while the lists load; error with "Try again" if they fail.
               AddressLoadNotice(loading: _addressLoading, onRetry: _retryAddressLoad, color: _primaryColor),
-              _buildTextField(l10n.translate('street_address'), _streetController, Icons.add_road_outlined, hint: 'e.g. Purok 4'),
+              _buildTextField(l10n.translate('street_address'), _streetController, Icons.add_road_outlined, hint: l10n.translate('street_landmark_hint')),
               _buildTextField(l10n.translate('house_number_detailed'), _houseNumberController, Icons.home_outlined, hint: l10n.translate('enter_house_number_hint')),
               _buildTextField(l10n.translate('postal_code'), _postalCodeController, Icons.markunread_mailbox_outlined, hint: l10n.translate('enter_postal_code_hint'), readOnly: true),
               const SizedBox(height: 32),

@@ -46,7 +46,7 @@ const Map<String, HelpTopic> helpTopics = {
   'verification': HelpTopic(
     title: 'Help with the verification code',
     steps: [
-      'After you sign up, the FTH team checks your details and documents.',
+      'After you sign up, the AniHatid team checks your details and documents.',
       'A letter with your code is then sent to the address you gave. This usually takes 5 to 7 days.',
       'The code has 8 characters. Type it exactly as printed on the letter.',
       'You do not need to stay on this screen. You can close the app and come back when the letter arrives.',
@@ -73,10 +73,22 @@ const Map<String, HelpTopic> helpTopics = {
       'Pull the screen down to load the newest information.',
     ],
   ),
+  'logistics_dashboard': HelpTopic(
+    title: 'Help for logistics',
+    steps: [
+      'Deliveries shows the orders whose buyers chose your company. "Waiting" orders need a trip.',
+      'Tick the waiting orders to carry together, tap "Plan a trip", choose a vehicle and, if you like, an arrival time.',
+      'Trips: tap "Start trip" when you leave. Buyers can no longer cancel those orders.',
+      'After every drop-off is done, tap "Mark as delivered". The buyers then see their orders as Delivered.',
+      'Vehicles: add your trucks with their maximum load in kg. A trip can\'t be heavier than its truck.',
+      'Use the Farmer and Buyer buttons on a delivery to chat about pickup or drop-off.',
+      'Pull the screen down to load the newest information.',
+    ],
+  ),
   'general': HelpTopic(
     title: 'Help',
     steps: [
-      'Farm-to-Home connects farmers, bulk buyers and logistics companies.',
+      'AniHatid connects farmers, bulk buyers and logistics companies.',
       'The app needs an internet connection. The first screen can take up to one minute to load.',
       'If something does not load, check your internet, then go back and try again.',
       'You can change the language and the text size in Settings & Accessibility.',
@@ -86,18 +98,20 @@ const Map<String, HelpTopic> helpTopics = {
 
 /// Shown as the last line of every help page. No phone number, email or
 /// link is given here on purpose.
-const String helpContactLine = 'For anything else, contact the FTH team.';
+const String helpContactLine = 'For anything else, contact the AniHatid team.';
 
 /// Opens a scrollable bottom sheet with short, plain-language steps.
 ///
 /// [topic] is one of the keys of [helpTopics] ('login', 'signup',
 /// 'documents', 'verification', 'farmer_dashboard', 'buyer_dashboard',
 /// 'general'). An unknown topic shows the 'general' page.
-/// Set [forBuyer] to use the buyer orange instead of the farmer green.
+/// Set [forBuyer] to use the buyer orange instead of the farmer green, or
+/// [forLogistics] for the logistics blue.
 Future<void> showHelpSheet(
   BuildContext context, {
   required String topic,
   bool forBuyer = false,
+  bool forLogistics = false,
 }) {
   final help = helpTopics[topic] ?? helpTopics['general']!;
   return showModalBottomSheet<void>(
@@ -107,7 +121,7 @@ Future<void> showHelpSheet(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
-    builder: (sheetContext) => _HelpSheet(help: help, forBuyer: forBuyer),
+    builder: (sheetContext) => _HelpSheet(help: help, forBuyer: forBuyer, forLogistics: forLogistics),
   );
 }
 
@@ -115,11 +129,17 @@ class _HelpSheet extends StatelessWidget {
   final HelpTopic help;
   final bool forBuyer;
 
-  const _HelpSheet({required this.help, required this.forBuyer});
+  final bool forLogistics;
+
+  const _HelpSheet({required this.help, required this.forBuyer, this.forLogistics = false});
 
   // Same colours as the rest of the app: farmer green or buyer orange.
-  Color get _dark => forBuyer ? const Color(0xFFF57C00) : const Color(0xFF2E7D32);
-  Color get _lightBg => forBuyer ? const Color(0xFFFFF5E6) : const Color(0xFFE8F5E9);
+  Color get _dark => forLogistics
+      ? const Color(0xFF0277BD)
+      : (forBuyer ? const Color(0xFFF57C00) : const Color(0xFF2E7D32));
+  Color get _lightBg => forLogistics
+      ? const Color(0xFFE1F5FE)
+      : (forBuyer ? const Color(0xFFFFF5E6) : const Color(0xFFE8F5E9));
 
   @override
   Widget build(BuildContext context) {

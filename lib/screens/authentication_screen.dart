@@ -8,14 +8,15 @@ import '../providers/farmer_registration_provider.dart';
 import 'farmer_signup/account_details_screen.dart';
 import 'farmer_signup/mailbox_verification_screen.dart';
 import 'farmer_signup/request_code_button.dart';
-import 'logistics_signup/logistics_account_details_screen.dart';
 import 'buyer_register_screen.dart';
 import 'bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
 import 'farmer_dashboard/farmer_dashboard_screen.dart';
 import 'buyer_dashboard/buyer_dashboard_screen.dart';
+import 'logistics_dashboard/logistics_dashboard_screen.dart';
 import 'forgot_password_screen.dart';
 import '../services/auth_service.dart';
 import '../services/registration_service.dart';
+import '../widgets/anihatid_logo.dart';
 
 class AuthenticationScreen extends StatefulWidget {
   const AuthenticationScreen({super.key});
@@ -74,10 +75,8 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     super.initState();
     // Wake the sleeping server while the user types.
     AuthService.warmUpServer();
-    // Fill in the username last used for this role on this phone. The
-    // password is never remembered.
-    final users = Provider.of<UserProvider>(context, listen: false);
-    _identifierController.text = users.lastUsernameFor(users.selectedRole);
+    // The username field starts empty every time: nothing from an earlier
+    // login is filled in, and the password is never remembered.
   }
 
   @override
@@ -104,16 +103,6 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final role = userProvider.selectedRole;
 
-    // There is no logistics login on the server yet. Sending these users to
-    // the farmer login would open the farmer dashboard for them.
-    if (role == UserRole.logistics) {
-      await _showMessageDialog(
-        title: l10n.translate('not_available_title'),
-        message: l10n.translate('logistics_unavailable'),
-      );
-      return;
-    }
-
     final identifier = _identifierController.text.trim();
     final password = _passwordController.text.trim();
 
@@ -135,10 +124,12 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     });
 
     final asBusiness = role == UserRole.bulkBuyer;
+    final asLogistics = role == UserRole.logistics;
     final LoginResult result = await _authService.login(
       identifier,
       password,
       asBusiness: asBusiness,
+      asLogistics: asLogistics,
     );
 
     _slowHintTimer?.cancel();
@@ -161,6 +152,18 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     scaffoldMessenger.showSnackBar(
       SnackBar(content: Text(l10n.translate('login_success'))),
     );
+
+    // Logistics managers have their own dashboard (/api/logistics/...).
+    if (asLogistics) {
+      unawaited(userProvider.rememberLogin(UserRole.logistics, identifier));
+      userProvider.setRole(UserRole.logistics);
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const LogisticsDashboardScreen()),
+        (route) => false,
+      );
+      return;
+    }
 
     final farmerProvider = Provider.of<FarmerRegistrationProvider>(context, listen: false);
     String? backendRole;
@@ -212,6 +215,36 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     final isBuyerLogin = userProvider.selectedRole == UserRole.bulkBuyer;
     // The code screens need the mobile number; the username can't be used.
     final String? phone = RegistrationService.isPhMobileNumber(identifier) ? identifier : null;
+
+    // Logistics: the server refuses accounts that are not verified yet or
+    // are not logistics accounts; there is no code screen for them.
+    if (result.failure == AuthFailure.forbidden && userProvider.selectedRole == UserRole.logistics) {
+      // The server gives the same answer for "not verified yet" and "not a
+      // logistics account". A new account is verified with the code the
+      // AniHatid team mails after reviewing it.
+      final choice = await _showChoiceDialog(
+        title: 'Account not verified yet',
+        message: 'New logistics accounts can log in after they are verified. When the AniHatid team has '
+            'reviewed your registration, they mail you an 8-character verification code. '
+            'Enter it now, or request a new one.\n\nIf this is not a logistics account, choose your role again.',
+        firstChoice: 'Enter my code',
+      );
+      if (choice == 1 && mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => BuyerMailboxVerificationScreen(
+              phoneNumber: phone,
+              username: identifier,
+              password: password,
+              fromLogin: true,
+              forLogistics: true,
+            ),
+          ),
+        );
+      }
+      return;
+    }
 
     if (result.failure == AuthFailure.forbidden && !isBuyerLogin && result.needsVerification) {
       // The farmer's account is waiting for its mailed code.
@@ -451,16 +484,8 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                     child: Column(
                       children: [
                         const SizedBox(height: 20),
-                        // Character image
-                        Container(
-                          height: 120,
-                          width: 120,
-                          decoration: BoxDecoration(
-                            color: Colors.grey.shade200,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(Icons.person, size: 80, color: primaryColor),
-                        ),
+                        // The AniHatid logo in the chosen role's colours.
+                        AniHatidLogo(size: 110, role: userProvider.selectedRole),
                         const SizedBox(height: 20),
                         Text(
                           l10n.translate('welcome_caps'),
@@ -562,9 +587,17 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                                     MaterialPageRoute(builder: (context) => const AccountDetailsScreen()),
                                   );
                                 } else if (userProvider.selectedRole == UserRole.logistics) {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(builder: (context) => const LogisticsAccountDetailsScreen()),
+                                  // The server's logistics sign-up needs 7 documents as links,
+                                  // and it has no upload for logistics yet, so the app can't
+                                  // send them. The sign-up screens stay in the code
+                                  // (LogisticsAccountDetailsScreen) for when it does.
+                                  _showMessageDialog(
+                                    title: 'Logistics sign-up',
+                                    message: 'Logistics accounts are set up by the AniHatid team for now, because '
+                                        'your LTFRB franchise, vehicle photo, driver\'s license, national ID, OR, CR '
+                                        'and NBI clearance must be checked first.\n\n'
+                                        'Please contact the AniHatid team to register your company. Once your account is '
+                                        'approved, log in here with your username and password.',
                                   );
                                 } else if (userProvider.selectedRole == UserRole.bulkBuyer) {
                                   Navigator.push(

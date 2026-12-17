@@ -9,6 +9,7 @@ import '../../utils/delivery_estimate.dart';
 import 'cart_screen.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
+import '../../localization/app_phrases.dart';
 
 /// Parses a kg text field value; null when empty or not a number.
 double? parseKg(String text) {
@@ -125,7 +126,7 @@ Future<void> showAddToCartSheet(BuildContext context, CropData listing, {double?
   if (reason != null) {
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(reason)));
+      ..showSnackBar(SnackBar(content: TrText(reason)));
     return;
   }
 
@@ -143,7 +144,7 @@ Future<void> showAddToCartSheet(BuildContext context, CropData listing, {double?
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: Text(result.message),
+        content: TrText(result.message),
         backgroundColor: result.added ? null : Colors.red[700],
         duration: const Duration(seconds: 3),
         // A SnackBar with an action would otherwise stay until it is closed.
@@ -284,27 +285,27 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      TrText(
                         crop.buyerTitle,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       if (description != null)
-                        Text(
+                        TrText(
                           description,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: Colors.grey[800], fontSize: 13.5),
                         ),
                       if (seller != null)
-                        Text(
+                        TrText(
                           seller,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
                         ),
-                      Text(
+                      TrText(
                         BuyerFormat.pricePerKg(crop.price),
                         style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
                       ),
@@ -331,7 +332,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                   border: Border.all(color: BuyerColors.creamBorder),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Text(
+                child: TrText(
                   harvest != null
                       ? 'Pre-order: harvest starts ${BuyerFormat.date(harvest)}. Delivery can\'t be earlier than that.'
                       : 'Pre-order: this crop is still growing and the farmer hasn\'t set a harvest date yet.',
@@ -347,7 +348,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                   const Icon(Icons.local_shipping_outlined, size: 18, color: BuyerColors.orange),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: Text(
+                    child: TrText(
                       estimate == null
                           ? 'Estimated delivery: after the harvest (no date yet)'
                           : 'Estimated delivery: ${estimate.label}',
@@ -368,7 +369,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                     Icon(Icons.warning_amber_rounded, size: 18, color: Colors.red[700]),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text(
+                      child: TrText(
                         'Your delivery date ${BuyerFormat.date(picked)} is outside the harvest window. '
                         'Pick between ${BuyerFormat.date(earliestDeliveryDate(crop))} and '
                         '${BuyerFormat.date(latestDeliveryDate(crop))} in your cart.',
@@ -378,7 +379,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                   ],
                 ),
               ),
-            Text(
+            TrText(
               'Available: ${BuyerFormat.kg(_max)}'
               '${_inCart > 0 ? '   •   In your cart: ${BuyerFormat.kg(_inCart)}' : ''}',
               style: TextStyle(color: Colors.grey[700], fontSize: 13),
@@ -393,14 +394,14 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                   border: Border.all(color: BuyerColors.creamBorder),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Text(
+                child: TrText(
                   'You asked for ${BuyerFormat.kg(_cappedFromKg!)}, but only ${BuyerFormat.kg(_max)} '
                   'is available now, so we filled in ${BuyerFormat.kg(_max)}.',
                   style: TextStyle(color: Colors.brown[700], fontSize: 12.5),
                 ),
               ),
             const SizedBox(height: 12),
-            const Text('How many kg?', style: TextStyle(fontWeight: FontWeight.bold)),
+            const TrText('How many kg?', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             KgQuantityField(
               controller: _controller,
@@ -416,13 +417,13 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
               children: [
                 for (final q in quick)
                   ActionChip(
-                    label: Text(BuyerFormat.kg(q)),
+                    label: TrText(BuyerFormat.kg(q)),
                     onPressed: () => _setQuick(q),
                     backgroundColor: Colors.orange[50],
                     side: BorderSide(color: Colors.orange[100]!),
                   ),
                 ActionChip(
-                  label: Text('All ${BuyerFormat.kg(_max)}'),
+                  label: TrText('All ${BuyerFormat.kg(_max)}'),
                   onPressed: () => _setQuick(_max),
                   backgroundColor: Colors.orange[50],
                   side: BorderSide(color: Colors.orange[100]!),
@@ -433,12 +434,12 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
             Row(
               children: [
                 const Expanded(
-                  child: Text('Subtotal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  child: TrText('Subtotal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                 ),
                 const SizedBox(width: 12),
                 // Flexible: a big amount wraps instead of overflowing.
                 Flexible(
-                  child: Text(
+                  child: TrText(
                     subtotal == null ? '—' : BuyerFormat.peso(subtotal),
                     textAlign: TextAlign.right,
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.orange),
@@ -447,7 +448,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
               ],
             ),
             const SizedBox(height: 4),
-            Text(
+            TrText(
               'Based on the farmer\'s listed price. The server confirms the final amount when you place the order.',
               style: TextStyle(color: Colors.grey[600], fontSize: 12),
             ),
@@ -463,7 +464,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              child: Text(
+              child: TrText(
                 _isValid ? '$buttonLabel • ${BuyerFormat.kg(value!)}' : 'ENTER KG TO CONTINUE',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),

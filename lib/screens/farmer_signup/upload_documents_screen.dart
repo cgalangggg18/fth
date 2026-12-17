@@ -2,11 +2,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:image_picker/image_picker.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/farmer_registration_provider.dart';
 import '../../widgets/help_sheet.dart';
 import 'review_submit_screen.dart';
+import '../../widgets/document_source_picker.dart';
 
 class UploadDocumentsScreen extends StatefulWidget {
   const UploadDocumentsScreen({super.key});
@@ -16,7 +16,6 @@ class UploadDocumentsScreen extends StatefulWidget {
 }
 
 class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
-  final ImagePicker _picker = ImagePicker();
   bool _isManualEditMode = false; // To track if user clicked 'Edit' when verified
 
   void _viewFile(String path, bool isPdf) {
@@ -127,18 +126,9 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
   }
 
   Future<void> _pickFile(BuildContext context, bool isPdf, Function(String?) onFilePicked, {bool selfie = false}) async {
-    // The photo is made smaller right away (about 0.3-1 MB instead of
-    // 3-10 MB) so all five upload on slow mobile data. 1600 px keeps the
-    // words on an ID easy to read.
-    final XFile? image = await _picker.pickImage(
-      source: ImageSource.camera,
-      preferredCameraDevice: selfie ? CameraDevice.front : CameraDevice.rear,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      imageQuality: 85,
-    );
-    if (image != null) {
-      onFilePicked(image.path);
+    final picked = await DocumentSourcePicker.pick(context, title: 'Add document', accentColor: const Color(0xFF4CAF50), selfie: selfie);
+    if (picked != null) {
+      onFilePicked(picked.path);
     }
   }
 

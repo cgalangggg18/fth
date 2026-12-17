@@ -5,21 +5,29 @@ import '../providers/settings_provider.dart';
 import 'buyer_dashboard/marketplace_widgets.dart' show BuyerColors;
 
 /// Settings & Accessibility: the Font Size picker with a live preview.
-/// Opened from the farmer Profile tab and the buyer account menu.
+/// Opened from the farmer, bulk buyer and logistics Profile tabs.
 class SettingsScreen extends StatelessWidget {
   /// Uses the buyer orange/cream colours instead of the farmer green.
   final bool forBuyer;
 
-  const SettingsScreen({super.key, this.forBuyer = false});
+  /// Uses the logistics blue instead of the farmer green.
+  final bool forLogistics;
+
+  const SettingsScreen({super.key, this.forBuyer = false, this.forLogistics = false});
 
   // Farmer colours (same as the farmer dashboard).
   static const Color _primaryGreen = Color(0xFF4CAF50);
   static const Color _darkGreen = Color(0xFF2E7D32);
   static const Color _lightGreenBg = Color(0xFFE8F5E9);
 
-  Color get _primary => forBuyer ? BuyerColors.orange : _primaryGreen;
-  Color get _dark => forBuyer ? BuyerColors.orange : _darkGreen;
-  Color get _lightBg => forBuyer ? BuyerColors.cream : _lightGreenBg;
+  // Logistics blue (same as the logistics dashboard).
+  static const Color _logisticsBlue = Color(0xFF03A9F4);
+  static const Color _logisticsDark = Color(0xFF0277BD);
+  static const Color _logisticsLight = Color(0xFFE1F5FE);
+
+  Color get _primary => forLogistics ? _logisticsBlue : (forBuyer ? BuyerColors.orange : _primaryGreen);
+  Color get _dark => forLogistics ? _logisticsDark : (forBuyer ? BuyerColors.orange : _darkGreen);
+  Color get _lightBg => forLogistics ? _logisticsLight : (forBuyer ? BuyerColors.cream : _lightGreenBg);
 
   /// Language code -> the language's own name (shown the same in every language).
   static const Map<String, String> _languages = {
@@ -175,20 +183,20 @@ class SettingsScreen extends StatelessWidget {
                           color: _lightBg,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Icon(Icons.eco, color: _dark, size: 28),
+                        child: Icon(forLogistics ? Icons.local_shipping : Icons.eco, color: _dark, size: 28),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Sample Crop - Yellow Corn',
-                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                            Text(
+                              forLogistics ? 'Sample Trip #12 - Isuzu Elf' : 'Sample Crop - Yellow Corn',
+                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '5,000 kg available @ ₱24.50 / kg',
+                              forLogistics ? '3 drop-offs • 2,500 kg of 3,000 kg' : '5,000 kg available @ ₱24.50 / kg',
                               style: TextStyle(fontSize: 14, color: Colors.grey.shade800, fontWeight: FontWeight.w600),
                             ),
                           ],
@@ -211,11 +219,11 @@ class SettingsScreen extends StatelessWidget {
                       spacing: 8,
                       children: [
                         Text(
-                          forBuyer ? 'Order total:' : 'Estimated Net Profit:',
+                          forLogistics ? 'Load:' : (forBuyer ? 'Order total:' : 'Estimated Net Profit:'),
                           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                         ),
                         Text(
-                          '₱61,250.00',
+                          forLogistics ? '83% full' : '₱61,250.00',
                           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _dark),
                         ),
                       ],

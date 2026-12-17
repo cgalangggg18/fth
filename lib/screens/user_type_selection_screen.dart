@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../localization/app_localizations.dart';
 import '../providers/user_provider.dart';
 import 'authentication_screen.dart';
+import '../widgets/anihatid_logo.dart';
 
 class UserTypeSelectionScreen extends StatefulWidget {
   const UserTypeSelectionScreen({super.key});
@@ -42,18 +43,8 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                     tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                     icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
                   ),
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: const LinearProgressIndicator(
-                        value: 0.35,
-                        backgroundColor: Color(0xFFEEEEEE),
-                        valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF4CAF50)),
-                        minHeight: 10,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 40),
+                  // (The fixed progress bar that was here is removed.)
+                  const Spacer(),
                 ],
               ),
             ),
@@ -63,7 +54,10 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 20.0),
                 children: [
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 24),
+                  // Takes the colour of the role tapped below.
+                  Center(child: AniHatidLogo(size: 72, role: _selectedRole)),
+                  const SizedBox(height: 16),
                   Text(
                     l10n.translate('how_use'),
                     textAlign: TextAlign.center,

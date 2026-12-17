@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../models/buyer_order.dart';
 import '../../providers/order_provider.dart';
 import '../../services/buyer_order_service.dart';
+import '../../services/conversation_service.dart';
 import '../../services/crop_service.dart' show CropData, CropService, MarketplaceException;
 import '../../utils/crop_icons.dart';
 import '../../utils/delivery_estimate.dart';
@@ -14,6 +15,9 @@ import 'buyer_order_notifications.dart';
 import 'buyer_messages.dart' show MessageFarmerButton;
 import 'buyer_session.dart';
 import 'marketplace_widgets.dart';
+import 'order_extras.dart';
+import 'buyer_header.dart';
+import '../../localization/app_phrases.dart';
 
 /// Which orders the Orders tab shows.
 enum _OrderFilter {
@@ -77,18 +81,16 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
-      appBar: AppBar(
-        title: const Text('My Orders', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        automaticallyImplyLeading: false,
+      appBar: buyerAppBar(
+        title: 'My Orders',
+        subtitle: 'Track, rate and buy again',
         actions: [
-          const BuyerNotificationBell(),
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh, color: Colors.orange),
+          BuyerHeaderButton(
+            icon: Icons.refresh_rounded,
+            tooltip: 'Refresh orders',
             onPressed: provider.isLoading ? null : provider.refresh,
           ),
+          const BuyerNotificationBell(),
         ],
       ),
       body: RefreshIndicator(
@@ -124,7 +126,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         message: 'Orders you place from your cart will appear here. Pull down to refresh.',
         action: TextButton(
           onPressed: () => BuyerSession.requestedTab.value = BuyerSession.browseTab,
-          child: const Text('Browse crops', style: TextStyle(color: Colors.orange)),
+          child: const TrText('Browse crops', style: TextStyle(color: Colors.orange)),
         ),
       );
     }
@@ -145,12 +147,12 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                 Icon(Icons.cloud_off_rounded, color: Colors.red[700], size: 20),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
+                  child: TrText(
                     'Couldn\'t refresh: ${provider.error}',
                     style: TextStyle(color: Colors.red[800], fontSize: 12.5),
                   ),
                 ),
-                TextButton(onPressed: provider.refresh, child: const Text('Retry')),
+                TextButton(onPressed: provider.refresh, child: const TrText('Retry')),
               ],
             ),
           ),
@@ -178,7 +180,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         children: [
           for (final f in _OrderFilter.values) ...[
             ChoiceChip(
-              label: Text('${f.label} (${orders.where(f.matches).length})', maxLines: 1),
+              label: TrText('${f.label} (${orders.where(f.matches).length})', maxLines: 1),
               selected: _filter == f,
               onSelected: (_) => setState(() => _filter = f),
               selectedColor: BuyerColors.orange,
@@ -206,7 +208,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         children: [
           Icon(Icons.shopping_bag_outlined, size: 56, color: Colors.grey[350]),
           const SizedBox(height: 12),
-          Text(
+          TrText(
             'No ${_filter.label.toLowerCase()} orders',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
@@ -214,7 +216,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           const SizedBox(height: 8),
           TextButton(
             onPressed: () => setState(() => _filter = _OrderFilter.all),
-            child: const Text('Show all orders', style: TextStyle(color: Colors.orange)),
+            child: const TrText('Show all orders', style: TextStyle(color: Colors.orange)),
           ),
         ],
       ),
@@ -222,32 +224,20 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   }
 }
 
-/// Asks the buyer to confirm, cancels [order] on the server and shows the
-/// result. Returns true when it was cancelled.
+/// Asks the buyer to confirm (with an optional reason), cancels [order] on
+/// the server and shows the result. Returns true when it was cancelled.
+///
+/// The backend has no field for a cancel reason, so a reason the buyer
+/// gives is sent to the farmer as a chat message after the cancel worked.
 Future<bool> _confirmCancelOrder(BuildContext context, BuyerOrder order) async {
   final provider = Provider.of<OrderProvider>(context, listen: false);
   final messenger = ScaffoldMessenger.of(context);
-  final confirmed = await showDialog<bool>(
+  final reason = await showDialog<String>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Cancel this order?'),
-      content: Text(
-        'Order ${order.displayCode}'
-        '${order.title != null ? ' for ${orderDisplayName(order)}' : ''}'
-        '${order.quantityKg != null ? ' (${BuyerFormat.kg(order.quantityKg!)})' : ''}'
-        ' will be cancelled and the reserved stock released.',
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep order')),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade600, foregroundColor: Colors.white),
-          onPressed: () => Navigator.pop(ctx, true),
-          child: const Text('Cancel order'),
-        ),
-      ],
-    ),
+    builder: (_) => _CancelOrderDialog(order: order),
   );
-  if (confirmed != true || !context.mounted) return false;
+  // null: the buyer kept the order. '' : cancel without a reason.
+  if (reason == null || !context.mounted) return false;
 
   final result = await provider.cancel(order);
   // The stock went back to the farmer's listing: show it everywhere.
@@ -257,15 +247,160 @@ Future<bool> _confirmCancelOrder(BuildContext context, BuyerOrder order) async {
     await BuyerSession.showSessionExpired(context, message: result.message);
     return false;
   }
+
+  var message = result.message;
+  if (result.success && reason.isNotEmpty) {
+    final problem = await _sendCancelReason(order, reason);
+    message = problem == null
+        ? '$message The farmer was told why.'
+        : '$message $problem';
+  }
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: Text(result.message),
+        content: TrText(message),
         backgroundColor: result.success ? null : Colors.red[700],
       ),
     );
   return result.success;
+}
+
+/// Tells the farmer by chat why [order] was cancelled. Returns null when it
+/// was sent, else a short line for the buyer.
+Future<String?> _sendCancelReason(BuyerOrder order, String reason) async {
+  final farmerId = order.farmerId?.trim();
+  if (farmerId == null || farmerId.isEmpty) {
+    return 'The reason was not sent: this farmer can\'t receive messages.';
+  }
+  final what = [
+    if (order.title != null) orderDisplayName(order),
+    if (order.quantityKg != null) BuyerFormat.kg(order.quantityKg!),
+  ].join(', ');
+  var body = 'I cancelled order ${order.displayCode}${what.isEmpty ? '' : ' ($what)'}. Reason: $reason';
+  if (body.length > ConversationService.maxBodyLength) {
+    body = body.substring(0, ConversationService.maxBodyLength);
+  }
+  try {
+    final conversation = await ConversationService.buyer.startConversation(farmerId);
+    await ConversationService.buyer.sendMessage(conversation.id, body: body);
+    return null;
+  } on ConversationException catch (e) {
+    return 'The reason was not sent to the farmer: ${e.message}';
+  } catch (_) {
+    return 'The reason was not sent to the farmer.';
+  }
+}
+
+/// "Cancel this order?" with common reasons to tap and an optional note.
+/// Pops the reason text ('' for none), or null to keep the order.
+class _CancelOrderDialog extends StatefulWidget {
+  final BuyerOrder order;
+  const _CancelOrderDialog({required this.order});
+
+  @override
+  State<_CancelOrderDialog> createState() => _CancelOrderDialogState();
+}
+
+class _CancelOrderDialogState extends State<_CancelOrderDialog> {
+  static const List<String> _reasons = [
+    'Found the crop elsewhere',
+    'Ordered by mistake',
+    'Wrong quantity',
+    'Delivery date doesn\'t work',
+    'No longer needed',
+  ];
+
+  String? _picked;
+  final TextEditingController _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  String get _reasonText {
+    final note = _note.text.trim();
+    if (_picked != null && note.isNotEmpty) return '$_picked. $note';
+    return _picked ?? note;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final order = widget.order;
+    return AlertDialog(
+      title: const TrText('Cancel this order?'),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TrText(
+            'Order ${order.displayCode}'
+            '${order.title != null ? ' for ${orderDisplayName(order)}' : ''}'
+            '${order.quantityKg != null ? ' (${BuyerFormat.kg(order.quantityKg!)})' : ''}'
+            ' will be cancelled and the reserved stock released.',
+          ),
+          const SizedBox(height: 14),
+          const TrText('Why are you cancelling? (optional)', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final reason in _reasons)
+                ChoiceChip(
+                  label: TrText(reason),
+                  selected: _picked == reason,
+                  showCheckmark: false,
+                  selectedColor: BuyerColors.cream,
+                  side: BorderSide(color: _picked == reason ? BuyerColors.orange : Colors.grey.shade300),
+                  labelStyle: TextStyle(
+                    fontSize: 13,
+                    color: _picked == reason ? BuyerColors.orange : Colors.black87,
+                    fontWeight: _picked == reason ? FontWeight.bold : FontWeight.normal,
+                  ),
+                  onSelected: (on) => setState(() => _picked = on ? reason : null),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _note,
+            maxLength: 200,
+            minLines: 1,
+            maxLines: 3,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: 'Add a note for the farmer',
+              isDense: true,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: BuyerColors.orange),
+              ),
+            ),
+          ),
+          TrText(
+            _reasonText.isEmpty
+                ? 'The farmer will see that the order was cancelled.'
+                : 'The farmer will get your reason as a chat message.',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const TrText('Keep order')),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade600, foregroundColor: Colors.white),
+          onPressed: () => Navigator.pop(context, _reasonText),
+          child: const TrText('Cancel order'),
+        ),
+      ],
+    );
+  }
 }
 
 /// Opens one order in a bottom sheet, e.g. when the buyer taps an order
@@ -276,7 +411,7 @@ Future<void> showBuyerOrderSheet(BuildContext context, int orderId) async {
   if (!context.mounted) return;
   if (provider.orderById(orderId) == null) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(provider.error ?? 'Order #$orderId is no longer in your orders.')),
+      SnackBar(content: TrText(provider.error ?? 'Order #$orderId is no longer in your orders.')),
     );
     return;
   }
@@ -308,7 +443,7 @@ Future<void> showBuyerOrderSheet(BuildContext context, int orderId) async {
                 if (order == null)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Text('This order is no longer in your list.', textAlign: TextAlign.center),
+                    child: TrText('This order is no longer in your list.', textAlign: TextAlign.center),
                   )
                 else
                   _OrderCard(
@@ -322,7 +457,7 @@ Future<void> showBuyerOrderSheet(BuildContext context, int orderId) async {
                   ),
                 TextButton(
                   onPressed: () => Navigator.pop(sheetContext),
-                  child: const Text('See all orders', style: TextStyle(color: BuyerColors.orange)),
+                  child: const TrText('See all orders', style: TextStyle(color: BuyerColors.orange)),
                 ),
               ],
             ),
@@ -343,28 +478,33 @@ class _OrderCard extends StatelessWidget {
 
   const _OrderCard({required this.order, required this.cancelling, required this.onCancel, this.inSheet = false});
 
-  static (Color, Color) _statusColors(String status) {
+  /// Chip and border colours from where the order really is (see
+  /// [buyerOrderStep]): red when stopped, green when delivered, blue while a
+  /// delivery is scheduled or on the road, orange while only reserved.
+  static (Color, Color) _statusColors(BuyerOrder order) {
     const green = (Color(0xFF2E7D32), Color(0xFFE8F5E9));
     const orange = (Color(0xFFF57C00), Color(0xFFFFF3E0));
     const blue = (Color(0xFF1565C0), Color(0xFFE3F2FD));
     final red = (Colors.red.shade700, Colors.red.shade50);
     final grey = (Colors.grey.shade700, Colors.grey.shade200);
 
-    if (const {'delivered', 'completed', 'fulfilled', 'received'}.contains(status)) return green;
-    if (const {'reserved', 'pending', 'pending_confirmation', 'awaiting_confirmation', 'placed'}.contains(status)) {
-      return orange;
+    if (orderStopped(order)) return red;
+    switch (buyerOrderStep(order)) {
+      case 4:
+        return green;
+      case 3:
+      case 2:
+        return blue;
+      case 1:
+        return orange;
+      default:
+        return grey;
     }
-    if (status.contains('cancel') || const {'rejected', 'expired', 'failed', 'declined'}.contains(status)) return red;
-    if (const {'confirmed', 'accepted', 'scheduled', 'packed', 'in_transit', 'shipped', 'out_for_delivery', 'dispatched'}
-        .contains(status)) {
-      return blue;
-    }
-    return grey;
   }
 
   @override
   Widget build(BuildContext context) {
-    final (statusColor, statusBg) = _statusColors(order.status);
+    final (statusColor, statusBg) = _statusColors(order);
     // Orders carry no farmer name today: use the order's listing in the feed
     // (or the copy seen earlier, when the order bought its last kg).
     final listing = knownListingForOrder(order);
@@ -393,7 +533,7 @@ class _OrderCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
+                child: TrText(
                   'Order ${order.displayCode}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -403,8 +543,8 @@ class _OrderCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(color: statusBg, borderRadius: BorderRadius.circular(20)),
-                child: Text(
-                  order.statusLabel.toUpperCase(),
+                child: TrText(
+                  context.tr(buyerOrderStatusLabel(order)).toUpperCase(),
                   style: TextStyle(color: statusColor, fontSize: 12, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -413,7 +553,7 @@ class _OrderCard extends StatelessWidget {
           if (order.createdAt != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text(
+              child: TrText(
                 'Placed ${DateFormat('MMM d, yyyy • h:mm a').format(order.createdAt!)}',
                 style: TextStyle(color: Colors.grey[600], fontSize: 12),
               ),
@@ -431,14 +571,14 @@ class _OrderCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    TrText(
                       names.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),
                     if (names.description != null)
-                      Text(
+                      TrText(
                         names.description!,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -457,7 +597,7 @@ class _OrderCard extends StatelessWidget {
                   Icon(Icons.person_outline, size: 14, color: Colors.grey[600]),
                   const SizedBox(width: 4),
                   Expanded(
-                    child: Text(seller, style: TextStyle(color: Colors.grey[600], fontSize: 12.5)),
+                    child: TrText(seller, style: TextStyle(color: Colors.grey[600], fontSize: 12.5)),
                   ),
                 ],
               ),
@@ -468,14 +608,14 @@ class _OrderCard extends StatelessWidget {
             children: [
               // Flexible: with very large text the two sides wrap instead of overflowing.
               Flexible(
-                child: Text(
+                child: TrText(
                   order.quantityKg != null ? BuyerFormat.kg(order.quantityKg!) : 'Quantity not provided',
                   style: const TextStyle(fontSize: 14, color: Colors.black87),
                 ),
               ),
               const SizedBox(width: 12),
               Flexible(
-                child: Text(
+                child: TrText(
                   order.total != null ? BuyerFormat.peso(order.total!) : 'Total not provided',
                   textAlign: TextAlign.right,
                   style: TextStyle(
@@ -519,6 +659,22 @@ class _OrderCard extends StatelessWidget {
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: BuyAgainButton(order: order, closeSheetFirst: inSheet)),
           ],
+          // After delivery: rate the farmer (kept on this phone for now).
+          if (orderDelivered(order)) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: RateFarmerButton(
+                order: order,
+                farmerId: farmerId,
+                farmerName: order.farmerName ?? listing?.farmerName,
+              ),
+            ),
+          ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OrderSummaryButton(order: order, title: names.title, seller: seller),
+          ),
           if (order.canCancel) ...[
             const SizedBox(height: 10),
             SizedBox(
@@ -536,7 +692,7 @@ class _OrderCard extends StatelessWidget {
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.red),
                       )
-                    : Text(
+                    : TrText(
                         'Cancel order',
                         style: TextStyle(color: Colors.red.shade600, fontWeight: FontWeight.bold),
                       ),
@@ -549,23 +705,26 @@ class _OrderCard extends StatelessWidget {
   }
 }
 
-/// "Reserved -> On the way -> Delivered" for one order: a dot per step with
-/// its name under it. Steps already reached are orange, the others grey.
+/// Order Placed -> Stock Reserved -> Delivery Scheduled -> In Transit ->
+/// Delivered ([buyerOrderSteps]): a dot per step with its name under it.
+/// Steps already reached are orange, the others grey.
 class _OrderProgress extends StatelessWidget {
   final BuyerOrder order;
   const _OrderProgress({required this.order});
 
-  static const List<String> _steps = ['Reserved', 'On the way', 'Delivered'];
+  static const List<String> _steps = buyerOrderSteps;
+
+  static int _currentStep(BuyerOrder order) => buyerOrderStep(order);
 
   @override
   Widget build(BuildContext context) {
-    // The step the order is at now: 0, 1 or 2.
-    final int current = orderDelivered(order) ? 2 : (orderOnTheWay(order) ? 1 : 0);
+    // The step the order is at now: 0 to 4.
+    final int current = _currentStep(order);
     Color colorOf(int step) => step <= current ? BuyerColors.orange : Colors.grey.shade300;
 
     return Semantics(
       container: true,
-      label: 'Order progress: step ${current + 1} of ${_steps.length}, ${_steps[current]}',
+      label: 'Order progress: step ${current + 1} of ${_steps.length}, ${context.tr(_steps[current])}',
       child: ExcludeSemantics(
         child: Column(
           children: [
@@ -608,11 +767,13 @@ class _OrderProgress extends StatelessWidget {
                     // in the middle of a word.
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(
-                        _steps[i],
-                        maxLines: 1,
+                      child: TrText(
+                        // Two short lines so five steps fit side by side.
+                        context.tr(_steps[i]).replaceFirst(' ', '\n'),
+                        maxLines: 2,
+                        textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11,
                           fontWeight: i == current ? FontWeight.bold : FontWeight.normal,
                           color: i <= current ? Colors.black87 : Colors.grey[600],
                         ),
@@ -755,7 +916,7 @@ class _DeliveryDateRow extends StatelessWidget {
         row,
         Padding(
           padding: const EdgeInsets.only(left: 24, bottom: 3),
-          child: Text(estimate.basis, style: TextStyle(color: Colors.grey[600], fontSize: 12)),
+          child: TrText(estimate.basis, style: TextStyle(color: Colors.grey[600], fontSize: 12)),
         ),
       ],
     );

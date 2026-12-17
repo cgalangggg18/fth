@@ -275,6 +275,56 @@ bool orderStopped(BuyerOrder order) {
   return status.contains('cancel') || const {'rejected', 'expired', 'failed', 'declined'}.contains(status);
 }
 
+/// The steps of an order as the backend really tracks them today:
+/// the order is placed and the farmer's stock is reserved at once, a
+/// logistics company then plans a delivery trip, the trip starts (in
+/// transit), and completing it marks the order delivered. The backend has
+/// no farmer "accept" step.
+const List<String> buyerOrderSteps = [
+  'Order Placed',
+  'Stock Reserved',
+  'Delivery Scheduled',
+  'In Transit',
+  'Delivered',
+];
+
+/// Index in [buyerOrderSteps] the open [order] has reached (0 to 4).
+///
+/// The buyer order list sends the reservation status and the trip id, not
+/// the trip's own status, so a planned trip and a trip on the road both show
+/// as "Delivery Scheduled" until the server also sends `delivery_status`
+/// (the farmer list already does) or the order is delivered.
+int buyerOrderStep(BuyerOrder order) {
+  if (orderDelivered(order)) return 4;
+  const moving = {'in_transit', 'shipped', 'out_for_delivery', 'dispatched', 'on_the_way', 'picked_up'};
+  final delivery = (order.deliveryStatus ?? '').toLowerCase().replaceAll(' ', '_');
+  if (moving.contains(order.status) || moving.contains(delivery)) return 3;
+  const scheduled = {'planned', 'scheduled', 'awaiting_trip', 'packed', 'packing', 'ready', 'ready_for_pickup'};
+  if ((order.tripId ?? '').trim().isNotEmpty || scheduled.contains(order.status) || delivery == 'planned') return 2;
+  const reserved = {'reserved', 'confirmed', 'accepted', 'pending', 'placed'};
+  if (reserved.contains(order.status)) return 1;
+  return 0;
+}
+
+/// Short status for the buyer's order card: "Delivered", "In transit",
+/// "Delivery scheduled", "Reserved", or the server's own word when the order
+/// was cancelled or has a status this app doesn't know.
+String buyerOrderStatusLabel(BuyerOrder order) {
+  if (orderStopped(order)) return order.statusLabel;
+  switch (buyerOrderStep(order)) {
+    case 4:
+      return 'Delivered';
+    case 3:
+      return 'In transit';
+    case 2:
+      return 'Delivery scheduled';
+    case 1:
+      return 'Reserved';
+    default:
+      return order.statusLabel;
+  }
+}
+
 /// Delivered or stopped: nothing left to estimate.
 bool orderIsFinished(BuyerOrder order) => orderDelivered(order) || orderStopped(order);
 

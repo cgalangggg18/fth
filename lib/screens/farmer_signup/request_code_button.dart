@@ -23,7 +23,7 @@ String authFailureText(BuildContext context, AuthFailure failure, String message
 
 /// "Request a new code" on the verification screens.
 ///
-/// Codes are not sent by SMS: the FTH team reviews the request and mails a
+/// Codes are not sent by SMS: the AniHatid team reviews the request and mails a
 /// new code, so this button only files that request. After a request went
 /// out it rests for 60 seconds so it is not sent again by accident.
 class RequestNewCodeButton extends StatefulWidget {

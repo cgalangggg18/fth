@@ -48,7 +48,10 @@ class ConversationService {
   /// Chat for the logged-in farmer.
   static final ConversationService farmer = ConversationService._('/api/farmers');
 
-  /// `/api/businesses` or `/api/farmers`.
+  /// Chat for the logged-in logistics manager (with farmers and buyers).
+  static final ConversationService logistics = ConversationService._('/api/logistics');
+
+  /// `/api/businesses`, `/api/farmers` or `/api/logistics`.
   final String basePath;
 
   /// The server sends at most this many messages per request.
@@ -256,7 +259,7 @@ class ConversationService {
     return _conversationFrom(data);
   }
 
-  /// POST report/: sends a report about this chat to the FTH team.
+  /// POST report/: sends a report about this chat to the AniHatid team.
   Future<void> report(int conversationId, String reason) async {
     final text = reason.trim();
     if (text.isEmpty) throw const ConversationException('Please say what went wrong.');

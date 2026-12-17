@@ -104,7 +104,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                   _buildDetailRow(l10n.translate('name'), model.fullName),
                   _buildDetailRow(l10n.translate('dob'), model.dob),
                   _buildDetailRow(l10n.translate('gender'), model.gender),
-                  _buildDetailRow(l10n.translate('street_address'), '${model.houseNumber}, ${model.barangay}, ${model.municipality}, ${model.province}, ${model.region}, ${model.country} ${model.postalCode}'),
+                  _buildDetailRow(l10n.translate('street_address'), '${model.houseNumber}, ${model.streetAddress}, ${model.barangay}, ${model.municipality}, ${model.province}, ${model.region}, ${model.country} ${model.postalCode}'),
                   const SizedBox(height: 24),
 
                   _buildSectionHeader(l10n.translate('vehicle_details')),
@@ -131,7 +131,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                     setState(() => _isSubmitting = true);
 
                     // Submit Registration Data (no SMS code is sent first:
-                    // codes are mailed after the FTH team's review).
+                    // codes are mailed after the AniHatid team's review).
                     final success = await RegistrationService.submitRegistration(
                       role: 'Logistics',
                       data: model.toJson(),

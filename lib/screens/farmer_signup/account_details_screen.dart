@@ -165,13 +165,11 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                           validator: (value) => PasswordValidator.validatePasswordString(
                             value,
                             email: _emailController.text,
-                            name: _usernameController.text,
                           ),
                         ),
                         PasswordStrengthIndicator(
                           password: _passwordController.text,
                           email: _emailController.text,
-                          name: _usernameController.text,
                         ),
                         const SizedBox(height: 16),
                         _buildTextField(

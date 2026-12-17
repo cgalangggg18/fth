@@ -7,6 +7,7 @@ import '../../models/address/philippine_address_models.dart';
 import '../../widgets/address_load_notice.dart';
 import '../../widgets/sign_up_back_guard.dart';
 import 'vehicle_details_screen.dart';
+import '../../utils/age_validator.dart';
 
 class DriversDetailsScreen extends StatefulWidget {
   const DriversDetailsScreen({super.key});
@@ -177,6 +178,7 @@ class _DriversDetailsScreenState extends State<DriversDetailsScreen> {
         _lastNameController,
         _dobController,
         _genderController,
+        _streetController,
         _houseNumberController,
       ].any((c) => c.text.trim().isNotEmpty) ||
       _selectedBarangayCode != null;
@@ -302,6 +304,7 @@ class _DriversDetailsScreenState extends State<DriversDetailsScreen> {
               ),
               // Spinner while the lists load; error with "Try again" if they fail.
               AddressLoadNotice(loading: _addressLoading, onRetry: _retryAddressLoad, color: _primaryColor),
+              _buildTextField(l10n.translate('street_address'), _streetController, Icons.add_road_outlined, hint: l10n.translate('street_landmark_hint')),
               _buildTextField(l10n.translate('house_number_detailed'), _houseNumberController, Icons.home_outlined, hint: l10n.translate('enter_house_number_hint')),
               _buildTextField(l10n.translate('postal_code'), _postalCodeController, Icons.markunread_mailbox_outlined, hint: l10n.translate('enter_postal_code_hint'), readOnly: true),
               const SizedBox(height: 32),
@@ -324,6 +327,7 @@ class _DriversDetailsScreenState extends State<DriversDetailsScreen> {
                       barangay: _barangayController.text,
                       barangayCode: _selectedBarangayCode,
                       houseNumber: _houseNumberController.text,
+                      streetAddress: _streetController.text,
                       postalCode: _postalCodeController.text,
                     );
                     
@@ -418,16 +422,16 @@ class _DriversDetailsScreenState extends State<DriversDetailsScreen> {
                         setState(() => controller.text = selected);
                       }
                     } else if (label == l10n.translate('dob')) {
-                      final now = DateTime.now();
-                      final legalAgeDate = DateTime(now.year - 18, now.month, now.day);
+                      // 18+ cutoff is recomputed from today's date on every open.
                       final date = await showDatePicker(
                         context: context,
-                        initialDate: legalAgeDate,
-                        firstDate: DateTime(1900),
-                        lastDate: legalAgeDate,
+                        initialDate: AgeValidator.pickerInitialDate(controller.text),
+                        firstDate: AgeValidator.earliestBirthDate,
+                        lastDate: AgeValidator.latestAllowedBirthDate(),
+                        helpText: 'You must be at least ${AgeValidator.minimumAge} years old',
                       );
                       if (date != null) {
-                        setState(() => controller.text = "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}");
+                        setState(() => controller.text = AgeValidator.format(date));
                       }
                     } else if (items != null && itemLabel != null && onChanged != null) {
                       showModalBottomSheet(
@@ -475,7 +479,9 @@ class _DriversDetailsScreenState extends State<DriversDetailsScreen> {
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
               enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
             ),
-            validator: (value) => value == null || value.isEmpty ? AppLocalizations.of(context)!.translate('required') : null,
+            validator: (value) => label == l10n.translate('dob')
+                ? AgeValidator.validate(value, requiredMessage: l10n.translate('required'))
+                : (value == null || value.isEmpty ? l10n.translate('required') : null),
           ),
         ],
       ),

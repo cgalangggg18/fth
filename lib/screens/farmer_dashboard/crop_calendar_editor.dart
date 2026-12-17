@@ -4,6 +4,7 @@ import '../../services/listing_management_service.dart';
 import '../../utils/crop_growth.dart';
 import 'crop_sheet_common.dart';
 import 'form_back_guard.dart';
+import '../../localization/app_phrases.dart';
 
 /// "Calendar" tab of the crop detail sheet: loads the listing's crop calendar
 /// and lets the farmer edit it. Only changed keys are sent (PATCH).
@@ -634,7 +635,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
         SizedBox(height: 80),
         Center(child: CircularProgressIndicator(color: kSheetGreen)),
         SizedBox(height: 12),
-        Center(child: Text('Loading crop calendar…', style: TextStyle(color: Colors.grey))),
+        Center(child: TrText('Loading crop calendar…', style: TextStyle(color: Colors.grey))),
       ];
     } else if (_server == null) {
       children = [
@@ -681,7 +682,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
             Icon(Icons.info_outline, size: 18, color: kSheetGreenDark),
             SizedBox(width: 8),
             Expanded(
-              child: Text(
+              child: TrText(
                 'Buyers see this crop as Pre-order until the harvest date below (or until you add '
                 'a Harvesting growth photo), and On sale from then on. Dates go in order '
                 '(land preparation, planting, then harvest), and new dates can\'t be in the past.',
@@ -693,7 +694,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
       ),
       if (server.isEmpty) ...[
         const SizedBox(height: 10),
-        Text(
+        TrText(
           'No calendar dates have been set for this crop yet.',
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
@@ -743,7 +744,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
           initiallyExpanded: server.landPreparationStart != null ||
               server.landPreparationEnd != null ||
               server.packingDurationDays != null,
-          title: const Text(
+          title: const TrText(
             'Land preparation & packing (optional)',
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: kSheetGreenDark),
           ),
@@ -776,7 +777,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
                   minimumSize: const Size.fromHeight(48),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                child: const Text('Discard'),
+                child: const TrText('Discard'),
               ),
             ),
             const SizedBox(width: 12),
@@ -793,7 +794,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
               ),
               child: _saving
                   ? const ButtonSpinner()
-                  : Text(dirty ? 'Save calendar' : 'No unsaved changes',
+                  : TrText(dirty ? 'Save calendar' : 'No unsaved changes',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
             ),
           ),
@@ -857,12 +858,12 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    TrText(
                       _harvestManual ? 'Harvest dates' : 'Estimated harvest',
                       style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                     ),
                     const SizedBox(height: 2),
-                    Text(
+                    TrText(
                       headline,
                       style: TextStyle(
                         fontSize: 16,
@@ -871,12 +872,12 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(caption, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                    TrText(caption, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
                     // The exact-date fields may be folded away, so say which date is wrong.
                     for (final key in const [_harvestStart, _harvestEnd])
                       if (_dateErrors[key] != null) ...[
                         const SizedBox(height: 4),
-                        Text(
+                        TrText(
                           '${_labelFor(key)}: ${_dateErrors[key]}',
                           style: TextStyle(fontSize: 12, color: Colors.red.shade700),
                         ),
@@ -907,7 +908,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
               tilePadding: EdgeInsets.zero,
               childrenPadding: const EdgeInsets.only(bottom: 4),
               initiallyExpanded: _harvestManual,
-              title: const Text(
+              title: const TrText(
                 'I know the exact harvest dates',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kSheetGreenDark),
               ),
@@ -919,7 +920,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
                     child: TextButton.icon(
                       onPressed: _saving ? null : _useEstimate,
                       icon: const Icon(Icons.auto_fix_high, size: 16),
-                      label: const Text('Use the estimate instead'),
+                      label: const TrText('Use the estimate instead'),
                       style: TextButton.styleFrom(foregroundColor: kSheetGreenDark),
                     ),
                   ),
@@ -965,7 +966,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
                   onPressed: _saving ? null : () => _clearDate(key),
                 ),
         ),
-        child: Text(
+        child: TrText(
           value == null ? 'Not set' : formatSheetDate(value),
           style: TextStyle(
             fontSize: 14,

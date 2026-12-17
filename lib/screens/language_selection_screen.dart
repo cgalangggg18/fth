@@ -4,6 +4,7 @@ import '../localization/app_localizations.dart';
 import '../providers/locale_provider.dart';
 import '../services/auth_service.dart';
 import 'user_type_selection_screen.dart';
+import '../widgets/anihatid_logo.dart';
 
 class LanguageSelectionScreen extends StatefulWidget {
   const LanguageSelectionScreen({super.key});
@@ -59,18 +60,9 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                       )
                     else
                       const SizedBox(width: 48, height: 48),
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: const LinearProgressIndicator(
-                          value: 0.2,
-                          backgroundColor: Color(0xFFE0E0E0),
-                          valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF4CAF50)),
-                          minHeight: 10,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 40),
+                    // (The fixed progress bar that was here is removed: two
+                    // short screens come before login, so it showed nothing.)
+                    const Spacer(),
                   ],
                 ),
               ),
@@ -81,14 +73,8 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 24.0),
                   children: [
                     const SizedBox(height: 20),
-                    // Placeholder for the character image
-                    const Center(
-                      child: CircleAvatar(
-                        radius: 50,
-                        backgroundColor: Colors.transparent,
-                        child: Icon(Icons.person, size: 80, color: Color(0xFF4CAF50)), // Replace with actual asset
-                      ),
-                    ),
+                    // The AniHatid logo with its name and tagline.
+                    const Center(child: AniHatidLogo(size: 104, showName: true, showTagline: true)),
                     const SizedBox(height: 20),
                     Text(
                       l10n.translate('welcome'),

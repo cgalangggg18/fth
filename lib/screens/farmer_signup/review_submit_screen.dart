@@ -49,7 +49,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
 
     setState(() => _isSubmitting = true);
 
-    // No SMS code is sent: the FTH team reviews the registration and mails
+    // No SMS code is sent: the AniHatid team reviews the registration and mails
     // the verification code.
     bool success = await RegistrationService.submitRegistration(
       role: 'Farmer',
@@ -215,8 +215,9 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                   child: Column(
                     children: [
                       _buildReviewRow(l10n.translate('name'), model.fullName),
+                      if (model.dateOfBirth.isNotEmpty) _buildReviewRow(l10n.translate('dob'), model.dateOfBirth),
                       _buildReviewRow(l10n.translate('mobile_number'), model.phoneNumber),
-                      _buildReviewRow(l10n.translate('street_address'), '${model.userHouseNumber}, ${model.userBarangay}, ${model.userMunicipality}, ${model.userProvince}, ${model.userRegion}, ${model.userCountry} ${model.userPostalCode}'),
+                      _buildReviewRow(l10n.translate('street_address'), '${model.userHouseNumber}, ${model.userStreetAddress}, ${model.userBarangay}, ${model.userMunicipality}, ${model.userProvince}, ${model.userRegion}, ${model.userCountry} ${model.userPostalCode}'),
                       _buildReviewRow(l10n.translate('farm_location'), '${model.farmHouseNumber}, ${model.farmBarangay}, ${model.farmMunicipality}, ${model.farmProvince}, ${model.farmRegion}, ${model.farmCountry} ${model.farmPostalCode}'),
                       _buildReviewRow(l10n.translate('farm_size'), '${model.farmSize} ${l10n.translate('hectares_label')}'),
                     ],

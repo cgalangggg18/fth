@@ -10,6 +10,7 @@ import '../../utils/number_input.dart';
 import 'crop_sheet_common.dart';
 import 'farm_form_sheet.dart';
 import 'form_back_guard.dart';
+import '../../localization/app_phrases.dart';
 
 /// Opens the sheet for publishing a new listing. Returns the message to show
 /// once it is published, or null when the farmer closed the sheet.
@@ -263,7 +264,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              const TrText(
                 'PUBLISH CROP TO BUYER MARKETPLACE',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kSheetGreenDark),
               ),
@@ -291,9 +292,9 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       children: [
         const Icon(Icons.landscape_outlined, size: 40, color: kSheetGreen),
         const SizedBox(height: 10),
-        const Text('Add a farm first', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const TrText('Add a farm first', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        const Text(
+        const TrText(
           'Every listing belongs to one of your farms. Add your farm, then publish your crop.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12, color: Colors.grey),
@@ -306,7 +307,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
             if (added && mounted) _loadOptions();
           },
           icon: const Icon(Icons.add, color: Colors.white),
-          label: const Text('Add Farm', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          label: const TrText('Add Farm', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         ),
       ],
     );
@@ -317,13 +318,13 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       children: [
         Icon(Icons.cloud_off_rounded, size: 40, color: Colors.red.shade400),
         const SizedBox(height: 10),
-        Text(_optionsError!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
+        TrText(_optionsError!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
         const SizedBox(height: 12),
         TextButton.icon(
           onPressed: _loadOptions,
           style: TextButton.styleFrom(foregroundColor: kSheetGreenDark),
           icon: const Icon(Icons.refresh),
-          label: const Text('Try again'),
+          label: const TrText('Try again'),
         ),
       ],
     );
@@ -336,7 +337,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
         decoration: _decoration('Farm'),
         isExpanded: true,
         items: [
-          for (final farm in _farms) DropdownMenuItem(value: farm.id, child: Text(farm.name, overflow: TextOverflow.ellipsis)),
+          for (final farm in _farms) DropdownMenuItem(value: farm.id, child: TrText(farm.name, overflow: TextOverflow.ellipsis)),
         ],
         onChanged: _isSubmitting
             ? null
@@ -348,11 +349,11 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
         decoration: _decoration('Crop type'),
         isExpanded: true,
         items: [
-          for (final type in _cropTypes) DropdownMenuItem(value: type, child: Text(type, overflow: TextOverflow.ellipsis)),
+          for (final type in _cropTypes) DropdownMenuItem(value: type, child: TrText(type, overflow: TextOverflow.ellipsis)),
           // Last, for a crop that is not in the list.
           const DropdownMenuItem(
             value: _otherChoice,
-            child: Text(
+            child: TrText(
               'Other (type your crop)',
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontWeight: FontWeight.w600, color: kSheetGreenDark),
@@ -404,7 +405,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         activeThumbColor: kSheetGreen,
-        title: const Text('Visible to buyers immediately', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+        title: const TrText('Visible to buyers immediately', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
         value: _isActive,
         onChanged: _isSubmitting ? null : (val) => setState(() => _isActive = val),
       ),
@@ -426,7 +427,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
               ? const ButtonSpinner()
               : const FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(
+                  child: TrText(
                     'Publish Produce Listing',
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                   ),

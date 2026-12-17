@@ -29,6 +29,7 @@ import 'farmer_orders_tab.dart';
 import 'farmer_profile_tab.dart';
 import 'opex_screen.dart';
 import 'publish_listing_sheet.dart';
+import '../../localization/app_phrases.dart';
 
 const Color _primaryGreen = Color(0xFF4CAF50);
 const Color _darkGreen = Color(0xFF2E7D32);
@@ -448,7 +449,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(
-        content: Text('Press back again to exit'),
+        content: TrText('Press back again to exit'),
         duration: _exitWindow,
         behavior: SnackBarBehavior.floating,
       ));
@@ -480,7 +481,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text(message),
+        content: TrText(message),
         backgroundColor: error ? Colors.red.shade700 : _darkGreen,
         behavior: SnackBarBehavior.floating,
         action: action,
@@ -534,7 +535,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     if (message != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(message),
+          content: TrText(message),
           backgroundColor: _primaryGreen,
           behavior: SnackBarBehavior.floating,
         ),
@@ -561,13 +562,13 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Log out?'),
-        content: const Text('You\'ll need to sign in again to manage your listings and orders.'),
+        title: const TrText('Log out?'),
+        content: const TrText('You\'ll need to sign in again to manage your listings and orders.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Log out', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+            child: const TrText('Log out', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -830,7 +831,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
             Flexible(
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(
+                child: TrText(
                   label,
                   style: TextStyle(
                     fontSize: 12,
@@ -894,12 +895,12 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
               children: [
                 // Expanded: the title wraps instead of pushing PUBLISH off screen.
                 const Expanded(
-                  child: Text('My Crops & Listings', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
+                  child: TrText('My Crops & Listings', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
                 ),
                 TextButton.icon(
                   onPressed: _showPublishCropModal,
                   icon: const Icon(Icons.add_circle, color: _primaryGreen, size: 18),
-                  label: const Text('PUBLISH', style: TextStyle(color: _primaryGreen, fontWeight: FontWeight.bold, fontSize: 12)),
+                  label: const TrText('PUBLISH', style: TextStyle(color: _primaryGreen, fontWeight: FontWeight.bold, fontSize: 12)),
                 ),
               ],
             ),
@@ -924,7 +925,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
             border: Border.all(color: _primaryGreen, width: 2),
           ),
           child: Center(
-            child: Text(
+            child: TrText(
               farmerName.characters.first.toUpperCase(),
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: _darkGreen),
             ),
@@ -935,14 +936,14 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '$_greeting, $farmerName!',
+              TrText(
+                '${context.tr(_greeting)}, $farmerName!',
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 2),
-              Text(
+              TrText(
                 DateFormat('EEEE, MMMM d').format(DateTime.now()),
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
               ),
@@ -1035,7 +1036,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('QUICK SHORTCUTS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8)),
+        const TrText('QUICK SHORTCUTS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8)),
         const SizedBox(height: 10),
         // Four in a row normally; with a large Font Size, two rows of two so
         // each label has room.
@@ -1088,7 +1089,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                       side: const BorderSide(color: _primaryGreen),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: const Text('Load more listings', style: TextStyle(fontWeight: FontWeight.bold)),
+                    child: const TrText('Load more listings', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
           ),
       ],
@@ -1108,14 +1109,14 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         children: [
           Icon(Icons.cloud_off_rounded, size: 40, color: Colors.red.shade400),
           const SizedBox(height: 12),
-          const Text('Couldn\'t load your listings', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
+          const TrText('Couldn\'t load your listings', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
           const SizedBox(height: 6),
-          Text(message, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+          TrText(message, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
           const SizedBox(height: 16),
           ElevatedButton.icon(
             onPressed: _isLoadingListings ? null : _retryListings,
             icon: const Icon(Icons.refresh, size: 18, color: Colors.white),
-            label: const Text('Try again', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            label: const TrText('Try again', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             style: ElevatedButton.styleFrom(
               backgroundColor: _primaryGreen,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -1138,9 +1139,9 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           Icon(Icons.info_outline, size: 16, color: Colors.amber.shade900),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('$message Showing your last loaded listings.', style: TextStyle(fontSize: 12, color: Colors.amber.shade900)),
+            child: TrText('$message Showing your last loaded listings.', style: TextStyle(fontSize: 12, color: Colors.amber.shade900)),
           ),
-          TextButton(onPressed: _isLoadingListings ? null : _retryListings, child: const Text('Retry')),
+          TextButton(onPressed: _isLoadingListings ? null : _retryListings, child: const TrText('Retry')),
         ],
       ),
     );
@@ -1160,9 +1161,9 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         children: [
           const Icon(Icons.landscape_outlined, size: 36, color: _primaryGreen),
           const SizedBox(height: 10),
-          Text('No listings for $name', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87)),
+          TrText('No listings for $name', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87)),
           const SizedBox(height: 6),
-          Text(
+          TrText(
             'You have ${_farmerListings.length} listing(s) on your other farms.',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 12, color: Colors.grey),
@@ -1175,7 +1176,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
               side: const BorderSide(color: _primaryGreen),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            child: const Text('Show all farms', style: TextStyle(fontWeight: FontWeight.bold)),
+            child: const TrText('Show all farms', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -1199,9 +1200,9 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
             child: const Icon(Icons.eco_rounded, size: 40, color: _primaryGreen),
           ),
           const SizedBox(height: 16),
-          const Text('No crops listed yet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
+          const TrText('No crops listed yet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
           const SizedBox(height: 8),
-          const Text(
+          const TrText(
             'Publish your harvest so commercial buyers can find and order it in the marketplace.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: Colors.grey),
@@ -1210,7 +1211,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           ElevatedButton.icon(
             onPressed: _showPublishCropModal,
             icon: const Icon(Icons.add, size: 20, color: Colors.white),
-            label: const Text('Publish your first crop', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            label: const TrText('Publish your first crop', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             style: ElevatedButton.styleFrom(
               backgroundColor: _primaryGreen,
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
@@ -1259,14 +1260,14 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          TrText(
                             item.title,
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 2),
-                          Text(
+                          TrText(
                             [
                               ?_farmLabel(item),
                               if (item.batchNumber != null && item.batchNumber!.isNotEmpty) item.batchNumber!,
@@ -1276,7 +1277,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 2),
-                          Text(
+                          TrText(
                             '${_kg.format(item.availableStockKg)} kg available',
                             style: TextStyle(
                               fontSize: 12,
@@ -1291,11 +1292,11 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(
+                        TrText(
                           _pesoCents.format(item.pricePerKg),
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: _primaryGreen),
                         ),
-                        const Text('/ kg', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                        const TrText('/ kg', style: TextStyle(fontSize: 12, color: Colors.grey)),
                       ],
                     ),
                   ],
@@ -1310,7 +1311,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                           Icon(statusIcon, size: 16, color: statusColor),
                           const SizedBox(width: 4),
                           Flexible(
-                            child: Text(
+                            child: TrText(
                               statusText,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1322,7 +1323,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                             Icon(Icons.agriculture_outlined, size: 14, color: Colors.orange.shade800),
                             const SizedBox(width: 3),
                             Flexible(
-                              child: Text(
+                              child: TrText(
                                 timing.label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -1337,10 +1338,10 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                     if (item.stagePhotos.isNotEmpty) ...[
                       Icon(Icons.photo_library_outlined, size: 14, color: Colors.grey.shade600),
                       const SizedBox(width: 3),
-                      Text('${item.stagePhotos.length}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                      TrText('${item.stagePhotos.length}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                       const SizedBox(width: 10),
                     ],
-                    const Text('Manage', style: TextStyle(fontSize: 12, color: _primaryGreen, fontWeight: FontWeight.bold)),
+                    const TrText('Manage', style: TextStyle(fontSize: 12, color: _primaryGreen, fontWeight: FontWeight.bold)),
                     const Icon(Icons.chevron_right, size: 16, color: _primaryGreen),
                   ],
                 ),
@@ -1366,7 +1367,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
 
   Widget _buildListingThumbnail(FarmerListingModel item) {
     final crop = item.cropIcon;
-    final emoji = Center(child: Text(crop.emoji, style: const TextStyle(fontSize: 28)));
+    final emoji = Center(child: TrText(crop.emoji, style: const TextStyle(fontSize: 28)));
     return Container(
       width: 52,
       height: 52,
@@ -1399,18 +1400,18 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8)),
+          TrText(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8)),
           const SizedBox(height: 8),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: valueColor)),
+            child: TrText(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: valueColor)),
           ),
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(8)),
-            child: Text(
+            child: TrText(
               badgeText,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

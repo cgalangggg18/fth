@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import '../localization/app_localizations.dart';
 import '../services/api_constants.dart';
 import '../services/region3_address_service.dart';
@@ -11,6 +10,8 @@ import '../widgets/help_sheet.dart';
 import '../widgets/password_strength_indicator.dart';
 import '../widgets/sign_up_back_guard.dart';
 import 'bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
+import '../utils/age_validator.dart';
+import '../widgets/document_source_picker.dart';
 
 class BuyerRegisterScreen extends StatefulWidget {
   const BuyerRegisterScreen({super.key});
@@ -31,7 +32,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   final _firstNameController = TextEditingController();
   final _middleNameController = TextEditingController();
   final _lastNameController = TextEditingController();
-  static const String _defaultDob = '1998-05-24';
+  // No pre-filled birthdate: the applicant must pick a real 18+ date.
+  static const String _defaultDob = '';
   final _dobController = TextEditingController(text: _defaultDob);
   String _businessType = 'Wholesaler';
 
@@ -55,7 +57,6 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   String? _catalogueError;
 
   // --- STEP 4: VERIFICATION DOCUMENTS (2x2 GRID) ---
-  final ImagePicker _picker = ImagePicker();
   final List<String?> _uploadedDocPaths = [null, null, null, null];
   final List<String?> _uploadedDocNames = [null, null, null, null];
 
@@ -137,13 +138,13 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   }
 
   Future<void> _selectDateOfBirth() async {
-    final now = DateTime.now();
-    final initialDate = DateTime.tryParse(_dobController.text) ?? DateTime(1998, 5, 24);
+    // 18+ cutoff is recomputed from today's date on every open (AgeValidator).
     final picked = await showDatePicker(
       context: context,
-      initialDate: initialDate,
-      firstDate: DateTime(1940, 1, 1),
-      lastDate: DateTime(now.year - 18, now.month, now.day),
+      initialDate: AgeValidator.pickerInitialDate(_dobController.text),
+      firstDate: AgeValidator.earliestBirthDate,
+      lastDate: AgeValidator.latestAllowedBirthDate(),
+      helpText: 'You must be at least ${AgeValidator.minimumAge} years old',
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
@@ -159,63 +160,26 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     );
 
     if (picked != null) {
-      final formatted = '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
       setState(() {
-        _dobController.text = formatted;
+        _dobController.text = AgeValidator.format(picked);
       });
     }
   }
 
-  /// True (and shows a message) when a document photo is over the server's
-  /// 10 MB limit.
-  Future<bool> _isTooLarge(XFile image) async {
-    final fileLength = await image.length();
-    if (fileLength <= 10 * 1024 * 1024) return false;
-    if (mounted) {
-      setState(() => _errorMessage = 'File size exceeds maximum allowed size of 10 MB.');
-    }
-    return true;
-  }
-
   Future<void> _pickDocumentImage(int index) async {
-    // Photos are made smaller right away (about 0.3-1 MB instead of
-    // 3-10 MB) so all four upload on slow mobile data. 1600 px keeps the
-    // words on a permit or ID easy to read.
-    try {
-      final XFile? image = await _picker.pickImage(
-        source: ImageSource.camera,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 85,
-      );
-      if (image != null) {
-        if (await _isTooLarge(image)) return;
-        if (!mounted) return;
-
-        setState(() {
-          _uploadedDocPaths[index] = image.path;
-          _uploadedDocNames[index] = image.name.isNotEmpty ? image.name : '${_documentTypes[index]['type']}_captured.jpg';
-        });
-      }
-    } catch (_) {
-      // No camera (or it failed to open): choose a photo from the gallery.
-      try {
-        final XFile? image = await _picker.pickImage(
-          source: ImageSource.gallery,
-          maxWidth: 1600,
-          maxHeight: 1600,
-          imageQuality: 85,
-        );
-        if (image != null) {
-          if (await _isTooLarge(image)) return;
-          if (!mounted) return;
-          setState(() {
-            _uploadedDocPaths[index] = image.path;
-            _uploadedDocNames[index] = image.name;
-          });
-        }
-      } catch (_) {}
-    }
+    // Camera, gallery or file; images are resized to 1600 px and checked
+    // against the server's 10 MB limit by the picker.
+    final picked = await DocumentSourcePicker.pick(
+      context,
+      title: _documentTypes[index]['label']?.toString() ?? 'Add document',
+      accentColor: primaryOrange,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _errorMessage = null;
+      _uploadedDocPaths[index] = picked.path;
+      _uploadedDocNames[index] = picked.name.isNotEmpty ? picked.name : '${_documentTypes[index]['type']}_upload.jpg';
+    });
   }
 
   static const String _stillLoadingMessage = 'The address list is still loading. Please wait a moment.';
@@ -578,7 +542,6 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                 PasswordStrengthIndicator(
                   password: _passwordController.text,
                   email: _emailController.text,
-                  name: '${_firstNameController.text} ${_lastNameController.text}',
                 ),
                 const SizedBox(height: 16),
                 _buildTextField(
@@ -769,7 +732,6 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                 final pwdError = PasswordValidator.validatePasswordString(
                   value,
                   email: _emailController.text,
-                  name: '${_firstNameController.text} ${_lastNameController.text}',
                 );
                 return pwdError;
               }
@@ -831,7 +793,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
         '$labelPrefix${l10n.translate('street_address').toUpperCase()}',
         form.street,
         Icons.add_road_outlined,
-        hint: 'e.g. Suite 401 Commercial Hub',
+        hint: l10n.translate('street_landmark_hint'),
       ),
       _buildTextField(
         '$labelPrefix${l10n.translate('postal_code').toUpperCase()}',
@@ -899,7 +861,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
               enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
             ),
-            validator: (value) => value == null || value.trim().isEmpty ? l10n.translate('required') : null,
+            validator: (value) => AgeValidator.validate(value, requiredMessage: l10n.translate('required')),
           ),
         ],
       ),

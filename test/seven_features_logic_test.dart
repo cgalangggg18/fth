@@ -187,23 +187,24 @@ void main() {
       expect(SaleStatusResolver.expectedHarvest(c, now: now), isNull);
     });
 
-    test('sold-out stock keeps its sale status; crops without harvest date are blocked', () {
+    test('sold-out stock keeps its sale status; crops without harvest date can be ordered', () {
       final soldOut = crop(stock: 0, stage: 'harvesting', harvestStart: '2026-12-10');
       expect(SaleStatusResolver.of(soldOut, now: now), SaleStatus.onSale);
       expect(CartProvider.unavailableLabel(soldOut), 'Sold out');
       expect(CartProvider.maxKgFor(soldOut), 0);
       final soldOutPreOrder = crop(stock: 0, harvestStart: '2027-01-10');
       expect(SaleStatusResolver.of(soldOutPreOrder, now: now), SaleStatus.preOrder);
-      // No harvest date -> cannot be ordered.
-      expect(CartProvider.unavailableLabel(crop()), 'No harvest date');
-      expect(CartProvider.unavailableReason(crop()), contains('no estimated harvest date'));
+      // No harvest date no longer blocks ordering.
+      expect(CartProvider.unavailableLabel(crop()), isNull);
+      expect(CartProvider.unavailableReason(crop()), isNull);
       expect(CartProvider.unavailableLabel(crop(harvestStart: '2027-01-10')), isNull);
     });
 
-    test('CartProvider refuses to add a crop without a harvest date', () {
+    test('CartProvider adds a crop without a harvest date', () {
       final cart = CartProvider();
       final res = cart.addItem(crop(), 10);
-      expect(res.added, isFalse);
+      expect(res.added, isTrue);
+      cart.removeItem(crop().listingId!);
       expect(cart.isEmpty, isTrue);
 
       final dated = crop(harvestStart: '2027-01-10');

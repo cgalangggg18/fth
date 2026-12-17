@@ -200,7 +200,7 @@ class _FarmerMessagesScreenState extends State<FarmerMessagesScreen> {
           badges: [
             if (conversation.participant.verified && !conversation.participant.isMock)
               const Tooltip(
-                message: 'Verified by FTH',
+                message: 'Verified by AniHatid',
                 child: Icon(Icons.verified, size: 18, color: _darkGreen),
               ),
           ],

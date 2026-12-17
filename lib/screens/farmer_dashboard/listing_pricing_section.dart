@@ -5,6 +5,7 @@ import '../../services/listing_management_service.dart';
 import 'add_expenses_sheet.dart';
 import 'crop_sheet_common.dart';
 import 'form_back_guard.dart';
+import '../../localization/app_phrases.dart';
 
 /// "Pricing" tab of the crop detail sheet: suggested price, markup, a profit
 /// estimate and the expense list for one listing.
@@ -143,7 +144,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Use the suggested price?'),
+        title: const TrText('Use the suggested price?'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -152,18 +153,18 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
             const SizedBox(height: 8),
             _comparisonRow('New price', '${formatPeso(newPrice)} / kg', kSheetGreenDark),
             const SizedBox(height: 12),
-            Text(
+            TrText(
               'This changes the price buyers see on this listing.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: kSheetGreen, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Update price'),
+            child: const TrText('Update price'),
           ),
         ],
       ),
@@ -184,8 +185,8 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
   Widget _comparisonRow(String label, String value, Color color) {
     return Row(
       children: [
-        Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
-        Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
+        Expanded(child: TrText(label, style: const TextStyle(fontSize: 13))),
+        TrText(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
       ],
     );
   }
@@ -250,17 +251,17 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete this expense?'),
-        content: Text(
+        title: const TrText('Delete this expense?'),
+        content: TrText(
           '${expense.tag.isEmpty ? 'Expense' : expense.tag} · ${formatPeso(expense.amount)}\n\n'
           'It will be removed from this crop\'s costs and the suggested price will be recalculated.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
+            child: const TrText('Delete'),
           ),
         ],
       ),
@@ -311,7 +312,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
             trailing: TextButton.icon(
               onPressed: () => _openExpenseForm(),
               icon: const Icon(Icons.add, size: 18, color: kSheetGreenDark),
-              label: const Text('ADD', style: TextStyle(fontWeight: FontWeight.bold, color: kSheetGreenDark)),
+              label: const TrText('ADD', style: TextStyle(fontWeight: FontWeight.bold, color: kSheetGreenDark)),
             ),
           ),
           const SizedBox(height: 6),
@@ -354,7 +355,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
             const SizedBox(height: 10),
           ],
           if (_pricingError != null) ...[
-            Text(
+            TrText(
               'Showing the last loaded figures. $_pricingError',
               style: TextStyle(fontSize: 12, color: Colors.red.shade700),
             ),
@@ -382,14 +383,14 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
           ),
           const Divider(height: 20),
           if (suggested != null) ...[
-            const Text('SUGGESTED PRICE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+            const TrText('SUGGESTED PRICE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
             const SizedBox(height: 2),
-            Text(
+            TrText(
               '${formatPeso(suggested)} / kg',
               style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: kSheetGreenDark),
             ),
             const SizedBox(height: 4),
-            Text(
+            TrText(
               'Calculated from your expenses, expected harvest and profit per kg (markup).',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
             ),
@@ -408,7 +409,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 icon: _applyingPrice ? const ButtonSpinner() : const Icon(Icons.price_check),
-                label: Text(
+                label: TrText(
                   matches ? 'Your price matches the suggestion' : 'Use suggested price',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
@@ -421,7 +422,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
                 Icon(Icons.lightbulb_outline, size: 18, color: Colors.orange.shade700),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
+                  child: TrText(
                     pricing.unavailableExplanation ?? 'A suggested price is not available yet.',
                     style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
                   ),
@@ -443,12 +444,12 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
-                if (hint != null) Text(hint, style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                TrText(label, style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+                if (hint != null) TrText(hint, style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
               ],
             ),
           ),
-          Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          TrText(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
         ],
       ),
     );
@@ -465,7 +466,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
 
     if (basisKg == null || price <= 0) {
       return SheetCard(
-        child: Text(
+        child: TrText(
           price <= 0
               ? 'Set a price above ₱0 to estimate profit.'
               : 'Set the expected harvest in the Calendar tab (or add stock) to estimate profit.',
@@ -492,9 +493,9 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
           Row(
             children: [
               const Expanded(
-                child: Text('Estimated profit', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                child: TrText('Estimated profit', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
               ),
-              Text(
+              TrText(
                 formatPeso(profit),
                 style: TextStyle(
                   fontSize: 18,
@@ -505,7 +506,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
+          TrText(
             useExpected
                 ? 'Estimate only: assumes the whole expected harvest sells at your current price, '
                     'and counts only the expenses recorded here.'
@@ -542,7 +543,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
         action: OutlinedButton.icon(
           onPressed: () => _openExpenseForm(),
           icon: const Icon(Icons.add),
-          label: const Text('Add expense'),
+          label: const TrText('Add expense'),
           style: OutlinedButton.styleFrom(foregroundColor: kSheetGreenDark),
         ),
       );
@@ -556,7 +557,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
           if (_expensesError != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Text(
+              child: TrText(
                 'Showing the last loaded list. $_expensesError',
                 style: TextStyle(fontSize: 12, color: Colors.red.shade700),
               ),
@@ -578,20 +579,20 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
         backgroundColor: kSheetGreenLight,
         child: Icon(_iconForTag(expense.tag), color: kSheetGreenDark, size: 20),
       ),
-      title: Text(
+      title: TrText(
         expense.tag.isEmpty ? 'Untitled expense' : expense.tag,
         style: const TextStyle(fontWeight: FontWeight.w600),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Text(
+      subtitle: TrText(
         expense.expenseDate == null ? 'No date' : formatSheetDate(expense.expenseDate!),
         style: const TextStyle(fontSize: 12),
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(formatPeso(expense.amount), style: const TextStyle(fontWeight: FontWeight.bold)),
+          TrText(formatPeso(expense.amount), style: const TextStyle(fontWeight: FontWeight.bold)),
           if (deleting)
             const Padding(
               padding: EdgeInsets.all(12),
@@ -606,8 +607,8 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
                 if (action == 'delete') _deleteExpense(expense);
               },
               itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Edit')),
-                PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
+                PopupMenuItem(value: 'edit', child: TrText('Edit')),
+                PopupMenuItem(value: 'delete', child: TrText('Delete', style: TextStyle(color: Colors.red))),
               ],
             ),
         ],
@@ -674,12 +675,12 @@ class _MarkupDialogState extends State<_MarkupDialog> {
       saving: _saving,
       hasChanges: () => _ctrl.text.trim() != widget.currentMarkup.toStringAsFixed(2),
       child: AlertDialog(
-        title: const Text('Your profit per kg (markup)'),
+        title: const TrText('Your profit per kg (markup)'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            TrText(
               'Profit you add on top of your cost per kg when the suggested price is worked out.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
@@ -706,12 +707,12 @@ class _MarkupDialogState extends State<_MarkupDialog> {
         actions: [
           TextButton(
             onPressed: _saving ? null : () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: const TrText('Cancel'),
           ),
           ElevatedButton(
             onPressed: _saving ? null : _save,
             style: ElevatedButton.styleFrom(backgroundColor: kSheetGreen, foregroundColor: Colors.white),
-            child: _saving ? const ButtonSpinner() : const Text('Save'),
+            child: _saving ? const ButtonSpinner() : const TrText('Save'),
           ),
         ],
       ),
@@ -864,7 +865,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                TrText(
                   _isEdit ? 'EDIT EXPENSE' : 'ADD EXPENSE',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kSheetGreenDark),
                 ),
@@ -875,7 +876,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                   children: [
                     for (final tag in _quickTags)
                       ChoiceChip(
-                        label: Text(tag),
+                        label: TrText(tag),
                         selected: currentTag == tag.toLowerCase(),
                         selectedColor: kSheetGreenLight,
                         onSelected: _saving
@@ -935,7 +936,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                             )
                           : const Icon(Icons.calendar_month, color: kSheetGreen),
                     ),
-                    child: Text(
+                    child: TrText(
                       _date == null ? 'Not set' : formatSheetDate(_date!),
                       style: TextStyle(color: _date == null ? Colors.grey.shade500 : Colors.black87),
                     ),
@@ -958,7 +959,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                     ),
                     child: _saving
                         ? const ButtonSpinner()
-                        : Text(
+                        : TrText(
                             _isEdit ? 'Save expense' : 'Add expense',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                           ),

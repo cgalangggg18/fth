@@ -11,7 +11,7 @@ import 'farmer_signup/request_code_button.dart';
 
 /// The three parts of "Forgot password" for farmers.
 enum _Step {
-  /// Ask the FTH team to mail a recovery code.
+  /// Ask the AniHatid team to mail a recovery code.
   request,
 
   /// Type the mobile number and the mailed code.

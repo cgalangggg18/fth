@@ -5,6 +5,10 @@ class ApiConstants {
   // Auth routes
   static const String loginEndpoint = '/api/farmers/login/';
   static const String loginBusinessEndpoint = '/api/businesses/login/';
+  static const String loginLogisticsEndpoint = '/api/logistics/login/';
+  static const String logisticsMeEndpoint = '/api/logistics/me/';
+  static const String verifyLogisticsCodeEndpoint = '/api/logistics/verify-code/';
+  static const String logisticsCodeRequestsEndpoint = '/api/logistics/code-requests/';
   static const String businessMeEndpoint = '/api/businesses/me/';
   // Buyer-facing feed of farmer listings (crop + calendar). Needs a business token.
   static const String businessListingsEndpoint = '/api/businesses/listings/';
@@ -26,7 +30,7 @@ class ApiConstants {
   // recognised by this endpoint, not by /api/verify-code/.
   static const String verifyBusinessCodeEndpoint = '/api/businesses/verify-code/';
 
-  // Asking the FTH team for a new mailed code. Both always answer 202.
+  // Asking the AniHatid team for a new mailed code. Both always answer 202.
   // Farmers send {phone_number, first_name, last_name, purpose}; buyers send
   // {username, password}.
   static const String farmerCodeRequestsEndpoint = '/api/farmers/code-requests/';

@@ -293,9 +293,8 @@ class CartProvider with ChangeNotifier {
     }
     if (!crop.hasAvailableKg) return 'The farmer hasn\'t set the available stock for this listing yet.';
     if (maxKgFor(crop) <= 0) return '${crop.buyerDisplayName} is sold out.';
-    if (!crop.hasHarvestDate) {
-      return 'This crop has no estimated harvest date set by the farmer yet, so it cannot be ordered.';
-    }
+    // A missing harvest date no longer blocks ordering: the server accepts
+    // the order and the farmer confirms the schedule.
     return null;
   }
 
@@ -305,7 +304,6 @@ class CartProvider with ChangeNotifier {
     if (id == null || int.tryParse(id) == null) return 'Unavailable';
     if (!crop.hasAvailableKg) return 'Stock not set';
     if (maxKgFor(crop) <= 0) return 'Sold out';
-    if (!crop.hasHarvestDate) return 'No harvest date';
     return null;
   }
 

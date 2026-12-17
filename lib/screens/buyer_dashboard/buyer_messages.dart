@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import '../../models/conversation_models.dart';
-import '../../providers/cart_provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/conversation_inbox.dart';
 import '../../services/conversation_service.dart';
@@ -11,8 +9,9 @@ import '../../widgets/chat/chat_widgets.dart';
 import 'buyer_chat_screen.dart';
 import 'buyer_order_notifications.dart';
 import 'buyer_session.dart';
-import 'cart_screen.dart';
 import 'marketplace_widgets.dart';
+import 'buyer_header.dart';
+import '../../localization/app_phrases.dart';
 
 // Bulk buyer <-> farmer messages: the Messages tab (inbox), the "Message"
 // button, the unread count, and a watcher that announces new messages.
@@ -33,11 +32,11 @@ Future<void> openFarmerChat(BuildContext context, {required String farmerId, Str
   final who = name.isEmpty ? 'This farmer' : name;
 
   if (id.isEmpty) {
-    messenger?.showSnackBar(SnackBar(content: Text('$who can\'t receive messages yet.')));
+    messenger?.showSnackBar(SnackBar(content: TrText('$who can\'t receive messages yet.')));
     return;
   }
   if (!AuthService.isAuthenticated) {
-    messenger?.showSnackBar(const SnackBar(content: Text('Please log in to message farmers.')));
+    messenger?.showSnackBar(const SnackBar(content: TrText('Please log in to message farmers.')));
     return;
   }
 
@@ -61,7 +60,7 @@ Future<void> openFarmerChat(BuildContext context, {required String farmerId, Str
       return;
     }
     messenger?.showSnackBar(SnackBar(
-      content: Text(e.recipientUnavailable ? '$who can\'t receive messages right now.' : e.message),
+      content: TrText(e.recipientUnavailable ? '$who can\'t receive messages right now.' : e.message),
     ));
   } finally {
     _openingChatWith.value = null;
@@ -155,7 +154,7 @@ class MessageFarmerButton extends StatelessWidget {
         return OutlinedButton.icon(
           onPressed: onPressed,
           icon: icon,
-          label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          label: TrText(label, maxLines: 1, overflow: TextOverflow.ellipsis),
           style: OutlinedButton.styleFrom(
             foregroundColor: BuyerColors.orange,
             side: const BorderSide(color: BuyerColors.orange),
@@ -223,12 +222,10 @@ class _BuyerMessagesTabState extends State<BuyerMessagesTab> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
-      appBar: AppBar(
-        title: const Text('Messages', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        actions: const [_CartButton(), BuyerNotificationBell()],
+      appBar: buyerAppBar(
+        title: 'Messages',
+        subtitle: 'Your chats with farmers',
+        actions: const [BuyerCartButton(), BuyerNotificationBell()],
       ),
       body: RefreshIndicator(
         color: BuyerColors.orange,
@@ -242,7 +239,9 @@ class _BuyerMessagesTabState extends State<BuyerMessagesTab> {
   }
 
   Widget _buildBody() {
-    final conversations = _inbox.conversations;
+    // Threads with farmers this buyer blocked are hidden (unblock them from
+    // Profile → Blocked farmers).
+    final conversations = _inbox.conversations.where((c) => !c.blockedByMe).toList();
     final error = _inbox.error;
 
     if (conversations.isEmpty) {
@@ -307,32 +306,14 @@ class _RefreshErrorBanner extends StatelessWidget {
           Icon(Icons.cloud_off_rounded, color: Colors.red[700], size: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
+            child: TrText(
               'Couldn\'t refresh: $message',
               style: TextStyle(color: Colors.red[800], fontSize: 12.5),
             ),
           ),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
+          TextButton(onPressed: onRetry, child: const TrText('Retry')),
         ],
       ),
-    );
-  }
-}
-
-/// Cart icon with the number of cart lines; opens the cart.
-class _CartButton extends StatelessWidget {
-  const _CartButton();
-
-  @override
-  Widget build(BuildContext context) {
-    final count = context.watch<CartProvider>().itemCount;
-    return BadgeIconButton(
-      icon: Icons.shopping_cart_outlined,
-      count: count,
-      tooltip: 'Cart',
-      iconColor: Colors.orange,
-      badgeColor: Colors.red,
-      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CartScreen())),
     );
   }
 }
@@ -354,7 +335,7 @@ class BuyerMessagesNavIcon extends StatelessWidget {
         return Badge(
           isLabelVisible: count > 0,
           backgroundColor: Colors.red,
-          label: Text(count > 99 ? '99+' : '$count'),
+          label: TrText(count > 99 ? '99+' : '$count'),
           child: Icon(selected ? Icons.chat_bubble : Icons.chat_bubble_outline),
         );
       },
@@ -496,7 +477,7 @@ class _BuyerMessagesWatcherState extends State<BuyerMessagesWatcher> with Widget
         children: [
           const Icon(Icons.chat_bubble, color: Colors.white, size: 18),
           const SizedBox(width: 10),
-          Expanded(child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis)),
+          Expanded(child: TrText(text, maxLines: 2, overflow: TextOverflow.ellipsis)),
         ],
       ),
       action: SnackBarAction(

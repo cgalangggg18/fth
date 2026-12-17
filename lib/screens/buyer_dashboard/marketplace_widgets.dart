@@ -4,6 +4,8 @@ import '../../services/crop_service.dart';
 import '../../utils/crop_icons.dart';
 import '../../utils/crop_status.dart';
 import 'buyer_session.dart';
+import '../../providers/cart_provider.dart';
+import '../../localization/app_phrases.dart';
 
 /// Brand colours of the buyer screens.
 class BuyerColors {
@@ -48,7 +50,7 @@ class FarmerAvatar extends StatelessWidget {
       alignment: Alignment.center,
       child: initials.isEmpty
           ? Icon(Icons.person, size: size * 0.55, color: BuyerColors.orange)
-          : Text(
+          : TrText(
               initials,
               style: TextStyle(
                 color: BuyerColors.orange,
@@ -93,7 +95,7 @@ class VerifiedBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     if (compact) {
       return const Tooltip(
-        message: 'Verified by FTH',
+        message: 'Verified by AniHatid',
         child: Icon(Icons.verified, size: 18, color: BuyerColors.verified),
       );
     }
@@ -108,7 +110,7 @@ class VerifiedBadge extends StatelessWidget {
         children: [
           const Icon(Icons.verified, size: 13, color: BuyerColors.verified),
           const SizedBox(width: 4),
-          Text(
+          TrText(
             label,
             style: const TextStyle(color: BuyerColors.verified, fontSize: 12, fontWeight: FontWeight.bold),
           ),
@@ -217,7 +219,7 @@ class UnavailableBadge extends StatelessWidget {
         color: Colors.black.withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Text(
+      child: TrText(
         label.toUpperCase(),
         style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.4),
       ),
@@ -263,7 +265,7 @@ class _IconFallback extends StatelessWidget {
       height: double.infinity,
       color: icon.color.withValues(alpha: 0.10),
       alignment: Alignment.center,
-      child: Text(icon.emoji, style: TextStyle(fontSize: size)),
+      child: TrText(icon.emoji, style: TextStyle(fontSize: size)),
     );
   }
 }
@@ -283,8 +285,19 @@ class SaleStatusBadge extends StatelessWidget {
   /// Text of the Pre-order pill: a darker orange that stays readable on cream.
   static const Color preOrderText = Color(0xFFB34700);
 
+  /// Labels from [CartProvider.unavailableLabel] that mean "no stock to sell".
+  static const Set<String> _noStockLabels = {'Sold out', 'Stock not set', 'Unavailable'};
+
+  /// True when the listing has no orderable stock, so "On sale" / "Pre-order"
+  /// must not be shown; an Out of Stock / Unavailable badge replaces it.
+  static bool hidesSaleStatus(CropData crop) => _noStockLabels.contains(CartProvider.unavailableLabel(crop));
+
   @override
   Widget build(BuildContext context) {
+    final unavailable = CartProvider.unavailableLabel(crop);
+    if (_noStockLabels.contains(unavailable)) {
+      return UnavailableBadge(label: unavailable == 'Sold out' ? 'Out of Stock' : unavailable!);
+    }
     final status = SaleStatusResolver.of(crop);
     final onSale = status == SaleStatus.onSale;
     final text = compact ? SaleStatusResolver.label(status) : SaleStatusResolver.labelWithDate(crop);
@@ -308,7 +321,7 @@ class SaleStatusBadge extends StatelessWidget {
             children: [
               Icon(onSale ? Icons.check_circle : Icons.schedule, size: compact ? 12 : 13, color: fg),
               const SizedBox(width: 4),
-              Text(
+              TrText(
                 text,
                 maxLines: 1,
                 style: TextStyle(color: fg, fontSize: compact ? 10.5 : 11.5, fontWeight: FontWeight.bold),
@@ -351,13 +364,13 @@ class MarketplaceMessage extends StatelessWidget {
                 children: [
                   Icon(icon, size: 72, color: Colors.grey[350]),
                   const SizedBox(height: 16),
-                  Text(
+                  TrText(
                     title,
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
                   ),
                   const SizedBox(height: 8),
-                  Text(
+                  TrText(
                     message,
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.grey[600], height: 1.4),
@@ -392,7 +405,7 @@ class MarketplaceLoading extends StatelessWidget {
                 children: [
                   const CircularProgressIndicator(color: Colors.orange),
                   const SizedBox(height: 16),
-                  Text(label, style: TextStyle(color: Colors.grey[600])),
+                  TrText(label, style: TextStyle(color: Colors.grey[600])),
                 ],
               ),
             ),
@@ -434,12 +447,12 @@ class MarketplaceError extends StatelessWidget {
           ? ElevatedButton(
               onPressed: () => BuyerSession.logout(context, openLogin: true),
               style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
-              child: const Text('LOG IN AGAIN'),
+              child: const TrText('LOG IN AGAIN'),
             )
           : OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
+              label: const TrText('Retry'),
               style: OutlinedButton.styleFrom(foregroundColor: Colors.orange),
             ),
     );

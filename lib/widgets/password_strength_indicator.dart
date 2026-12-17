@@ -90,7 +90,10 @@ class PasswordStrengthIndicator extends StatelessWidget {
               _buildRuleItem('At least 1 number (0-9)', result.hasNumber),
               _buildRuleItem('At least 1 special character (!@#\$%...)', result.hasSpecialChar),
               _buildRuleItem('No spaces', result.hasNoSpaces),
-              _buildRuleItem('Does not contain email or name', result.doesNotContainEmailOrName),
+              _buildRuleItem(
+                (name != null && name!.trim().isNotEmpty) ? 'Does not contain email or name' : 'Does not contain your email',
+                result.doesNotContainEmailOrName,
+              ),
             ],
           ),
         ),

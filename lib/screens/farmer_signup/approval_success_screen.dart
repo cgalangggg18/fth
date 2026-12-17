@@ -96,7 +96,7 @@ class ApprovalSuccessScreen extends StatelessWidget {
                             Text(
                               statusMessage ??
                                   (isPendingReview
-                                      ? 'Your application and verification details for $roleName have been received and are currently under review by AgriGrow admin staff.'
+                                      ? 'Your application and verification details for $roleName have been received and are currently under review by AniHatid admin staff.'
                                       : (l10n == null ? 'Welcome, $roleName! Your account is approved.' : l10n.translate('welcome_farmer').replaceAll('{name}', roleName))),
                               textAlign: TextAlign.center,
                               style: const TextStyle(fontSize: 14, color: Colors.black54, height: 1.4),

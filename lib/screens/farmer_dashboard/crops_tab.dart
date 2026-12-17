@@ -3,6 +3,7 @@ import '../../providers/crop_opex_controller.dart';
 import '../../widgets/crop_opex_widgets.dart';
 import 'crop_opex_screen.dart';
 import 'crop_opex_sheets.dart';
+import '../../localization/app_phrases.dart';
 
 /// The CROPS tab: every crop with its stage, expense count and own OPEX total.
 class CropsTab extends StatelessWidget {
@@ -19,7 +20,7 @@ class CropsTab extends StatelessWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(
-        content: Text('Expense added.'),
+        content: TrText('Expense added.'),
         backgroundColor: FarmerThemeColors.dark,
         behavior: SnackBarBehavior.floating,
       ));
@@ -44,9 +45,9 @@ class CropsTab extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('My Crops', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                        TrText('My Crops', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                         SizedBox(height: 2),
-                        Text('Operating expenses per crop', style: TextStyle(color: Colors.grey)),
+                        TrText('Operating expenses per crop', style: TextStyle(color: Colors.grey)),
                       ],
                     ),
                   ),
@@ -58,7 +59,7 @@ class CropsTab extends StatelessWidget {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                     ),
                     icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Crop'),
+                    label: const TrText('Crop'),
                   ),
                 ],
               ),
@@ -131,7 +132,7 @@ class CropsTab extends StatelessWidget {
             Icon(Icons.info_outline, color: Colors.orange.shade800, size: 18),
             const SizedBox(width: 8),
             Expanded(
-              child: Text('Showing your last loaded crops. $error', style: TextStyle(fontSize: 12, color: Colors.orange.shade900)),
+              child: TrText('Showing your last loaded crops. $error', style: TextStyle(fontSize: 12, color: Colors.orange.shade900)),
             ),
           ],
         ),
@@ -143,9 +144,9 @@ class CropsTab extends StatelessWidget {
           children: [
             Icon(icon, size: 56, color: Colors.grey.shade400),
             const SizedBox(height: 12),
-            Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            TrText(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
-            Text(body, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade700)),
+            TrText(body, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade700)),
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: onAction,
@@ -154,7 +155,7 @@ class CropsTab extends StatelessWidget {
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              child: Text(action),
+              child: TrText(action),
             ),
           ],
         ),

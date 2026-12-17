@@ -8,10 +8,11 @@ import 'add_to_cart_sheet.dart';
 import 'buyer_farmer_profile_screen.dart';
 import 'buyer_messages.dart';
 import 'buyer_order_notifications.dart';
-import 'cart_screen.dart';
 import 'crop_details_screen.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
+import 'buyer_header.dart';
+import '../../localization/app_phrases.dart';
 
 // ---------------------------------------------------------------------------
 // Grouping: one card per farmer
@@ -220,13 +221,10 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
-      appBar: AppBar(
-        title: const Text('Farmers', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        actions: const [_CartButton(), BuyerNotificationBell(), SizedBox(width: 4)],
+      appBar: buyerAppBar(
+        title: 'Farmers',
+        subtitle: 'Buy straight from the growers',
+        actions: const [BuyerCartButton(), BuyerNotificationBell()],
       ),
       body: ListenableBuilder(
         listenable: SavedFarmers.instance,
@@ -264,7 +262,7 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
 
     Widget chip(String label, bool selected, VoidCallback onTap) {
       return ChoiceChip(
-        label: Text(label),
+        label: TrText(label),
         selected: selected,
         onSelected: enabled ? (_) => onTap() : null,
         selectedColor: BuyerColors.orange,
@@ -361,7 +359,7 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
           message: 'Tap the heart on a farmer\'s card to keep them here.',
           action: TextButton(
             onPressed: () => setState(() => _savedOnly = false),
-            child: const Text('Show all farmers', style: TextStyle(color: BuyerColors.orange)),
+            child: const TrText('Show all farmers', style: TextStyle(color: BuyerColors.orange)),
           ),
         );
       }
@@ -374,7 +372,7 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
             _clearSearch();
             setState(() => _savedOnly = false);
           },
-          child: const Text('Show all farmers', style: TextStyle(color: BuyerColors.orange)),
+          child: const TrText('Show all farmers', style: TextStyle(color: BuyerColors.orange)),
         ),
       );
     }
@@ -397,24 +395,6 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
 }
 
 /// Cart icon with the number of cart lines.
-class _CartButton extends StatelessWidget {
-  const _CartButton();
-
-  @override
-  Widget build(BuildContext context) {
-    final count = context.watch<CartProvider>().itemCount;
-    return IconButton(
-      tooltip: 'Cart',
-      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CartScreen())),
-      icon: Badge(
-        isLabelVisible: count > 0,
-        label: Text('$count'),
-        backgroundColor: Colors.red,
-        child: const Icon(Icons.shopping_cart_outlined, color: Colors.orange),
-      ),
-    );
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Farmer card
@@ -530,7 +510,7 @@ class _FarmerHeader extends StatelessWidget {
                           muted: group.isOther || location == null,
                         ),
                         const SizedBox(height: 2),
-                        Text(
+                        TrText(
                           group.summary,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -583,7 +563,7 @@ class _GroupAvatar extends StatelessWidget {
       ),
       child: group.isOther
           ? const Icon(Icons.storefront_outlined, color: BuyerColors.orange, size: 26)
-          : Text(
+          : TrText(
               CropIcons.cropIconForAny([first.cropTypeName, first.name]).emoji,
               // Fixed size: it is a picture, not text to read.
               textScaler: TextScaler.noScaling,
@@ -610,7 +590,7 @@ class _IconLine extends StatelessWidget {
         ),
         const SizedBox(width: 4),
         Expanded(
-          child: Text(
+          child: TrText(
             text,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -649,7 +629,7 @@ class _CropTypeChips extends StatelessWidget {
               color: prominent ? BuyerColors.orange.withValues(alpha: 0.45) : BuyerColors.creamBorder,
             ),
           ),
-          child: Text(
+          child: TrText(
             text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -684,7 +664,7 @@ class _FarmerFooter extends StatelessWidget {
     final profile = OutlinedButton.icon(
       onPressed: onViewProfile,
       icon: const Icon(Icons.person_outline, size: 18),
-      label: const Text('View profile', maxLines: 1, overflow: TextOverflow.ellipsis),
+      label: const TrText('View profile', maxLines: 1, overflow: TextOverflow.ellipsis),
       style: OutlinedButton.styleFrom(
         foregroundColor: BuyerColors.orange,
         side: const BorderSide(color: BuyerColors.creamBorder),
@@ -731,12 +711,12 @@ class _RestingSavedFarmers extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
+        const TrText(
           'Nothing for sale right now',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
         ),
         const SizedBox(height: 2),
-        Text(
+        TrText(
           farmerIds.length == 1
               ? 'This farmer stays saved. You can still message them or see their profile.'
               : 'These farmers stay saved. You can still message them or see their profile.',
@@ -795,7 +775,7 @@ class _RestingFarmerCard extends StatelessWidget {
                         children: [
                           // The feed has no name for a farmer with nothing
                           // listed, and the app never makes one up.
-                          Text(
+                          TrText(
                             'Saved farmer',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -879,14 +859,14 @@ class _CropTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  TrText(
                     crop.buyerTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   if (description != null)
-                    Text(
+                    TrText(
                       description,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -908,13 +888,13 @@ class _CropTile extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        TrText(
                           BuyerFormat.pricePerKg(crop.price),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold, fontSize: 13.5),
                         ),
-                        Text(
+                        TrText(
                           unavailable ?? '${BuyerFormat.kg(crop.availableKg)} left',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

@@ -8,6 +8,7 @@ import '../../widgets/address_load_notice.dart';
 import '../../widgets/help_sheet.dart';
 import '../../widgets/sign_up_back_guard.dart';
 import 'farm_details_screen.dart';
+import '../../utils/age_validator.dart';
 
 class UserDetailsScreen extends StatefulWidget {
   const UserDetailsScreen({super.key});
@@ -26,6 +27,7 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
   final _provinceController = TextEditingController();
   final _municipalityController = TextEditingController();
   final _barangayController = TextEditingController();
+  final _dobController = TextEditingController();
   final _streetController = TextEditingController();
   final _houseNumberController = TextEditingController();
   final _postalCodeController = TextEditingController();
@@ -174,6 +176,7 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
         _firstNameController,
         _middleNameController,
         _lastNameController,
+        _dobController,
         _streetController,
         _houseNumberController,
       ].any((c) => c.text.trim().isNotEmpty) ||
@@ -184,6 +187,7 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
     _firstNameController.dispose();
     _middleNameController.dispose();
     _lastNameController.dispose();
+    _dobController.dispose();
     _countryController.dispose();
     _regionController.dispose();
     _provinceController.dispose();
@@ -253,6 +257,7 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
               _buildTextField(l10n.translate('first_name'), _firstNameController, Icons.person_outline),
               _buildTextField(l10n.translate('middle_name'), _middleNameController, Icons.person_outline),
               _buildTextField(l10n.translate('last_name'), _lastNameController, Icons.person_outline),
+              _buildBirthdateField(l10n),
               _buildDropdownField<Region>(
                 l10n.translate('region'),
                 _regionController,
@@ -299,7 +304,7 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
               ),
               // Spinner while the lists load; error with "Try again" if they fail.
               AddressLoadNotice(loading: _addressLoading, onRetry: _retryAddressLoad, color: _primaryColor),
-              _buildTextField(l10n.translate('street_address'), _streetController, Icons.add_road_outlined, hint: 'e.g. Purok 4'),
+              _buildTextField(l10n.translate('street_address'), _streetController, Icons.add_road_outlined, hint: l10n.translate('street_landmark_hint')),
               _buildTextField(l10n.translate('house_number_detailed'), _houseNumberController, Icons.home_outlined, hint: l10n.translate('enter_house_number_hint')),
               _buildTextField(l10n.translate('postal_code'), _postalCodeController, Icons.markunread_mailbox_outlined, hint: l10n.translate('enter_postal_code_hint'), readOnly: true),
               const SizedBox(height: 32),
@@ -310,6 +315,7 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
                       firstName: _firstNameController.text,
                       middleName: _middleNameController.text,
                       lastName: _lastNameController.text,
+                      dateOfBirth: _dobController.text,
                       country: _countryController.text,
                       region: _regionController.text,
                       regionCode: _selectedRegionCode,
@@ -344,6 +350,45 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
           ),
         ),
       ),
+      ),
+    );
+  }
+
+  /// 18+ birthdate picker; the cutoff is recomputed from today's date each time.
+  Widget _buildBirthdateField(AppLocalizations l10n) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l10n.translate('dob'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _dobController,
+            readOnly: true,
+            onTap: () async {
+              final date = await showDatePicker(
+                context: context,
+                initialDate: AgeValidator.pickerInitialDate(_dobController.text),
+                firstDate: AgeValidator.earliestBirthDate,
+                lastDate: AgeValidator.latestAllowedBirthDate(),
+                helpText: 'You must be at least ${AgeValidator.minimumAge} years old',
+              );
+              if (date != null) {
+                setState(() => _dobController.text = AgeValidator.format(date));
+              }
+            },
+            decoration: InputDecoration(
+              prefixIcon: Icon(Icons.cake_outlined, color: _primaryColor),
+              suffixIcon: Icon(Icons.calendar_month_outlined, color: _primaryColor),
+              hintText: 'YYYY-MM-DD',
+              hintStyle: TextStyle(color: Colors.grey.shade400),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
+            ),
+            validator: (value) => AgeValidator.validate(value, requiredMessage: l10n.translate('required')),
+          ),
+        ],
       ),
     );
   }

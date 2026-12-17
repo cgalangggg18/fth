@@ -11,6 +11,7 @@ import '../../services/listing_management_service.dart' show ListingCalendar;
 import '../../utils/crop_icons.dart';
 import '../../utils/delivery_estimate.dart' show DeliveryEstimate;
 import 'farmer_chat_screen.dart';
+import '../../localization/app_phrases.dart';
 
 const Color _primaryGreen = Color(0xFF4CAF50);
 const Color _darkGreen = Color(0xFF2E7D32);
@@ -395,7 +396,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
     final error = await _ctl.loadMore();
     if (error != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error), behavior: SnackBarBehavior.floating),
+        SnackBar(content: TrText(error), behavior: SnackBarBehavior.floating),
       );
     }
   }
@@ -410,7 +411,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
         backgroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
-        title: const Text(
+        title: const TrText(
           'Buyer Reservations & Orders',
           style: TextStyle(color: Colors.black87, fontSize: 18, fontWeight: FontWeight.bold),
         ),
@@ -444,7 +445,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
         children: [
           for (final f in _OrderFilter.values) ...[
             ChoiceChip(
-              label: Text('${f.label} (${_ctl.orders.where(f.matches).length})'),
+              label: TrText('${f.label} (${_ctl.orders.where(f.matches).length})'),
               selected: _filter == f,
               onSelected: (_) => setState(() => _filter = f),
               selectedColor: _lightGreenBg,
@@ -493,12 +494,12 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
         children: [
           Icon(Icons.cloud_off_rounded, color: Colors.red.shade400, size: 48),
           const SizedBox(height: 12),
-          const Text(
+          const TrText(
             'Couldn\'t load your orders',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
           ),
           const SizedBox(height: 6),
-          Text(
+          TrText(
             _ctl.error!,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
@@ -511,7 +512,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
             ),
             onPressed: _ctl.isLoading ? null : _ctl.reload,
             icon: const Icon(Icons.refresh, color: Colors.white),
-            label: Text(
+            label: TrText(
               _ctl.isLoading ? 'Loading…' : 'Try again',
               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
             ),
@@ -526,12 +527,12 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
         children: [
           Icon(Icons.shopping_bag_outlined, color: Colors.grey, size: 56),
           SizedBox(height: 12),
-          Text(
+          TrText(
             'No buyer reservations yet',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
           ),
           SizedBox(height: 6),
-          Text(
+          TrText(
             'When commercial buyers reserve your published produce, their orders will appear here.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: Colors.grey),
@@ -550,7 +551,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
         if (_ctl.skippedRows > 0)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: Text(
+            child: TrText(
               '${_ctl.skippedRows} order(s) from the server couldn\'t be read and are not shown.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
@@ -562,13 +563,13 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
               children: [
                 Icon(Icons.filter_alt_off_outlined, color: Colors.grey.shade400, size: 40),
                 const SizedBox(height: 8),
-                Text(
+                TrText(
                   'No ${_filter.label.toLowerCase()} orders.',
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black54),
                 ),
                 TextButton(
                   onPressed: () => setState(() => _filter = _OrderFilter.all),
-                  child: const Text('Show all orders', style: TextStyle(color: _darkGreen)),
+                  child: const TrText('Show all orders', style: TextStyle(color: _darkGreen)),
                 ),
               ],
             ),
@@ -589,7 +590,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                       side: const BorderSide(color: _primaryGreen),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: const Text('Load more orders', style: TextStyle(fontWeight: FontWeight.bold)),
+                    child: const TrText('Load more orders', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
           ),
       ],
@@ -607,12 +608,12 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
           Icon(Icons.info_outline, size: 16, color: Colors.amber.shade900),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
+            child: TrText(
               '$message Showing your last loaded orders.',
               style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
             ),
           ),
-          TextButton(onPressed: _ctl.isLoading ? null : _ctl.reload, child: const Text('Retry')),
+          TextButton(onPressed: _ctl.isLoading ? null : _ctl.reload, child: const TrText('Retry')),
         ],
       ),
     );
@@ -634,7 +635,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
     final messageButton = TextButton.icon(
       onPressed: () => _messageBuyer(order),
       icon: const Icon(Icons.chat_bubble_outline, size: 18, color: _primaryGreen),
-      label: const Text(
+      label: const TrText(
         'Message buyer',
         style: TextStyle(fontSize: 13, color: _primaryGreen, fontWeight: FontWeight.bold),
       ),
@@ -662,7 +663,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
+                      child: TrText(
                         [
                           order.displayId,
                           if (order.createdAt != null) _dateTime.format(order.createdAt!),
@@ -678,7 +679,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                 ),
                 const SizedBox(height: 8),
                 if (order.items.isEmpty)
-                  const Text(
+                  const TrText(
                     'Crop not specified',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black54),
                   )
@@ -694,7 +695,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                             const SizedBox(width: 8),
                           ],
                           Expanded(
-                            child: Text(
+                            child: TrText(
                               _itemLine(item),
                               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87),
                             ),
@@ -703,12 +704,12 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                       ),
                     ),
                 if (order.farmName != null)
-                  Text('Farm: ${order.farmName}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                  TrText('Farm: ${order.farmName}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
                 const Divider(height: 20),
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
+                      child: TrText(
                         buyer ?? 'Buyer name not provided',
                         style: TextStyle(
                           fontSize: 13,
@@ -719,7 +720,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    Text(
+                    TrText(
                       order.totalPayment != null ? _peso.format(order.totalPayment) : 'Total not set',
                       style: TextStyle(
                         fontSize: order.totalPayment != null ? 17 : 12,
@@ -735,7 +736,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                     const Icon(Icons.local_shipping_outlined, size: 14, color: Colors.grey),
                     const SizedBox(width: 4),
                     Expanded(
-                      child: Text(
+                      child: TrText(
                         [
                           order.deliveryStatusLabel,
                           if (order.deliveryDate != null)
@@ -756,7 +757,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                 if (estimate != null)
                   Padding(
                     padding: const EdgeInsets.only(left: 18, top: 2),
-                    child: Text(
+                    child: TrText(
                       'Estimated delivery: ${estimate.label}',
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _darkGreen),
                     ),
@@ -775,7 +776,7 @@ Widget _statusChip(FarmerOrderModel order, {double fontSize = 10}) {
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(color: colors.bg, borderRadius: BorderRadius.circular(8)),
-    child: Text(
+    child: TrText(
       order.statusLabel.toUpperCase(),
       style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.bold, color: colors.fg),
     ),
@@ -806,10 +807,10 @@ Widget _detailRow(String label, String value, {bool muted = false}) {
       children: [
         SizedBox(
           width: 110,
-          child: Text(label, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+          child: TrText(label, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
         ),
         Expanded(
-          child: Text(
+          child: TrText(
             value,
             style: TextStyle(
               fontSize: 13,
@@ -848,7 +849,7 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
+                      child: TrText(
                         order.displayId,
                         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
                         maxLines: 1,
@@ -860,19 +861,19 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                 ),
                 if (order.createdAt != null) ...[
                   const SizedBox(height: 4),
-                  Text(
+                  TrText(
                     'Placed ${_dateTime.format(order.createdAt!)}',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                   ),
                 ],
                 const Divider(height: 24),
-                const Text(
+                const TrText(
                   'ITEMS',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
                 ),
                 const SizedBox(height: 8),
                 if (order.items.isEmpty)
-                  const Text('The server sent no crop details for this order.', style: TextStyle(color: Colors.grey))
+                  const TrText('The server sent no crop details for this order.', style: TextStyle(color: Colors.grey))
                 else
                   for (final item in order.items) _buildItemRow(item),
                 const Divider(height: 24),
@@ -893,7 +894,7 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                   _detailRow('Estimated delivery', estimate.label),
                   Padding(
                     padding: const EdgeInsets.only(left: 110, bottom: 6),
-                    child: Text(
+                    child: TrText(
                       '${estimate.basis} The buyer picked no delivery date.',
                       style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                     ),
@@ -919,7 +920,7 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                       Icon(Icons.info_outline, color: Colors.grey, size: 20),
                       SizedBox(width: 10),
                       Expanded(
-                        child: Text(
+                        child: TrText(
                           'Orders are reserved directly by buyers. There is no manual accept/reject step: '
                           'this screen is view only.',
                           style: TextStyle(fontSize: 12, color: Colors.black87, height: 1.3),
@@ -945,11 +946,11 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                         if (context.mounted) _openBuyerChat(context, order);
                       },
                       icon: const Icon(Icons.chat_bubble_outline),
-                      label: const Text('Message Buyer', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      label: const TrText('Message Buyer', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                     ),
                   )
                 else
-                  Text(
+                  TrText(
                     'Messaging isn\'t available for this order because the server didn\'t send the buyer\'s account.',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                   ),
@@ -981,7 +982,7 @@ Widget _buildItemRow(FarmerOrderItem item) {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              TrText(
                 item.cropName ?? 'Crop not specified',
                 style: TextStyle(
                   fontSize: 15,
@@ -989,7 +990,7 @@ Widget _buildItemRow(FarmerOrderItem item) {
                   color: item.cropName != null ? Colors.black87 : Colors.grey,
                 ),
               ),
-              Text(
+              TrText(
                 details.isEmpty ? 'Quantity not set' : details.join(' × '),
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
               ),
@@ -997,7 +998,7 @@ Widget _buildItemRow(FarmerOrderItem item) {
           ),
         ),
         if (total != null)
-          Text(
+          TrText(
             _peso.format(total),
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _primaryGreen),
           ),

@@ -7,6 +7,7 @@ import '../../models/conversation_models.dart';
 import '../../services/conversation_inbox.dart';
 import '../../services/conversation_service.dart';
 import 'chat_widgets.dart';
+import 'farmer_auto_reply.dart';
 
 /// The chat screen shared by bulk buyers and farmers: a header, the
 /// messages (mine on the right, theirs on the left, with day lines and
@@ -44,6 +45,11 @@ class ConversationView extends StatefulWidget {
   /// How often to check for new messages while open.
   final Duration pollEvery;
 
+  /// Shows a local, clearly labelled auto-reply after the user sends a
+  /// message while the other person seems offline (bulk buyer → farmer).
+  /// Not sent to the server.
+  final bool farmerAutoReply;
+
   const ConversationView({
     super.key,
     required this.service,
@@ -56,6 +62,7 @@ class ConversationView extends StatefulWidget {
     this.emptyHint = 'Say hello to start the conversation.',
     this.otherWord = 'user',
     this.pollEvery = const Duration(seconds: 5),
+    this.farmerAutoReply = false,
   });
 
   @override
@@ -74,6 +81,13 @@ class _Outgoing {
 }
 
 /// The line between two days in the message list.
+/// A local auto-reply shown after the message it answers (never sent).
+class _AutoReplyNote {
+  final int afterMessageId;
+  final String text;
+  const _AutoReplyNote(this.afterMessageId, this.text);
+}
+
 class _DayLine {
   final DateTime day;
   const _DayLine(this.day);
@@ -86,6 +100,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
 
   /// Messages from the server, oldest first, without duplicates.
   final List<ChatMessage> _messages = [];
+  final List<_AutoReplyNote> _autoReplies = [];
   final Set<int> _messageIds = {};
 
   /// Ids of messages sent from this screen (always mine).
@@ -339,6 +354,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
       setState(() {
         _outgoing.remove(outgoing);
         _add([message]);
+        _maybeAutoReply(message);
       });
     } on ConversationException catch (e) {
       if (!mounted) return;
@@ -350,6 +366,26 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  /// Farmer looks offline (no message from them in a while): show one
+  /// labelled auto-reply under the buyer's message, once per chat.
+  void _maybeAutoReply(ChatMessage sent) {
+    if (!widget.farmerAutoReply || _conversation.participant.role != 'Farmer') return;
+    DateTime? lastFarmerAt;
+    for (final m in _messages.reversed) {
+      if (!_isMine(m)) {
+        lastFarmerAt = m.createdAt;
+        break;
+      }
+    }
+    final text = FarmerAutoReply.replyFor(
+      conversationId: _id,
+      farmerName: _conversation.participant.name,
+      buyerMessage: sent.body,
+      lastFarmerMessageAt: lastFarmerAt,
+    );
+    if (text != null) _autoReplies.add(_AutoReplyNote(sent.id, text));
   }
 
   Future<void> _pickPhotos() async {
@@ -491,7 +527,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     if (reason == null || !mounted) return;
     try {
       await _service.report(_id, reason);
-      if (mounted) _snack('Thank you. Your report was sent to the FTH team.');
+      if (mounted) _snack('Thank you. Your report was sent to the AniHatid team.');
     } on ConversationException catch (e) {
       if (!mounted) return;
       _snack(e.message);
@@ -672,6 +708,9 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         lastDay = at;
       }
       entries.add(message);
+      for (final note in _autoReplies) {
+        if (note.afterMessageId == message.id) entries.add(note);
+      }
     }
     if (_outgoing.isNotEmpty) {
       final now = DateTime.now();
@@ -685,6 +724,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     if (entry is _DayLine) return ChatDaySeparator(day: entry.day);
     if (entry is ChatMessage) return _buildMessage(entry);
     if (entry is _Outgoing) return _buildOutgoing(entry);
+    if (entry is _AutoReplyNote) return _AutoReplyBubble(text: entry.text);
     return const SizedBox.shrink();
   }
 
@@ -1079,7 +1119,7 @@ class _ReportDialogState extends State<_ReportDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('The FTH team will review this chat. Tell us what went wrong.'),
+            const Text('The AniHatid team will review this chat. Tell us what went wrong.'),
             const SizedBox(height: 12),
             TextField(
               controller: _reason,
@@ -1104,6 +1144,54 @@ class _ReportDialogState extends State<_ReportDialog> {
           child: Text('Send report', style: TextStyle(color: widget.accent, fontWeight: FontWeight.bold)),
         ),
       ],
+    );
+  }
+}
+
+/// The farmer's auto-reply: left side, cream with an orange label, so it is
+/// clearly an automatic note and not a message the farmer typed.
+class _AutoReplyBubble extends StatelessWidget {
+  final String text;
+  const _AutoReplyBubble({required this.text});
+
+  static const Color _orange = Color(0xFFF57C00);
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF5E6),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _orange.withValues(alpha: 0.4)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.schedule_send, size: 14, color: _orange),
+                  SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      FarmerAutoReply.label,
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: _orange),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(text, style: const TextStyle(fontSize: 14, color: Colors.black87)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

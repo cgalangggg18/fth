@@ -39,8 +39,6 @@ class CropData {
   // so buyer screens can show "Not set" instead of a made-up date.
   bool hasPlantingDate;
   bool hasHarvestDate;
-  // False when growthStage is the 'Vegetative Growth' placeholder.
-  bool hasGrowthStage;
 
   /// Stock the buyer can order, in kg (price is per kg). Defaults to
   /// [stockQuantity]; the marketplace parser reads `available_stock_kg`.
@@ -58,7 +56,7 @@ class CropData {
 
   // --- Buyer view of the farmer and the crop calendar (marketplace only) ---
 
-  /// The farmer passed FTH verification. The buyer feed only sends a
+  /// The farmer passed AniHatid verification. The buyer feed only sends a
   /// farmer id for verified farmers, so a [farmerId] also means verified.
   bool farmerVerified;
 
@@ -112,7 +110,19 @@ class CropData {
     this.photoUrl,
     this.hasPlantingDate = true,
     this.hasHarvestDate = true,
-  });
+    double? availableKg,
+    this.hasAvailableKg = true,
+    this.farmerId,
+    this.expectedQuantityKg,
+    this.farmerVerified = false,
+    this.farmerPhotoUrl,
+    this.farmPhotoUrl,
+    this.landPreparationDate,
+    this.harvestEndDate,
+    this.growthStageUpdatedOn,
+    List<StagePhoto>? stagePhotos,
+  })  : availableKg = availableKg ?? stockQuantity.toDouble(),
+        stagePhotos = stagePhotos ?? <StagePhoto>[];
 
   double get totalOpex => seedsCost + fertilizerCost + laborCost + irrigationMiscCost;
   double get grossRevenue => stockQuantity * price;
@@ -527,7 +537,6 @@ class CropService {
       photoUrl: _parsePhotoUrl(json),
       hasPlantingDate: json['planting_date'] != null && DateTime.tryParse(json['planting_date'].toString()) != null,
       hasHarvestDate: hDateStr.isNotEmpty,
-      hasGrowthStage: json['growth_stage'] != null && json['growth_stage'].toString().trim().isNotEmpty,
     );
   }
 
@@ -616,6 +625,9 @@ class CropService {
       next = nextUrl == null ? null : Uri.parse(ApiConstants.baseUrl).resolve(nextUrl);
     }
 
+    // Real farmer names the buyer already knows (from their chats) first, so
+    // fewer listings need the farmer profile request below.
+    _applyKnownFarmerNames(listings);
     await _enrichMarketplaceListings(listings);
 
     listings.sort((a, b) {
@@ -624,9 +636,59 @@ class CropService {
       if (!a.hasHarvestDate) return 0;
       return a.harvestDate.compareTo(b.harvestDate);
     });
-    _lastMarketplaceListings = List.unmodifiable(listings);
+    // Blocked farmers' listings never reach any buyer screen.
+    final visible = _withoutHiddenFarmers(listings);
+    _lastMarketplaceListings = List.unmodifiable(visible);
     marketplaceFeedVersion.value++;
-    return listings;
+    return visible;
+  }
+
+  /// Farmer ids whose listings the bulk buyer must not see (farmers they
+  /// blocked). Set by the buyer dashboard; null hides nothing.
+  static Set<String> Function()? hiddenFarmerIds;
+
+  static List<CropData> _withoutHiddenFarmers(List<CropData> listings) {
+    final hidden = hiddenFarmerIds?.call() ?? const <String>{};
+    if (hidden.isEmpty) return listings;
+    return listings.where((c) => !hidden.contains(c.farmerId?.trim())).toList();
+  }
+
+  /// Re-applies [hiddenFarmerIds] to the last feed (after a block) and tells
+  /// the screens, without a network request.
+  static void applyHiddenFarmers() {
+    final visible = _withoutHiddenFarmers(_lastMarketplaceListings);
+    if (visible.length == _lastMarketplaceListings.length) return;
+    _lastMarketplaceListings = List.unmodifiable(visible);
+    marketplaceFeedVersion.value++;
+  }
+
+  /// Real names of farmers by farmer id, from places the buyer app already
+  /// has them (the buyer's chats send each farmer's name). The listings feed
+  /// only sends the farm name, so without this a farmer is shown by their
+  /// farm's name. Set by the buyer dashboard; null knows no names.
+  static Map<String, String> Function()? knownFarmerNames;
+
+  /// Puts [knownFarmerNames] on listings that have no farmer name. True when
+  /// any listing changed.
+  static bool _applyKnownFarmerNames(List<CropData> listings) {
+    final names = knownFarmerNames?.call() ?? const <String, String>{};
+    if (names.isEmpty) return false;
+    var changed = false;
+    for (final crop in listings) {
+      if (crop.farmerName != null) continue;
+      final name = names[crop.farmerId?.trim()];
+      if (name != null && name.isNotEmpty) {
+        crop.farmerName = name;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /// Re-applies [knownFarmerNames] to the last feed (e.g. after the chats
+  /// loaded) and tells the screens, without a network request.
+  static void applyKnownFarmerNames() {
+    if (_applyKnownFarmerNames(_lastMarketplaceListings)) marketplaceFeedVersion.value++;
   }
 
   /// Fills in missing farmer names, farm locations and harvest dates from

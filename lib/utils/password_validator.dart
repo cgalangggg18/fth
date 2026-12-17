@@ -49,6 +49,10 @@ class PasswordValidationResult {
 }
 
 class PasswordValidator {
+  // Sign-up (Farmer, Bulk Buyer, Logistics) does NOT pass `name`: passwords
+  // that contain or resemble the applicant's name are allowed there. Only the
+  // in-app "Change password" sheet passes it, because the server still checks
+  // name similarity when an existing account changes its password.
   static PasswordValidationResult validate(
     String password, {
     String? email,
@@ -109,7 +113,11 @@ class PasswordValidator {
     if (!result.hasNumber) return 'Password must contain at least one number (0-9).';
     if (!result.hasSpecialChar) return 'Password must contain at least one special character.';
     if (!result.hasNoSpaces) return 'Password must not contain spaces.';
-    if (!result.doesNotContainEmailOrName) return 'Password must not contain your email or name.';
+    if (!result.doesNotContainEmailOrName) {
+      return (name != null && name.trim().isNotEmpty)
+          ? 'Password must not contain your email or name.'
+          : 'Password must not contain your email.';
+    }
 
     return null;
   }

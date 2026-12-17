@@ -6,6 +6,8 @@ import '../../providers/logistics_registration_provider.dart';
 import 'drivers_details_screen.dart';
 import 'company_details_screen.dart';
 import '../../widgets/sign_up_back_guard.dart';
+import '../../utils/password_validator.dart';
+import '../../widgets/password_strength_indicator.dart';
 
 class LogisticsAccountDetailsScreen extends StatefulWidget {
   const LogisticsAccountDetailsScreen({super.key});
@@ -194,12 +196,18 @@ class _LogisticsAccountDetailsScreenState extends State<LogisticsAccountDetailsS
                           hint: l10n.translate('enter_password_hint'),
                           controller: _passwordController,
                           obscureText: _obscurePassword,
+                          onChanged: (_) => setState(() {}),
                           suffixIcon: IconButton(
                             icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
                             tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                             onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                           ),
                         ),
+                        PasswordStrengthIndicator(
+                          password: _passwordController.text,
+                          email: _emailController.text,
+                        ),
+                        const SizedBox(height: 16),
                         _buildTextField(
                           label: l10n.translate('re_enter_password_caps'),
                           hint: l10n.translate('re_enter_password_caps'),
@@ -270,6 +278,7 @@ class _LogisticsAccountDetailsScreenState extends State<LogisticsAccountDetailsS
     Widget? suffixIcon,
     int? maxLength,
     List<TextInputFormatter>? inputFormatters,
+    ValueChanged<String>? onChanged,
   }) {
     final l10n = AppLocalizations.of(context)!;
     return Padding(
@@ -288,6 +297,7 @@ class _LogisticsAccountDetailsScreenState extends State<LogisticsAccountDetailsS
             obscureText: obscureText,
             maxLength: maxLength,
             inputFormatters: inputFormatters,
+            onChanged: onChanged,
             decoration: InputDecoration(
               hintText: hint,
               suffixIcon: suffixIcon,
@@ -308,7 +318,8 @@ class _LogisticsAccountDetailsScreenState extends State<LogisticsAccountDetailsS
                 if (!emailRegex.hasMatch(value)) return l10n.translate('valid_email_error');
               }
               if (controller == _passwordController) {
-                if (value.length < 6) return 'Password must be at least 6 characters';
+                // Same strong-password rules as Farmer and Bulk Buyer sign-up.
+                return PasswordValidator.validatePasswordString(value, email: _emailController.text);
               }
               if (controller == _confirmPasswordController && value != _passwordController.text) {
                 return l10n.translate('passwords_not_match');

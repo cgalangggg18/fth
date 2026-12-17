@@ -324,6 +324,30 @@ class ListingManagementService {
         okMessage: 'Expense updated.',
       );
 
+  // --- Remove listing ---------------------------------------------------
+
+  /// DELETE /api/farmers/listings/{id}/: soft-deletes the listing on the
+  /// server (deleted_at), so it never comes back after logout/login and
+  /// buyers stop seeing it. Orders already placed are kept.
+  /// Needs the backend change that adds this route; until it is deployed the
+  /// server answers 405 and nothing is removed.
+  Future<ListingOpResult<void>> deleteListing(String listingId) async {
+    final result = await _run<void>(
+      () => http.delete(_uri(listingId, ''), headers: AuthService.authenticatedHeaders),
+      (_) {},
+      'Couldn\'t remove the listing.',
+      okMessage: 'Listing removed.',
+    );
+    // DRF answers 405 {"detail": "Method \"DELETE\" not allowed."} before the route exists.
+    if (!result.success && (result.message.contains('405') || result.message.toLowerCase().contains('not allowed'))) {
+      return ListingOpResult(
+        success: false,
+        message: 'The server doesn\'t support removing listings yet. Hide it from buyers instead for now.',
+      );
+    }
+    return result;
+  }
+
   Future<ListingOpResult<void>> deleteExpense(String listingId, int expenseId) => _run(
         () => http.delete(_uri(listingId, 'expenses/$expenseId/'), headers: AuthService.authenticatedHeaders),
         (_) {},

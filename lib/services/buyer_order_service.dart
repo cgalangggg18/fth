@@ -152,6 +152,36 @@ class BuyerOrderService {
     return fallback ?? 'The server could not complete the request (HTTP $statusCode).';
   }
 
+  /// What the buyer can do about the order errors the server is known to
+  /// send (businesses/commerce.py), or null to show the server's own text.
+  static String? _friendlyOrderError(Map<String, List<String>> errors) {
+    bool says(String field, String text) =>
+        (errors[field] ?? const <String>[]).any((m) => m.toLowerCase().contains(text));
+
+    if (says('delivery_company_id', 'pickup and business addresses')) {
+      return 'Delivery can\'t be arranged for this crop yet: the farm has no pickup address, '
+          'or your business has no address on file. Message the farmer to add their farm address, '
+          'and check your business address.';
+    }
+    if (says('delivery_company_id', 'company is not available')) {
+      return 'That delivery company is no longer available. Choose another delivery company and try again.';
+    }
+    if (says('listing_id', 'not available')) {
+      return 'This crop can\'t be ordered anymore: it sold out, was hidden or removed by the farmer, '
+          'or its harvest window closed. Pull down on Browse to see what is available now.';
+    }
+    if (says('quantity_kg', 'stock is unavailable')) {
+      return 'The farmer no longer has that much in stock. Lower the kg or pull down on Browse to see the stock left.';
+    }
+    if (says('quantity_kg', 'too large')) {
+      return 'This order total is too large. Split it into smaller orders.';
+    }
+    if (says('delivery_date', 'past')) {
+      return 'The delivery date has already passed. Pick a new date.';
+    }
+    return null;
+  }
+
   static String _fieldLabel(String key) {
     final s = key.replaceAll('_', ' ').trim();
     return s.isEmpty ? key : s[0].toUpperCase() + s.substring(1);
@@ -258,11 +288,12 @@ class BuyerOrderService {
     }
 
     if (code == 400) {
+      final fieldErrors = _fieldErrors(decoded);
       return OrderCreateResult(
         outcome: OrderCreateOutcome.validation,
         statusCode: code,
-        message: serverMessage(decoded, code),
-        fieldErrors: _fieldErrors(decoded),
+        message: _friendlyOrderError(fieldErrors) ?? serverMessage(decoded, code),
+        fieldErrors: fieldErrors,
       );
     }
 

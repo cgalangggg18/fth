@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show SocketException;
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'api_constants.dart';
 import 'registration_service.dart';
@@ -119,11 +120,17 @@ class AuthService {
   /// True when the current session is a bulk buyer (business) login.
   static bool isBusinessSession = false;
 
+  /// True when the current session is a logistics manager login
+  /// (/api/logistics/...).
+  static bool isLogisticsSession = false;
+
   /// JWT refresh token from the last login, used to renew the access token
-  /// and to log out on the server. Kept in memory only.
+  /// and to log out on the server. Also saved on the device (see
+  /// [restoreSession]) so closing the app or browser tab keeps the login.
   static String? _refreshToken;
 
-  static String get _rolePrefix => isBusinessSession ? '/api/businesses' : '/api/farmers';
+  static String get _rolePrefix =>
+      isLogisticsSession ? '/api/logistics' : (isBusinessSession ? '/api/businesses' : '/api/farmers');
 
   /// Becomes true when the server refuses to renew the session (the user
   /// must log in again). A dashboard can listen to it and show one
@@ -220,17 +227,22 @@ class AuthService {
       if (response.statusCode != 200) {
         debugPrint('Token refresh rejected: HTTP ${response.statusCode}');
         sessionExpired.value = true;
+        // Expired or revoked: the next app start must show Login.
+        unawaited(_forgetStoredSession());
         return _Renewal.rejected;
       }
       final data = jsonDecode(response.body);
       final access = data is Map ? data['access']?.toString() : null;
       if (access == null || access.isEmpty) {
         sessionExpired.value = true;
+        unawaited(_forgetStoredSession());
         return _Renewal.rejected;
       }
       authenticatedHeaders['Authorization'] = 'Bearer $access';
       final rotated = data['refresh']?.toString();
       if (rotated != null && rotated.isNotEmpty) _refreshToken = rotated;
+      // The refresh token rotates: keep the saved copy current.
+      unawaited(persistSession());
       return _Renewal.renewed;
     } catch (e) {
       debugPrint('Token refresh failed: ${e.runtimeType}');
@@ -243,12 +255,131 @@ class AuthService {
   // Session
   // --------------------------------------------------------------------
 
-  /// Forgets the session held in memory (no request is sent).
-  static void _clearSession() {
+  // --------------------------------------------------------------------
+  // Saved session (stays logged in after closing the app or browser tab)
+  // --------------------------------------------------------------------
+
+  /// SharedPreferences key of the saved session (localStorage on web).
+  static const String _sessionKey = 'fth_saved_session_v1';
+
+  /// On: users stay logged in after closing the app or browser tab; only
+  /// Logout or an expired/revoked session sends them back to Login.
+  /// Set to false to make users log in every time the app opens (nothing
+  /// about the session is then stored on the device).
+  static const bool keepLoggedIn = true;
+
+  /// Saves the current login (tokens, role and cached profile) on the
+  /// device. Called after login and every token renewal. Only an explicit
+  /// logout or a refused/expired token removes it.
+  static Future<void> persistSession() async {
+    if (!keepLoggedIn) return;
+    final authorization = authenticatedHeaders['Authorization'];
+    if (!isAuthenticated || authorization == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      // A logout (or another login) may have happened while waiting.
+      if (!isAuthenticated || authenticatedHeaders['Authorization'] != authorization) return;
+      await prefs.setString(
+        _sessionKey,
+        jsonEncode({
+          'business': isBusinessSession,
+          'logistics': isLogisticsSession,
+          'authorization': authorization,
+          'refresh': _refreshToken,
+          'user': currentUserData,
+        }),
+      );
+    } catch (e) {
+      debugPrint('Could not save the session: ${e.runtimeType}');
+    }
+  }
+
+  static Future<void> _forgetStoredSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_sessionKey);
+    } catch (e) {
+      debugPrint('Could not clear the saved session: ${e.runtimeType}');
+    }
+  }
+
+  /// Restores the saved login when the app starts. Returns true for a bulk
+  /// buyer session, false for a farmer or logistics session (see
+  /// [isLogisticsSession]), or null when the user must log in. The access token is renewed right away; if the server refuses
+  /// (expired / revoked / 401) the saved session is removed. When the server
+  /// can't be reached the user stays logged in with the cached profile.
+  static Future<bool?> restoreSession() async {
+    if (!keepLoggedIn) {
+      // Remove a session saved by an earlier version of the app.
+      await _forgetStoredSession();
+      return null;
+    }
+    Map<String, dynamic>? saved;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_sessionKey);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) saved = decoded;
+    } catch (e) {
+      debugPrint('Could not read the saved session: ${e.runtimeType}');
+    }
+    final authorization = saved?['authorization']?.toString();
+    if (saved == null || authorization == null || authorization.isEmpty) {
+      await _forgetStoredSession();
+      return null;
+    }
+
+    _clearSession(forgetStored: false);
+    final business = saved['business'] == true;
+    final logistics = saved['logistics'] == true;
+    isBusinessSession = business;
+    isLogisticsSession = logistics;
+    authenticatedHeaders['Authorization'] = authorization;
+    final refresh = saved['refresh']?.toString();
+    _refreshToken = (refresh == null || refresh.isEmpty) ? null : refresh;
+    final user = saved['user'];
+    currentUserData = user is Map ? Map<String, dynamic>.from(user) : <String, dynamic>{};
+    isAuthenticated = true;
+
+    if (_refreshToken != null) {
+      final outcome = await _renewOnce();
+      if (outcome == _Renewal.rejected) {
+        _clearSession();
+        return null;
+      }
+    }
+
+    // Refresh the cached profile in the background; failures are harmless.
+    unawaited(_refreshProfileInBackground(business, logistics: logistics));
+    return business;
+  }
+
+  static Future<void> _refreshProfileInBackground(bool business, {bool logistics = false}) async {
+    try {
+      final service = AuthService();
+      if (logistics) {
+        await service.fetchLogisticsProfile();
+      } else if (business) {
+        await service.fetchBusinessProfile();
+      } else {
+        await service.fetchFarmerProfileAndFarm();
+      }
+      await persistSession();
+    } catch (e) {
+      debugPrint('Profile refresh after restore failed: ${e.runtimeType}');
+    }
+  }
+
+  /// Forgets the session held in memory (no request is sent) and, unless
+  /// [forgetStored] is false, the copy saved on the device.
+  static void _clearSession({bool forgetStored = true}) {
+    if (forgetStored) unawaited(_forgetStoredSession());
     authenticatedHeaders.remove('Authorization');
     _refreshToken = null;
     isAuthenticated = false;
     isBusinessSession = false;
+    isLogisticsSession = false;
     currentUserData = null;
     sessionExpired.value = false;
   }
@@ -260,6 +391,7 @@ class AuthService {
     authenticatedHeaders['Authorization'] = 'Bearer $access';
     if (refresh != null && refresh.isNotEmpty) _refreshToken = refresh;
     isAuthenticated = true;
+    // Not saved on the device: recovery sessions are short-lived.
   }
 
   /// Logs out on the server (best effort) and clears every piece of session
@@ -323,7 +455,14 @@ class AuthService {
   /// Farmers authenticate against /api/farmers/login/; bulk buyers
   /// ([asBusiness]) against /api/businesses/login/, whose token is required
   /// for the buyer endpoints such as /api/businesses/listings/.
-  Future<LoginResult> login(String identifier, String password, {bool asBusiness = false}) async {
+  ///
+  /// Logistics managers ([asLogistics]) log in at /api/logistics/login/.
+  Future<LoginResult> login(
+    String identifier,
+    String password, {
+    bool asBusiness = false,
+    bool asLogistics = false,
+  }) async {
     final cleanId = identifier.trim();
     final cleanPassword = password.trim();
 
@@ -337,11 +476,12 @@ class AuthService {
     }
 
     final url = Uri.parse(
-      '${ApiConstants.baseUrl}${asBusiness ? ApiConstants.loginBusinessEndpoint : ApiConstants.loginEndpoint}',
+      '${ApiConstants.baseUrl}${asLogistics ? ApiConstants.loginLogisticsEndpoint : (asBusiness ? ApiConstants.loginBusinessEndpoint : ApiConstants.loginEndpoint)}',
     );
     // Never carry a previous account's token into a new login.
     _clearSession();
-    isBusinessSession = asBusiness;
+    isBusinessSession = asBusiness && !asLogistics;
+    isLogisticsSession = asLogistics;
     final attempt = ++_loginAttempt;
     bool cancelled() => attempt != _loginAttempt;
     // Nothing typed by the user is logged: not the username, not the password.
@@ -391,7 +531,13 @@ class AuthService {
 
         currentUserData = userPayload;
 
-        if (asBusiness) {
+        if (asLogistics) {
+          await fetchLogisticsProfile();
+          if (!cancelled()) {
+            currentUserData ??= {};
+            currentUserData!['role'] ??= 'Logistics_Manager';
+          }
+        } else if (asBusiness) {
           await fetchBusinessProfile();
           if (!cancelled()) {
             currentUserData ??= {};
@@ -407,6 +553,9 @@ class AuthService {
           if (!isAuthenticated) currentUserData = null;
           return _cancelledLogin();
         }
+
+        // Stay logged in after the app or browser tab is closed.
+        await persistSession();
 
         return LoginResult(
           success: true,
@@ -508,7 +657,7 @@ class AuthService {
   // Verification codes and account recovery
   // --------------------------------------------------------------------
 
-  /// Asks the FTH team for a new mailed code for a farmer.
+  /// Asks the AniHatid team for a new mailed code for a farmer.
   /// [purpose] is 'verification' (account not verified yet) or 'recovery'
   /// (forgotten password). The server always answers 202, whether or not it
   /// found the account, so success only means "the request was received".
@@ -554,8 +703,32 @@ class AuthService {
     }
   }
 
-  /// Asks the FTH team for a new mailed code for a bulk buyer. The server
+  /// Asks the AniHatid team for a new mailed code for a bulk buyer. The server
   /// needs the username and password and always answers 202.
+  /// Asks the AniHatid team for a new mailed code for a logistics manager
+  /// (POST /api/logistics/code-requests/, username and password).
+  Future<AccountActionResult> requestLogisticsCode({
+    required String username,
+    required String password,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('${ApiConstants.baseUrl}${ApiConstants.logisticsCodeRequestsEndpoint}'),
+            headers: _jsonHeaders,
+            body: jsonEncode({'username': username.trim(), 'password': password}),
+          )
+          .timeout(loginTimeout);
+      debugPrint('Logistics code request status: ${response.statusCode}');
+      if (response.statusCode < 200 || response.statusCode >= 300) return _refused(response);
+      return const AccountActionResult.ok();
+    } catch (e) {
+      debugPrint('Logistics code request failed: ${e.runtimeType}');
+      final failure = _networkFailure(e);
+      return AccountActionResult.failed(failure, _networkMessage(failure));
+    }
+  }
+
   Future<AccountActionResult> requestBusinessCode({
     required String username,
     required String password,
@@ -668,6 +841,30 @@ class AuthService {
   // --------------------------------------------------------------------
   // Profile
   // --------------------------------------------------------------------
+
+  /// Fetches the logged-in logistics manager's profile from
+  /// GET /api/logistics/me/ (name, username, phone and their company under
+  /// "organization"). Failures are non-fatal: the login payload is kept.
+  Future<Map<String, dynamic>?> fetchLogisticsProfile() async {
+    try {
+      final response = await sendAuthorized(
+        () => http.get(
+          Uri.parse('${ApiConstants.baseUrl}${ApiConstants.logisticsMeEndpoint}'),
+          headers: authenticatedHeaders,
+        ),
+      ).timeout(profileTimeout);
+      debugPrint('GET /api/logistics/me/ Status Code: ${response.statusCode}');
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          currentUserData = {...?currentUserData, ...decoded};
+        }
+      }
+    } catch (e) {
+      debugPrint('fetchLogisticsProfile Exception: ${e.runtimeType}');
+    }
+    return currentUserData;
+  }
 
   /// Fetches the logged-in bulk buyer's profile from GET /api/businesses/me/.
   /// Failures are non-fatal: the login payload is kept.

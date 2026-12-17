@@ -2,10 +2,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:image_picker/image_picker.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/logistics_registration_provider.dart';
 import 'review_submit_screen.dart';
+import '../../widgets/document_source_picker.dart';
 
 class CompanyDocumentsScreen extends StatefulWidget {
   const CompanyDocumentsScreen({super.key});
@@ -16,7 +16,6 @@ class CompanyDocumentsScreen extends StatefulWidget {
 
 class _CompanyDocumentsScreenState extends State<CompanyDocumentsScreen> {
   final Color _primaryColor = const Color(0xFF03A9F4);
-  final ImagePicker _picker = ImagePicker();
   bool _isManualEditMode = false;
 
   void _viewFile(String path, bool isPdf) {
@@ -127,16 +126,9 @@ class _CompanyDocumentsScreenState extends State<CompanyDocumentsScreen> {
   }
 
   Future<void> _pickFile(Function(String?) onFilePicked) async {
-    // The photo is made smaller right away so it uploads on slow mobile
-    // data. 1600 px keeps the words on a document easy to read.
-    final XFile? image = await _picker.pickImage(
-      source: ImageSource.camera,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      imageQuality: 85,
-    );
-    if (image != null) {
-      onFilePicked(image.path);
+    final picked = await DocumentSourcePicker.pick(context, title: 'Add document', accentColor: _primaryColor);
+    if (picked != null) {
+      onFilePicked(picked.path);
     }
   }
 

@@ -11,7 +11,7 @@ import 'providers/logistics_registration_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/order_provider.dart';
-import 'screens/language_selection_screen.dart';
+import 'screens/session_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -119,7 +119,7 @@ class AgriGrowApp extends StatelessWidget {
     final localeProvider = Provider.of<LocaleProvider>(context);
 
     return MaterialApp(
-      title: 'AgriGrow',
+      title: 'AniHatid',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         primarySwatch: Colors.green,
@@ -153,7 +153,8 @@ class AgriGrowApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: const LanguageSelectionScreen(),
+      // Restores a saved login (stays logged in after closing the app/tab).
+      home: const SessionGate(),
     );
   }
 }

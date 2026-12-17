@@ -25,6 +25,10 @@ class BuyerMailboxVerificationScreen extends StatefulWidget {
   /// True when the screen was opened from the login screen.
   final bool fromLogin;
 
+  /// A logistics manager's account: the code is checked by
+  /// /api/logistics/verify-code/ and the screen uses the logistics blue.
+  final bool forLogistics;
+
   const BuyerMailboxVerificationScreen({
     super.key,
     this.phoneNumber,
@@ -32,6 +36,7 @@ class BuyerMailboxVerificationScreen extends StatefulWidget {
     this.username,
     this.password,
     this.fromLogin = false,
+    this.forLogistics = false,
   });
 
   @override
@@ -45,9 +50,10 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
   bool _isLoading = false;
   String? _errorMessage;
 
-  static const Color primaryOrange = Color(0xFFF57C00);
-  static const Color creamTopBg = Color(0xFFFFF5E6);
-  static const Color greenLabelColor = Color(0xFFF57C00);
+  // Buyer orange and cream, or the logistics blue.
+  Color get primaryOrange => widget.forLogistics ? const Color(0xFF0277BD) : const Color(0xFFF57C00);
+  Color get creamTopBg => widget.forLogistics ? const Color(0xFFE1F5FE) : const Color(0xFFFFF5E6);
+  Color get greenLabelColor => primaryOrange;
 
   /// The code is looked up by mobile number, so when the number passed in is
   /// not a mobile number the user types it here.
@@ -117,7 +123,8 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
       code,
       identifier: targetIdentifier,
       email: widget.email,
-      isBusiness: true,
+      isBusiness: !widget.forLogistics,
+      isLogistics: widget.forLogistics,
     );
 
     if (!mounted) return;
@@ -140,10 +147,16 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
     return answer != null;
   }
 
-  /// "Request a new code", step 2: asks the FTH team to review the account
+  /// "Request a new code", step 2: asks the AniHatid team to review the account
   /// again and mail a new code (POST /api/businesses/code-requests/).
   /// Nothing is sent by SMS.
   Future<AccountActionResult> _sendNewCodeRequest() {
+    if (widget.forLogistics) {
+      return AuthService().requestLogisticsCode(
+        username: widget.username ?? '',
+        password: widget.password ?? '',
+      );
+    }
     return AuthService().requestBusinessCode(
       username: widget.username ?? '',
       password: widget.password ?? '',
@@ -171,12 +184,12 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
         ),
         title: Text(
           l10n?.translate('enter_verification_code') ?? 'Verification Code',
-          style: const TextStyle(color: primaryOrange, fontSize: 14, fontWeight: FontWeight.bold),
+          style: TextStyle(color: primaryOrange, fontSize: 14, fontWeight: FontWeight.bold),
         ),
         actions: [
           TextButton(
-            onPressed: () => showHelpSheet(context, topic: 'verification', forBuyer: true),
-            child: Text(l10n?.translate('help') ?? 'Help', style: const TextStyle(color: primaryOrange, fontWeight: FontWeight.bold)),
+            onPressed: () => showHelpSheet(context, topic: 'verification', forBuyer: !widget.forLogistics, forLogistics: widget.forLogistics),
+            child: Text(l10n?.translate('help') ?? 'Help', style: TextStyle(color: primaryOrange, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -187,16 +200,16 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: creamTopBg,
-                borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     l10n?.translate('one_time_verification') ?? 'ONE-TIME VERIFICATION',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: greenLabelColor,
@@ -216,7 +229,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
                   Text(
                     widget.fromLogin
                         ? (l10n?.translate('verify_from_login_note') ?? 'If your account is waiting for verification, enter the code we mailed you.')
-                        : (l10n?.translate('mailbox_sub') ?? 'After the FTH team reviews your registration, an 8-character verification code is mailed to your registered address. Enter it here when it arrives.'),
+                        : (l10n?.translate('mailbox_sub') ?? 'After the AniHatid team reviews your registration, an 8-character verification code is mailed to your registered address. Enter it here when it arrives.'),
                     style: const TextStyle(
                       fontSize: 13,
                       color: Colors.grey,

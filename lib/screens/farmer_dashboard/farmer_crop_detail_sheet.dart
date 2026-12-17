@@ -13,6 +13,8 @@ import 'crop_sheet_common.dart';
 import 'crop_stage_photos_section.dart';
 import 'form_back_guard.dart';
 import 'listing_pricing_section.dart';
+import '../../services/listing_management_service.dart';
+import '../../localization/app_phrases.dart';
 
 /// Management sheet for one of the farmer's listings, opened from Home with
 /// `showModalBottomSheet(isScrollControlled: true)`. Tabs: overview (price,
@@ -66,7 +68,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text(message),
+        content: TrText(message),
         backgroundColor: error ? Colors.red.shade700 : kSheetGreenDark,
         behavior: SnackBarBehavior.floating,
       ));
@@ -142,6 +144,45 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     }
   }
 
+  bool _removing = false;
+
+  /// Asks to confirm, then soft-deletes the listing on the server. Only a
+  /// confirmed server delete closes the sheet, so a crop is never hidden
+  /// on the phone while it still exists on the server.
+  Future<void> _removeListing() async {
+    if (_removing) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: TrText('Remove ${_listing.title}?'),
+        content: const TrText(
+          'This listing will be removed from your crops and from the buyer marketplace. '
+          'Orders already placed are kept. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const TrText('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const TrText('Remove', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _removing = true);
+    final result = await ListingManagementService().deleteListing(_listing.listingId);
+    if (!mounted) return;
+    setState(() => _removing = false);
+    if (result.success) {
+      widget.onRefreshNeeded();
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      Navigator.of(context).pop();
+      messenger?.showSnackBar(SnackBar(content: TrText('${_listing.title} was removed.')));
+    } else {
+      _snack(result.message, error: true);
+    }
+  }
+
   Future<void> _openEditForm() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -196,18 +237,18 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
             const SizedBox(height: 8),
             ListTile(
               leading: const Icon(Icons.photo_camera_outlined, color: kSheetGreenDark),
-              title: const Text('Take a photo'),
+              title: const TrText('Take a photo'),
               onTap: () => Navigator.pop(ctx, 'camera'),
             ),
             ListTile(
               leading: const Icon(Icons.photo_library_outlined, color: kSheetGreenDark),
-              title: const Text('Choose from gallery'),
+              title: const TrText('Choose from gallery'),
               onTap: () => Navigator.pop(ctx, 'gallery'),
             ),
             if (hasPhoto)
               ListTile(
                 leading: Icon(Icons.delete_outline, color: Colors.red.shade700),
-                title: Text('Remove photo', style: TextStyle(color: Colors.red.shade700)),
+                title: TrText('Remove photo', style: TextStyle(color: Colors.red.shade700)),
                 onTap: () => Navigator.pop(ctx, 'remove'),
               ),
           ],
@@ -220,14 +261,14 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Remove this photo?'),
-          content: const Text('Buyers will see the crop icon instead until you add a new photo.'),
+          title: const TrText('Remove this photo?'),
+          content: const TrText('Buyers will see the crop icon instead until you add a new photo.'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
             TextButton(
               style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Remove'),
+              child: const TrText('Remove'),
             ),
           ],
         ),
@@ -395,14 +436,14 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                TrText(
                   _listing.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: Colors.black87),
                 ),
                 const SizedBox(height: 2),
-                Text(
+                TrText(
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -435,7 +476,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
           if (_refreshing) ...[
             const LinearProgressIndicator(color: kSheetGreen, minHeight: 2),
             const SizedBox(height: 6),
-            Text('Checking for the latest details…', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+            TrText('Checking for the latest details…', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
             const SizedBox(height: 10),
           ],
           if (_refreshError != null) ...[
@@ -451,12 +492,12 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                   Icon(Icons.sync_problem, color: Colors.amber.shade900, size: 20),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
+                    child: TrText(
                       'Couldn\'t refresh this listing. $_refreshError\nShowing the details from your Home list.',
                       style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
                     ),
                   ),
-                  TextButton(onPressed: _refreshing ? null : _refreshListing, child: const Text('Retry')),
+                  TextButton(onPressed: _refreshing ? null : _refreshListing, child: const TrText('Retry')),
                 ],
               ),
             ),
@@ -491,8 +532,8 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
             ),
             child: SwitchListTile(
               activeThumbColor: kSheetGreen,
-              title: const Text('Visible to buyers', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-              subtitle: Text(
+              title: const TrText('Visible to buyers', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+              subtitle: TrText(
                 _togglingActive
                     ? 'Saving…'
                     : (listing.isActive
@@ -508,6 +549,17 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                       color: listing.isActive ? kSheetGreen : Colors.grey),
               value: listing.isActive,
               onChanged: _togglingActive ? null : _toggleVisibility,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _removing ? null : _removeListing,
+              icon: _removing
+                  ? const ButtonSpinner(color: Colors.red)
+                  : const Icon(Icons.delete_outline, color: Colors.red),
+              label: const TrText('Remove listing', style: TextStyle(color: Colors.red)),
             ),
           ),
           const SizedBox(height: 14),
@@ -537,7 +589,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               icon: const Icon(Icons.edit_outlined),
-              label: const Text('Edit title, price & stock', style: TextStyle(fontWeight: FontWeight.bold)),
+              label: const TrText('Edit title, price & stock', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ),
           const SizedBox(height: 22),
@@ -570,12 +622,12 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black54)),
+          TrText(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black54)),
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: color)),
+            child: TrText(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: color)),
           ),
           if (badge != null) ...[
             const SizedBox(height: 4),
@@ -585,7 +637,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                 color: Colors.red.shade100,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Text(badge, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.red.shade700)),
+              child: TrText(badge, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.red.shade700)),
             ),
           ],
         ],
@@ -601,10 +653,10 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
         children: [
           SizedBox(
             width: 110,
-            child: Text(label, style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+            child: TrText(label, style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
           ),
           Expanded(
-            child: Text(
+            child: TrText(
               value,
               style: TextStyle(
                 fontSize: 13,
@@ -632,8 +684,8 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
       ),
       child: ListTile(
         leading: CircleAvatar(backgroundColor: kSheetGreenLight, child: Icon(icon, color: kSheetGreenDark)),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
+        title: TrText(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        subtitle: TrText(subtitle, style: const TextStyle(fontSize: 12)),
         trailing: const Icon(Icons.chevron_right),
         onTap: onTap,
       ),
@@ -678,7 +730,7 @@ class _ListingThumbnail extends StatelessWidget {
     final fallback = Container(
       color: crop.color.withValues(alpha: 0.12),
       alignment: Alignment.center,
-      child: Text(crop.emoji, style: const TextStyle(fontSize: 30)),
+      child: TrText(crop.emoji, style: const TextStyle(fontSize: 30)),
     );
     return Tooltip(
       message: 'Change photo',
@@ -860,7 +912,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
       children: [
         Icon(Icons.lock_outline, size: 16, color: Colors.grey.shade600),
         const SizedBox(width: 6),
-        Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: Colors.grey.shade700))),
+        Expanded(child: TrText(text, style: TextStyle(fontSize: 12, color: Colors.grey.shade700))),
       ],
     );
   }
@@ -885,7 +937,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                const TrText(
                   'EDIT LISTING',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kSheetGreenDark),
                 ),
@@ -959,7 +1011,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
                     ),
                     child: _saving
                         ? const ButtonSpinner()
-                        : const Text('Save changes', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                        : const TrText('Save changes', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                   ),
                 ),
               ],
