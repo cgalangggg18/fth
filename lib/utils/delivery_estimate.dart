@@ -1,0 +1,311 @@
+import 'package:intl/intl.dart';
+import '../models/buyer_order.dart';
+import '../services/crop_service.dart';
+import 'crop_status.dart';
+
+// Delivery dates for buyers: the first date they may pick at checkout, and
+// the estimated delivery window shown on the crop page, cart and orders.
+// Nothing here invents a date: when the farmer set no harvest date and the
+// crop is still growing, or an order's listing is unknown, there is no
+// estimate (null).
+
+/// The buffer added after the harvest (or after ordering) when the buyer
+/// did not pick a delivery date. Change these two numbers to change every
+/// estimate in the app.
+class DeliveryBuffer {
+  DeliveryBuffer._();
+
+  /// Days to harvest, sort and pack an order before it leaves the farm.
+  static const int processingDays = 2;
+
+  /// Extra days for the trip and small delays on the road.
+  static const int transitDays = 2;
+
+  /// First and last day of the window, counted from the base date.
+  static const int minDays = processingDays;
+  static const int maxDays = processingDays + transitDays;
+}
+
+DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+/// The server's "today". The server refuses delivery dates before its own
+/// date and runs on UTC, so this is the later of the phone's date and the
+/// UTC date (in the Philippines that is simply today).
+DateTime serverToday({DateTime? now}) {
+  final n = now ?? DateTime.now();
+  final local = _dateOnly(n.toLocal());
+  final utc = n.toUtc();
+  final server = DateTime(utc.year, utc.month, utc.day);
+  return server.isAfter(local) ? server : local;
+}
+
+/// The farmer's latest update says the crop is already being harvested
+/// ("Harvesting", "Packing", "Ready"). Like [SaleStatusResolver], that
+/// update wins over a planned harvest date that is still ahead.
+bool harvestHasStarted(CropData crop) => CropStatusResolver.isHarvestStage(crop.growthStage);
+
+/// First day of the farmer's harvest (date only), or null when not set.
+/// Also null once [harvestHasStarted]: the harvest is under way, so a
+/// planned date no longer holds deliveries back.
+DateTime? harvestStartOf(CropData crop) =>
+    (crop.hasHarvestDate && !harvestHasStarted(crop)) ? _dateOnly(crop.harvestDate) : null;
+
+/// The first delivery date a buyer may pick for [crop]: the server's
+/// today, but never before the harvest starts when the farmer set a date.
+DateTime earliestDeliveryDate(CropData crop, {DateTime? now}) {
+  final today = serverToday(now: now);
+  final harvest = harvestStartOf(crop);
+  return (harvest != null && harvest.isAfter(today)) ? harvest : today;
+}
+
+/// True when [date] is before [earliestDeliveryDate] (it has passed, or it
+/// is before the harvest).
+bool isTooEarlyForDelivery(CropData crop, DateTime date, {DateTime? now}) =>
+    _dateOnly(date).isBefore(earliestDeliveryDate(crop, now: now));
+
+/// Last day of the farmer's harvest window (date only), or the harvest start
+/// date when no end date is set; null when the farmer set no harvest date.
+DateTime? harvestEndOf(CropData crop) {
+  if (!crop.hasHarvestDate) return null;
+  final start = _dateOnly(crop.harvestDate);
+  final end = crop.harvestEndDate == null ? start : _dateOnly(crop.harvestEndDate!);
+  return end.isAfter(start) ? end : start;
+}
+
+/// The last delivery date a buyer may pick for [crop]: the end of the
+/// harvest window (or harvest start when no end date is set) plus
+/// [DeliveryBuffer.maxDays] for packing and travel, and never earlier than
+/// [earliestDeliveryDate] + [DeliveryBuffer.maxDays].
+DateTime latestDeliveryDate(CropData crop, {DateTime? now}) {
+  final earliest = earliestDeliveryDate(crop, now: now);
+  final minLatest = DateTime(earliest.year, earliest.month, earliest.day + DeliveryBuffer.maxDays);
+  final end = harvestEndOf(crop);
+  if (end == null) return minLatest;
+  final harvestLatest = DateTime(end.year, end.month, end.day + DeliveryBuffer.maxDays);
+  return harvestLatest.isAfter(minLatest) ? harvestLatest : minLatest;
+}
+
+/// True when [date] is after [latestDeliveryDate] (outside the crop's
+/// harvest/estimated delivery window).
+bool isTooLateForDelivery(CropData crop, DateTime date, {DateTime? now}) =>
+    _dateOnly(date).isAfter(latestDeliveryDate(crop, now: now));
+
+/// True when [date] is before [earliestDeliveryDate] or after
+/// [latestDeliveryDate].
+bool isOutsideDeliveryWindow(CropData crop, DateTime date, {DateTime? now}) =>
+    isTooEarlyForDelivery(crop, date, now: now) || isTooLateForDelivery(crop, date, now: now);
+
+/// When an order should arrive: one day the buyer picked, or a window.
+class DeliveryEstimate {
+  /// First and last day of the window (the same day for a picked date).
+  final DateTime from;
+  final DateTime to;
+
+  /// The buyer picked this date at checkout.
+  final bool chosenByBuyer;
+
+  /// The harvest start the window was counted from; null when it was
+  /// counted from today or the order date instead.
+  final DateTime? harvestStart;
+
+  const DeliveryEstimate({
+    required this.from,
+    required this.to,
+    this.chosenByBuyer = false,
+    this.harvestStart,
+  });
+
+  /// The date the buyer picked.
+  factory DeliveryEstimate.chosen(DateTime date) {
+    final day = _dateOnly(date);
+    return DeliveryEstimate(from: day, to: day, chosenByBuyer: true);
+  }
+
+  /// [DeliveryBuffer.minDays] to [DeliveryBuffer.maxDays] after [base].
+  factory DeliveryEstimate.after(DateTime base, {DateTime? harvestStart}) {
+    final day = _dateOnly(base);
+    return DeliveryEstimate(
+      from: DateTime(day.year, day.month, day.day + DeliveryBuffer.minDays),
+      to: DateTime(day.year, day.month, day.day + DeliveryBuffer.maxDays),
+      harvestStart: harvestStart,
+    );
+  }
+
+  bool get isSingleDay => from == to;
+
+  static final DateFormat _full = DateFormat('MMM d, yyyy');
+  static final DateFormat _monthDay = DateFormat('MMM d');
+
+  /// "Jan 12, 2027", "Jan 12–14, 2027", "Jan 30 – Feb 1, 2027" or
+  /// "Dec 30, 2026 – Jan 1, 2027".
+  String get label {
+    if (isSingleDay) return _full.format(from);
+    if (from.year != to.year) return '${_full.format(from)} – ${_full.format(to)}';
+    if (from.month != to.month) return '${_monthDay.format(from)} – ${_full.format(to)}';
+    return '${_monthDay.format(from)}–${to.day}, ${to.year}';
+  }
+
+  /// One plain line on where the date comes from.
+  String get basis {
+    if (chosenByBuyer) return 'The delivery date you picked.';
+    const days = '${DeliveryBuffer.minDays}–${DeliveryBuffer.maxDays} days';
+    if (harvestStart != null) {
+      return 'About $days after the harvest starts (${_full.format(harvestStart!)}), for packing and travel.';
+    }
+    return 'About $days for packing and travel.';
+  }
+
+  /// The whole window is before today (an open order is running late).
+  bool isPastDue({DateTime? now}) => to.isBefore(_dateOnly(now ?? DateTime.now()));
+}
+
+/// True when the farmer set no harvest date, so nobody knows yet when the
+/// crop can be harvested or delivered.
+bool _noHarvestDateYet(CropData crop) => !crop.hasHarvestDate;
+
+/// The estimate for ordering [crop] now: the buyer's [chosenDate] when set
+/// and inside `[earliestDeliveryDate, latestDeliveryDate]`, else 2–4 days
+/// after the later of today and the harvest start. A chosen date outside the
+/// allowed window is not used; the cart asks the buyer to change it. Null
+/// when the farmer set no harvest date.
+DeliveryEstimate? estimateForCrop(CropData crop, {DateTime? chosenDate, DateTime? now}) {
+  if (_noHarvestDateYet(crop)) return null;
+  if (chosenDate != null && !isOutsideDeliveryWindow(crop, chosenDate, now: now)) {
+    return DeliveryEstimate.chosen(chosenDate);
+  }
+  final today = serverToday(now: now);
+  final harvest = harvestStartOf(crop);
+  final fromHarvest = harvest != null && !harvest.isBefore(today);
+  return DeliveryEstimate.after(fromHarvest ? harvest : today, harvestStart: fromHarvest ? harvest : null);
+}
+
+/// The listing [order] was placed for: by listing id, else by crop
+/// calendar id (the live order list only sends the calendar id).
+CropData? listingForOrder(BuyerOrder order, List<CropData> listings) {
+  final listingId = order.listingId;
+  if (listingId != null) {
+    for (final crop in listings) {
+      if (crop.listingId == '$listingId') return crop;
+    }
+  }
+  final calendarId = order.calendarId;
+  if (calendarId != null) {
+    for (final crop in listings) {
+      if (crop.calendarId == '$calendarId') return crop;
+    }
+  }
+  return null;
+}
+
+/// Every listing the buyer feed showed during this session, by listing id
+/// and by crop calendar id. The server leaves sold-out listings out of the
+/// feed, so an order that bought the last kg loses its listing there; its
+/// name and harvest date are still known from here. Only for naming orders
+/// and estimating their delivery: the stock and price kept here can be old.
+class SeenListings {
+  SeenListings._();
+
+  static final Map<String, CropData> _byListingId = {};
+  static final Map<String, CropData> _byCalendarId = {};
+
+  /// The feed last copied into the maps.
+  static List<CropData>? _feedSeen;
+  static bool _listening = false;
+
+  /// Remembers every feed loaded from now on (call it when the buyer
+  /// dashboard opens). Safe to call again.
+  static void startListening() {
+    if (_listening) return;
+    _listening = true;
+    CropService.marketplaceFeedVersion.addListener(_rememberFeed);
+  }
+
+  static void _rememberFeed() {
+    final feed = CropService.lastMarketplaceListings;
+    if (identical(feed, _feedSeen)) return;
+    _feedSeen = feed;
+    remember(feed);
+  }
+
+  /// Remembers [listings], e.g. the cart lines just ordered. A newer copy
+  /// replaces an older one.
+  static void remember(Iterable<CropData> listings) {
+    for (final crop in listings) {
+      final listingId = crop.listingId;
+      final calendarId = crop.calendarId;
+      if (listingId != null) _byListingId[listingId] = crop;
+      if (calendarId != null) _byCalendarId[calendarId] = crop;
+    }
+  }
+
+  /// The listing [order] was placed for, if it was seen this session.
+  static CropData? forOrder(BuyerOrder order) {
+    _rememberFeed();
+    final listingId = order.listingId;
+    final calendarId = order.calendarId;
+    return (listingId == null ? null : _byListingId['$listingId']) ??
+        (calendarId == null ? null : _byCalendarId['$calendarId']);
+  }
+
+  /// Forgets everything (on logout).
+  static void clear() {
+    _byListingId.clear();
+    _byCalendarId.clear();
+    _feedSeen = null;
+  }
+}
+
+/// The listing [order] was placed for: the copy in the last loaded feed,
+/// else one seen earlier this session that has left the feed since (see
+/// [SeenListings]). Null when nothing is known about it.
+CropData? knownListingForOrder(BuyerOrder order) =>
+    listingForOrder(order, CropService.lastMarketplaceListings) ?? SeenListings.forOrder(order);
+
+/// The order (or its delivery trip) is done: delivered or completed.
+bool orderDelivered(BuyerOrder order) {
+  final delivery = (order.deliveryStatus ?? '').toLowerCase();
+  return const {'delivered', 'completed', 'fulfilled', 'received'}.contains(order.status) ||
+      delivery == 'completed' ||
+      delivery == 'delivered';
+}
+
+/// The order was cancelled, rejected or expired: nothing will be delivered.
+bool orderStopped(BuyerOrder order) {
+  final status = order.status;
+  return status.contains('cancel') || const {'rejected', 'expired', 'failed', 'declined'}.contains(status);
+}
+
+/// Delivered or stopped: nothing left to estimate.
+bool orderIsFinished(BuyerOrder order) => orderDelivered(order) || orderStopped(order);
+
+/// An open order that is on its way: a delivery trip has been assigned to
+/// it, or its status says it is moving. (A delivery company the buyer only
+/// asked for doesn't count.)
+bool orderOnTheWay(BuyerOrder order) {
+  if (orderIsFinished(order)) return false;
+  if ((order.tripId ?? '').trim().isNotEmpty) return true;
+  const moving = {'in_transit', 'shipped', 'out_for_delivery', 'dispatched', 'on_the_way', 'picked_up'};
+  final delivery = (order.deliveryStatus ?? '').toLowerCase().replaceAll(' ', '_');
+  return moving.contains(order.status) || moving.contains(delivery);
+}
+
+/// The estimate for an order that is still on its way: the delivery date
+/// the buyer picked; else 2–4 days after the later of the order date and
+/// the harvest start of its listing (found in [listings], by default
+/// [knownListingForOrder]). Null for finished orders, for a growing crop
+/// with no harvest date, and when the listing is unknown: without it
+/// nothing says whether the crop is harvested yet, so no date is guessed.
+DeliveryEstimate? estimateForOrder(BuyerOrder order, {List<CropData>? listings, DateTime? now}) {
+  if (orderIsFinished(order)) return null;
+  final picked = order.deliveryDate;
+  // A "2027-01-10" date: keep the calendar day as the server wrote it.
+  if (picked != null) return DeliveryEstimate.chosen(picked);
+
+  final crop = listings != null ? listingForOrder(order, listings) : knownListingForOrder(order);
+  if (crop == null || _noHarvestDateYet(crop)) return null;
+  final placed = order.createdAt == null ? null : _dateOnly(order.createdAt!.toLocal());
+  final base = placed ?? serverToday(now: now);
+  final harvest = harvestStartOf(crop);
+  final fromHarvest = harvest != null && !harvest.isBefore(base);
+  return DeliveryEstimate.after(fromHarvest ? harvest : base, harvestStart: fromHarvest ? harvest : null);
+}

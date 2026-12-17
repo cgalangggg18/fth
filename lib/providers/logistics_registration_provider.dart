@@ -2,9 +2,18 @@ import 'package:flutter/material.dart';
 import '../models/logistics_registration_model.dart';
 
 class LogisticsRegistrationProvider with ChangeNotifier {
-  final LogisticsRegistrationModel _model = LogisticsRegistrationModel();
+  LogisticsRegistrationModel _model = LogisticsRegistrationModel();
 
   LogisticsRegistrationModel get model => _model;
+
+  /// Throws away everything typed and every document photo of the last
+  /// sign-up, so the next person on this phone starts with an empty form.
+  /// Called when a sign-up starts and on logout.
+  /// Pass `notify: false` when calling from initState (nothing to rebuild yet).
+  void reset({bool notify = true}) {
+    _model = LogisticsRegistrationModel();
+    if (notify) notifyListeners();
+  }
 
   void setRegistrationType({required bool isCompany}) {
     _model.isCompany = isCompany;

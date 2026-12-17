@@ -2,9 +2,18 @@ import 'package:flutter/material.dart';
 import '../models/farmer_registration_model.dart';
 
 class FarmerRegistrationProvider with ChangeNotifier {
-  final FarmerRegistrationModel _model = FarmerRegistrationModel();
+  FarmerRegistrationModel _model = FarmerRegistrationModel();
 
   FarmerRegistrationModel get model => _model;
+
+  /// Throws away everything typed and every document photo of the last
+  /// sign-up, so the next person on this phone starts with an empty form.
+  /// Called when a sign-up starts and on logout.
+  /// Pass `notify: false` when calling from initState (nothing to rebuild yet).
+  void reset({bool notify = true}) {
+    _model = FarmerRegistrationModel();
+    if (notify) notifyListeners();
+  }
 
   void updateAccountDetails({
     String? phoneNumber,
@@ -90,11 +99,13 @@ class FarmerRegistrationProvider with ChangeNotifier {
     String? validID,
     String? ownersAddressDoc,
     String? ownershipDocs,
+    String? profilePhoto,
   }) {
     if (utilityBill != null) _model.utilityBillPath = utilityBill;
     if (validID != null) _model.validIDPath = validID;
     if (ownersAddressDoc != null) _model.ownersAddressDocPath = ownersAddressDoc;
     if (ownershipDocs != null) _model.ownershipDocsPath = ownershipDocs;
+    if (profilePhoto != null) _model.profilePhotoPath = profilePhoto;
     notifyListeners();
   }
 

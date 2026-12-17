@@ -15,6 +15,15 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
   UserRole? _selectedRole;
 
   @override
+  void initState() {
+    super.initState();
+    // Start with the role the app already knows (for example Bulk Buyer
+    // after a buyer logs out), so coming Back from the login screen shows
+    // it chosen, the same as in the normal flow.
+    _selectedRole = Provider.of<UserProvider>(context, listen: false).selectedRole;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final userProvider = Provider.of<UserProvider>(context, listen: false);
@@ -29,7 +38,8 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.maybePop(context),
+                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                     icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
                   ),
                   Expanded(
@@ -47,34 +57,36 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 40),
-            Text(
-              l10n.translate('how_use'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w800,
-                color: Colors.black,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 40.0),
-              child: Text(
-                l10n.translate('pick_role'),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 18,
-                  color: Colors.grey,
-                  height: 1.4,
-                ),
-              ),
-            ),
-            const SizedBox(height: 40),
             Expanded(
+              // ListView: the title and the options scroll when the text
+              // size is very large (on a short phone they don't fit).
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 20.0),
                 children: [
+                  const SizedBox(height: 40),
+                  Text(
+                    l10n.translate('how_use'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.black,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                    child: Text(
+                      l10n.translate('pick_role'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        color: Colors.grey,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 40),
                   _buildRoleOption(
                     UserRole.farmer,
                     l10n.translate('farmer'),
@@ -111,10 +123,8 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                     ? null
                     : () {
                         userProvider.setRole(_selectedRole!);
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (context) => const AuthenticationScreen()),
-                        );
+                        // Named route: sign-up screens come back to this login screen.
+                        Navigator.push(context, AuthenticationScreen.route());
                       },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF4CAF50),

@@ -1,9 +1,39 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../../models/crop_opex.dart';
 import '../../models/opex_item.dart';
-import '../../services/crop_service.dart';
+import '../../services/crop_opex_data_source.dart';
 import '../../services/farm_service.dart';
+import '../../services/listing_management_service.dart';
 import '../../services/opex_service.dart';
+import 'add_expenses_sheet.dart';
 
+const Color _primaryGreen = Color(0xFF4CAF50);
+const Color _darkGreen = Color(0xFF2E7D32);
+const Color _lightGreenBg = Color(0xFFE8F5E9);
+
+final NumberFormat _peso = NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 2);
+final NumberFormat _kgNumber = NumberFormat.decimalPattern('en_PH');
+final DateFormat _dateFormat = DateFormat('MMM d, yyyy');
+
+String _kg(double value) => '${_kgNumber.format(value)} kg';
+String _crops(int n) => n == 1 ? '1 crop' : '$n crops';
+
+const TextStyle _sectionLabel = TextStyle(
+  fontSize: 12,
+  fontWeight: FontWeight.bold,
+  color: _darkGreen,
+  letterSpacing: 0.8,
+);
+const TextStyle _metricLabel = TextStyle(
+  fontSize: 12,
+  fontWeight: FontWeight.bold,
+  color: Colors.grey,
+  letterSpacing: 0.8,
+);
+
+/// Farmer expenses per crop listing, with a profit estimate. All figures come
+/// from `/api/farmers/listings/<id>/expenses|pricing|calendar/`.
 class OpexScreen extends StatefulWidget {
   const OpexScreen({super.key});
 
@@ -12,548 +42,1083 @@ class OpexScreen extends StatefulWidget {
 }
 
 class _OpexScreenState extends State<OpexScreen> {
-  static const Color _primaryGreen = Color(0xFF4CAF50);
-  static const Color _darkGreen = Color(0xFF2E7D32);
-  static const Color _lightGreenBg = Color(0xFFE8F5E9);
+  final OpexService _service = OpexService.instance;
 
-  final _opexService = OpexService();
+  /// Saves expense edits the same way as the Crops tab.
+  late final ServerCropOpexDataSource _source = ServerCropOpexDataSource(_service);
+
+  /// Farm filter; null means all farms. Starts from the farm selected
+  /// elsewhere in the app.
+  int? _farmFilter;
+
+  /// Expenses whose delete request is in flight.
+  final Set<int> _deletingExpenseIds = {};
 
   @override
   void initState() {
     super.initState();
-    _opexService.fetchOpexItems();
-  }
-
-  String _formatCurrency(double val) {
-    return '₱${val.toStringAsFixed(2)}';
-  }
-
-  String _formatDate(DateTime dt) {
-    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
-  }
-
-  double _calculateGrossRevenue(int? selectedFarmId) {
-    final crops = CropService.savedCrops;
-    final filtered = selectedFarmId == null
-        ? crops
-        : crops.where((c) => c.farmId == null || c.farmId == selectedFarmId).toList();
-
-    double revenue = 0.0;
-    for (var crop in filtered) {
-      if (crop.grossRevenue > 0) {
-        revenue += crop.grossRevenue;
-      } else if (crop.stockQuantity > 0) {
-        // Fallback default price estimate if price is unset/unmapped
-        double estimatedPrice = crop.price > 0 ? crop.price : 45.00;
-        revenue += crop.stockQuantity * estimatedPrice;
+    _farmFilter = FarmService.instance.selectedFarmId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _service.refresh();
+      // Farm names for the filter chips; ids are shown if this fails.
+      if (FarmService.instance.farms.isEmpty && !FarmService.instance.isLoading) {
+        FarmService.instance.fetchFarms();
       }
-    }
-
-    // Default market estimate if no crops are listed yet
-    if (revenue == 0.0 && filtered.isEmpty) {
-      revenue = 25000.00;
-    }
-    return revenue;
+    });
   }
 
-  void _showAddEditOpexSheet({OpexItem? existingItem, OpexCategory? defaultCategory}) {
-    final isEditing = existingItem != null;
-    OpexCategory selectedCategory = existingItem?.category ?? defaultCategory ?? OpexCategory.inputs;
-    
-    final itemNameController = TextEditingController(text: existingItem?.itemName ?? '');
-    final amountController = TextEditingController(
-      text: existingItem != null ? existingItem.amount.toStringAsFixed(2) : '',
-    );
-    final notesController = TextEditingController(text: existingItem?.notes ?? '');
-    DateTime selectedDate = existingItem?.date ?? DateTime.now();
+  List<OpexListingEntry> _visibleEntries(List<OpexListingEntry> all) {
+    final farm = _farmFilter;
+    if (farm == null) return all;
+    return all.where((e) => e.listing.farmId == null || e.listing.farmId == farm).toList();
+  }
 
-    String? errorMessage;
-    bool isSaving = false;
+  List<int> _farmIds(List<OpexListingEntry> all) {
+    final ids = <int>{
+      for (final e in all)
+        if (e.listing.farmId != null) e.listing.farmId!,
+    };
+    if (_farmFilter != null) ids.add(_farmFilter!);
+    return ids.toList()..sort();
+  }
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (innerCtx, setSheetState) {
-            final presets = selectedCategory.presetItems;
+  String _farmLabel(int id) {
+    for (final farm in FarmService.instance.farms) {
+      if (farm.id == id && farm.name.trim().isNotEmpty) return farm.name.trim();
+    }
+    return 'Farm #$id';
+  }
 
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 20,
-                bottom: MediaQuery.of(innerCtx).viewInsets.bottom + 24,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          isEditing ? 'Edit Expense Item' : 'Add Expense Item',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close),
-                          onPressed: () => Navigator.pop(sheetCtx),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
+  // --- Actions --------------------------------------------------------------
 
-                    // CATEGORY SELECTOR
-                    DropdownButtonFormField<OpexCategory>(
-                      initialValue: selectedCategory,
-                      decoration: InputDecoration(
-                        labelText: 'Category',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      items: OpexCategory.values.map((cat) {
-                        return DropdownMenuItem(
-                          value: cat,
-                          child: Text(cat.displayName),
-                        );
-                      }).toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          setSheetState(() {
-                            selectedCategory = val;
-                            itemNameController.clear();
-                          });
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 12),
-
-                    // ITEM NAME WITH PRESET SUGGESTIONS
-                    Autocomplete<String>(
-                      initialValue: TextEditingValue(text: itemNameController.text),
-                      optionsBuilder: (TextEditingValue textVal) {
-                        if (textVal.text.isEmpty) return presets;
-                        return presets.where((p) => p.toLowerCase().contains(textVal.text.toLowerCase()));
-                      },
-                      onSelected: (val) => itemNameController.text = val,
-                      fieldViewBuilder: (ctx, textCtrl, focusNode, onSubmitted) {
-                        textCtrl.addListener(() {
-                          itemNameController.text = textCtrl.text;
-                        });
-                        return TextField(
-                          controller: textCtrl,
-                          focusNode: focusNode,
-                          decoration: InputDecoration(
-                            labelText: 'Item Name',
-                            hintText: 'e.g. Seeds, Fertilizers, Gasoline',
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 12),
-
-                    // AMOUNT FIELD (DECIMAL KEYPAD >= 0)
-                    TextField(
-                      controller: amountController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: 'Amount (₱)',
-                        hintText: '0.00',
-                        prefixText: '₱ ',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // DATE PICKER
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final picked = await showDatePicker(
-                                context: innerCtx,
-                                initialDate: selectedDate,
-                                firstDate: DateTime(2020),
-                                lastDate: DateTime.now().add(const Duration(days: 365)),
-                              );
-                              if (picked != null) {
-                                setSheetState(() => selectedDate = picked);
-                              }
-                            },
-                            icon: const Icon(Icons.calendar_today, size: 16, color: _darkGreen),
-                            label: Text('Date: ${_formatDate(selectedDate)}'),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-
-                    // NOTES FIELD
-                    TextField(
-                      controller: notesController,
-                      decoration: InputDecoration(
-                        labelText: 'Notes (Optional)',
-                        hintText: 'e.g. Purchased from Agrivet Supply Store',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    if (errorMessage != null && errorMessage!.isNotEmpty) ...[
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(
-                          color: Colors.red.shade50,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Colors.red.shade200),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                errorMessage!,
-                                style: const TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton(
-                        onPressed: isSaving
-                            ? null
-                            : () async {
-                                final nameVal = itemNameController.text.trim();
-                                if (nameVal.isEmpty) {
-                                  setSheetState(() => errorMessage = 'Please enter an item name.');
-                                  return;
-                                }
-
-                                final parsedAmount = double.tryParse(amountController.text.trim());
-                                if (parsedAmount == null || parsedAmount < 0) {
-                                  setSheetState(() => errorMessage = 'Amount must be a number greater than or equal to 0.');
-                                  return;
-                                }
-
-                                setSheetState(() {
-                                  isSaving = true;
-                                  errorMessage = null;
-                                });
-
-                                final selectedFarmId = FarmService.instance.selectedFarmId;
-                                final item = OpexItem(
-                                  id: existingItem?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
-                                  farmId: existingItem?.farmId ?? selectedFarmId,
-                                  category: selectedCategory,
-                                  itemName: nameVal,
-                                  amount: parsedAmount,
-                                  date: selectedDate,
-                                  notes: notesController.text.trim(),
-                                );
-
-                                if (isEditing) {
-                                  await _opexService.updateOpexItem(item);
-                                } else {
-                                  await _opexService.addOpexItem(item);
-                                }
-
-                                if (sheetCtx.mounted) {
-                                  Navigator.pop(sheetCtx);
-                                }
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('✅ Expense ${isEditing ? "updated" : "saved"}.'),
-                                      backgroundColor: _darkGreen,
-                                      behavior: SnackBarBehavior.floating,
-                                    ),
-                                  );
-                                }
-                              },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _primaryGreen,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: isSaving
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                              )
-                            : Text(
-                                isEditing ? 'Save Changes' : 'Add Expense Item',
-                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
+  /// Adding uses the shared form with every category at once.
+  Future<void> _openExpenseSheet({required List<OpexListingEntry> entries, String? initialListingId}) async {
+    await showAddExpensesSheet(
+      context,
+      crops: () => [
+        for (final e in entries)
+          ExpenseCropOption(id: e.listingId, name: e.displayName, emoji: e.listing.cropEmoji),
+      ],
+      cropId: initialListingId,
+      onSaved: (count, total) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(count == 1 ? 'Expense added.' : '$count expenses added.'),
+          backgroundColor: _darkGreen,
+          behavior: SnackBarBehavior.floating,
+        ));
       },
     );
   }
 
-  void _showDeleteConfirmation(OpexItem item) {
-    showDialog(
+  /// Editing uses the same "Edit expense" form as the Crops tab (category,
+  /// amount, date, note) and saves through the same shared cache, so both
+  /// screens' totals update as soon as the server accepts the change.
+  Future<void> _openEditSheet(OpexListingEntry entry, ListingExpense expense) async {
+    final before = OpexExpense.fromListingExpense(expense);
+    final saved = await showEditExpenseSheet(
+      context,
+      expense: before,
+      cropName: '${entry.listing.cropEmoji} ${entry.displayName}',
+      save: (draft) => _source.updateExpense(entry.listingId, before, draft),
+    );
+    if (!saved || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Expense updated.'), backgroundColor: _darkGreen, behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  Future<void> _confirmDelete(OpexListingEntry entry, ListingExpense expense) async {
+    final tag = expense.tag.trim().isEmpty ? 'Untagged' : expense.tag.trim();
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete Expense Item?', style: TextStyle(fontWeight: FontWeight.bold)),
-        content: Text('Are you sure you want to delete "${item.itemName}" (${_formatCurrency(item.amount)})?'),
+        title: const Text('Delete this expense?', style: TextStyle(fontWeight: FontWeight.bold)),
+        content: Text(
+          '"$tag" (${_peso.format(expense.amount)}) will be removed from ${entry.displayName}. This can\'t be undone.',
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await _opexService.deleteOpexItem(item.id);
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Item deleted.'),
-                    backgroundColor: Colors.redAccent,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
-            },
-            child: const Text('Delete', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deletingExpenseIds.add(expense.id));
+    final result = await _service.deleteExpense(entry.listingId, expense.id);
+    if (!mounted) return;
+    setState(() => _deletingExpenseIds.remove(expense.id));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.message.isNotEmpty
+              ? result.message
+              : (result.success ? 'Expense deleted.' : 'Couldn\'t delete the expense. Please try again.'),
+        ),
+        backgroundColor: result.success ? _darkGreen : Colors.red.shade700,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  // --- Build ----------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([_service, FarmService.instance]),
+      builder: (context, _) {
+        final all = _service.entries;
+        final visible = _visibleEntries(all);
+        final canAdd = _service.hasLoaded && visible.isNotEmpty;
+
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Expenses & Profit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            backgroundColor: Colors.white,
+            foregroundColor: Colors.black87,
+            elevation: 0.5,
+          ),
+          floatingActionButton: canAdd
+              ? FloatingActionButton.extended(
+                  onPressed: () => _openExpenseSheet(entries: visible),
+                  backgroundColor: _primaryGreen,
+                  foregroundColor: Colors.white,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add expense', style: TextStyle(fontWeight: FontWeight.bold)),
+                )
+              : null,
+          body: RefreshIndicator(
+            color: _primaryGreen,
+            onRefresh: _service.refresh,
+            child: _buildBody(all, visible),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBody(List<OpexListingEntry> all, List<OpexListingEntry> visible) {
+    final listingsError = _service.listingsError;
+
+    if (all.isEmpty) {
+      if (listingsError != null && !_service.isLoadingListings) {
+        return _ScrollableMessage(
+          icon: Icons.cloud_off_outlined,
+          title: 'Couldn\'t load your crops',
+          message: listingsError,
+          actionLabel: 'Try again',
+          onAction: _service.refresh,
+          isError: true,
+        );
+      }
+      if (!_service.hasLoaded || _service.isLoadingListings) {
+        return const _ScrollableLoading();
+      }
+      return _ScrollableMessage(
+        icon: Icons.receipt_long_outlined,
+        title: 'No crops published yet',
+        message: 'Expenses are tracked per crop listing. Publish a crop first '
+            '(Home > Add Crop), then come back to log its seeds, fertilizer, '
+            'labor and other costs.',
+        actionLabel: 'Back to Home',
+        onAction: () => Navigator.of(context).maybePop(),
+      );
+    }
+
+    final farmIds = _farmIds(all);
+    final children = <Widget>[
+      if (_service.isLoadingListings)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 12),
+          child: LinearProgressIndicator(minHeight: 2, color: _primaryGreen, backgroundColor: _lightGreenBg),
+        ),
+      if (listingsError != null) _buildRefreshErrorBanner(listingsError),
+      if (farmIds.length > 1 || _farmFilter != null) _buildFarmFilter(farmIds),
+    ];
+
+    if (visible.isEmpty) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 8),
+          child: Column(
+            children: [
+              const Icon(Icons.agriculture_outlined, size: 52, color: _primaryGreen),
+              const SizedBox(height: 12),
+              Text(
+                'No crops on ${_farmLabel(_farmFilter!)}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Publish a crop for this farm, or look at all your farms.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey),
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton(
+                onPressed: () => setState(() => _farmFilter = null),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _darkGreen,
+                  side: const BorderSide(color: _primaryGreen),
+                ),
+                child: const Text('Show all farms'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else {
+      final summary = OpexSummary.of(visible);
+      final expandByDefault = visible.length <= 2;
+      children.addAll([
+        _buildSummaryCard(summary),
+        const SizedBox(height: 16),
+        _buildBreakdownCard(visible, summary),
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            // Expanded: with a large Font Size the title wraps instead of overflowing.
+            const Expanded(child: Text('EXPENSES BY CROP', style: _sectionLabel)),
+            const SizedBox(width: 8),
+            Text(_crops(visible.length), style: const TextStyle(fontSize: 12, color: Colors.grey)),
+          ],
+        ),
+        const SizedBox(height: 10),
+        for (final entry in visible) _buildListingCard(entry, visible, expandByDefault),
+        if (_service.mayHaveMoreListings)
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text(
+              'Totals cover the first ${OpexService.listingsLimit} crop listings loaded. '
+              'Listings beyond that are not included.',
+              style: TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic),
+            ),
+          ),
+      ]);
+    }
+
+    // Room for the floating "Add expense" button.
+    children.add(const SizedBox(height: 88));
+
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: children,
+    );
+  }
+
+  Widget _buildRefreshErrorBanner(String message) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+      decoration: BoxDecoration(
+        color: Colors.red.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.red.shade100),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_off_outlined, color: Colors.red.shade400, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Couldn\'t refresh your crops. Showing the last loaded data. $message',
+              style: TextStyle(fontSize: 12, color: Colors.red.shade800),
+            ),
+          ),
+          TextButton(
+            onPressed: _service.isLoadingListings ? null : _service.refresh,
+            child: const Text('Retry'),
           ),
         ],
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: Listenable.merge([_opexService, FarmService.instance]),
-      builder: (context, _) {
-        final selectedFarmId = FarmService.instance.selectedFarmId;
-        final totalOpex = _opexService.getTotalOpex(farmId: selectedFarmId);
-        final grossRevenue = _calculateGrossRevenue(selectedFarmId);
-        final netProfit = grossRevenue - totalOpex;
-
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text(
-              'OPEX & Financials',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.black87,
-            elevation: 0.5,
+  Widget _buildFarmFilter(List<int> farmIds) {
+    Widget chip(String label, int? farmId) {
+      final selected = _farmFilter == farmId;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          label: Text(label),
+          selected: selected,
+          onSelected: (_) => setState(() => _farmFilter = farmId),
+          selectedColor: _lightGreenBg,
+          side: BorderSide(color: selected ? _primaryGreen : Colors.grey.shade300),
+          labelStyle: TextStyle(
+            color: selected ? _darkGreen : Colors.black87,
+            fontWeight: selected ? FontWeight.bold : FontWeight.normal,
           ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // FINANCIAL SUMMARY CARD (A, B, B-A)
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: _primaryGreen.withValues(alpha: 0.3), width: 1.5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: _primaryGreen.withValues(alpha: 0.08),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'TOTAL OPEX (A)',
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                _formatCurrency(totalOpex),
-                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.redAccent),
-                              ),
-                            ],
-                          ),
-                          Container(height: 32, width: 1, color: Colors.grey.shade200),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              const Text(
-                                'GROSS REVENUE (B)',
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                _formatCurrency(grossRevenue),
-                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.blue.shade700),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'NET PROFIT (B - A):',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87),
-                          ),
-                          Text(
-                            _formatCurrency(netProfit),
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: netProfit >= 0 ? _darkGreen : Colors.red,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
+          checkmarkColor: _darkGreen,
+        ),
+      );
+    }
 
-                const Text(
-                  'EXPENSE CATEGORIES',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _darkGreen, letterSpacing: 0.8),
-                ),
-                const SizedBox(height: 10),
-
-                // 3 CATEGORY ACCORDIONS
-                ...OpexCategory.values.map((category) {
-                  return _buildCategoryExpansionTile(category, selectedFarmId);
-                }),
-              ],
-            ),
-          ),
-        );
-      },
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            chip('All farms', null),
+            for (final id in farmIds) chip(_farmLabel(id), id),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _buildCategoryExpansionTile(OpexCategory category, int? selectedFarmId) {
-    final subtotal = _opexService.getSubtotalForCategory(category, farmId: selectedFarmId);
-    final categoryItems = _opexService
-        .getItemsForFarm(selectedFarmId)
-        .where((i) => i.category == category)
-        .toList();
+  // --- Summary --------------------------------------------------------------
+
+  Widget _buildSummaryCard(OpexSummary s) {
+    final ready = !s.isLoading;
+    // Profit and margin would be inflated if some costs or revenue were
+    // missing, so they are only shown when every crop loaded.
+    final complete = s.isComplete;
+    final profit = s.estimatedProfit;
+    final margin = s.marginPercent;
+    final done = s.listingCount - s.loadingCount;
+    final noExpensesLoaded = s.expensesCountedCount == 0 && s.expensesMissingCount > 0;
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _primaryGreen.withValues(alpha: 0.3), width: 1.5),
+        boxShadow: [
+          BoxShadow(color: _primaryGreen.withValues(alpha: 0.08), blurRadius: 10, offset: const Offset(0, 4)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              // A Wrap: with a large Font Size the tag drops under the title
+              // instead of overflowing.
+              const Expanded(
+                flex: 2,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('PROFIT ESTIMATE', style: _sectionLabel),
+                    _Tag(label: 'Estimate', color: _darkGreen, background: _lightGreenBg),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  _farmFilter == null ? 'All farms' : _farmLabel(_farmFilter!),
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _Metric(
+                  label: 'TOTAL EXPENSES',
+                  value: ready && !noExpensesLoaded ? _peso.format(s.totalExpenses) : '—',
+                  color: Colors.red.shade600,
+                ),
+              ),
+              Container(
+                height: 36,
+                width: 1,
+                margin: const EdgeInsets.symmetric(horizontal: 12),
+                color: Colors.grey.shade200,
+              ),
+              Expanded(
+                child: _Metric(
+                  label: 'EXPECTED REVENUE',
+                  value: ready ? _peso.format(s.expectedRevenue) : '—',
+                  color: Colors.blue.shade700,
+                  alignEnd: true,
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 24),
+          Row(
+            children: [
+              Expanded(
+                child: _Metric(
+                  label: 'ESTIMATED PROFIT',
+                  value: complete ? _peso.format(profit) : '—',
+                  color: !complete ? Colors.grey : (profit >= 0 ? _darkGreen : Colors.red),
+                  large: true,
+                ),
+              ),
+              _Metric(
+                label: 'MARGIN',
+                value: complete && margin != null ? '${margin.toStringAsFixed(1)}%' : '—',
+                color: complete && margin != null && margin < 0 ? Colors.red : Colors.black87,
+                alignEnd: true,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (!ready) ...[
+            LinearProgressIndicator(
+              value: s.listingCount == 0 ? null : done / s.listingCount,
+              minHeight: 4,
+              color: _primaryGreen,
+              backgroundColor: _lightGreenBg,
+              borderRadius: BorderRadius.circular(2),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Loading expenses for crop $done of ${s.listingCount}…',
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ] else
+            ..._summaryNotes(s),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _summaryNotes(OpexSummary s) {
+    final notes = <(String, bool)>[];
+
+    final basis = <String>[
+      if (s.expectedHarvestBasisCount > 0) 'expected harvest × price for ${_crops(s.expectedHarvestBasisCount)}',
+      if (s.stockBasisCount > 0)
+        'available stock × price for ${_crops(s.stockBasisCount)} without an expected harvest',
+    ];
+    if (basis.isNotEmpty) notes.add(('Revenue basis: ${basis.join('; ')}.', false));
+    if (s.noBasisCount > 0) {
+      notes.add((
+        '${_crops(s.noBasisCount)} ${s.noBasisCount == 1 ? 'has' : 'have'} no expected harvest, stock or price yet, '
+            'so ${s.noBasisCount == 1 ? 'it adds' : 'they add'} no revenue.',
+        false,
+      ));
+    }
+    if (s.expensesMissingCount > 0) {
+      notes.add((
+        'Expenses for ${_crops(s.expensesMissingCount)} couldn\'t be loaded and are not included, '
+            'so profit can\'t be estimated yet. '
+            'Use Retry on ${s.expensesMissingCount == 1 ? 'that crop' : 'those crops'} below.',
+        true,
+      ));
+    }
+    if (s.unknownBasisCount > 0) {
+      notes.add((
+        'The expected harvest for ${_crops(s.unknownBasisCount)} couldn\'t be loaded, so '
+            '${s.unknownBasisCount == 1 ? 'its' : 'their'} revenue is not included and profit can\'t be '
+            'estimated yet. Use Retry on ${s.unknownBasisCount == 1 ? 'that crop' : 'those crops'} below.',
+        true,
+      ));
+    }
+    if (s.isComplete && s.expensesCountedCount > 0 && s.expenseLineCount == 0) {
+      notes.add(('No expenses logged yet, so profit equals expected revenue. Add your costs for a real estimate.', false));
+    }
+    notes.add(('Estimate only: actual harvest, sales and prices may differ.', false));
+
+    return [
+      for (final (text, isWarning) in notes)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                isWarning ? Icons.warning_amber_rounded : Icons.info_outline,
+                size: 14,
+                color: isWarning ? Colors.orange.shade800 : Colors.grey,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(fontSize: 12, color: isWarning ? Colors.orange.shade900 : Colors.grey.shade700),
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  // --- Breakdown ------------------------------------------------------------
+
+  Widget _buildBreakdownCard(List<OpexListingEntry> visible, OpexSummary s) {
+    final tags = OpexTagTotal.breakdown(visible);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('WHERE THE MONEY GOES', style: _sectionLabel),
+          const SizedBox(height: 2),
+          Text(
+            tags.isEmpty
+                ? 'Spending by tag'
+                : 'Spending by tag across ${_crops(s.expensesCountedCount)}',
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          const SizedBox(height: 12),
+          if (tags.isEmpty)
+            Text(
+              s.isLoading
+                  ? 'Loading expenses…'
+                  : (s.expensesCountedCount == 0 ? 'Expenses couldn\'t be loaded.' : 'No expenses logged yet.'),
+              style: const TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic),
+            )
+          else
+            for (final tag in tags) _TagBar(total: tag),
+        ],
+      ),
+    );
+  }
+
+  // --- Listing cards --------------------------------------------------------
+
+  Widget _buildListingCard(OpexListingEntry e, List<OpexListingEntry> pickable, bool expandByDefault) {
+    final total = e.totalExpenses;
+    final profit = e.estimatedProfit;
+
+    final String subtitle;
+    if (total == null) {
+      subtitle = e.isLoading ? 'Loading expenses…' : 'Expenses not loaded';
+    } else {
+      subtitle = 'Expenses ${_peso.format(total)}'
+          '${profit != null ? ' · Est. profit ${_peso.format(profit)}' : ''}';
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: e.hasError ? Colors.red.shade100 : Colors.grey.shade200),
       ),
-      child: ExpansionTile(
-        initiallyExpanded: true,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        collapsedShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: const BoxDecoration(
-            color: _lightGreenBg,
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(Icons.receipt_long, color: _darkGreen, size: 20),
-        ),
-        title: Text(
-          category.displayName,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-        ),
-        subtitle: Text(
-          'Subtotal: ${_formatCurrency(subtotal)}',
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _darkGreen),
-        ),
+      child: Column(
         children: [
-          const Divider(height: 1),
-          if (categoryItems.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Text(
-                'No expenses logged under ${category.displayName} yet.',
-                style: const TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic),
+          ExpansionTile(
+            key: PageStorageKey<String>('opex-listing-${e.listingId}'),
+            initiallyExpanded: expandByDefault,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            collapsedShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            iconColor: _darkGreen,
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            leading: Container(
+              width: 40,
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: e.listing.cropIcon.color.withValues(alpha: 0.12), shape: BoxShape.circle),
+              child: Text(e.listing.cropEmoji, style: const TextStyle(fontSize: 20)),
+            ),
+            title: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    e.displayName,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                ),
+                if (!e.listing.isActive) ...[
+                  const SizedBox(width: 6),
+                  _Tag(label: 'Hidden', color: Colors.grey.shade700, background: Colors.grey.shade200),
+                ],
+              ],
+            ),
+            subtitle: Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: total == null ? Colors.grey : _darkGreen,
+              ),
+            ),
+            children: [
+              const Divider(height: 1),
+              if (e.isLoading)
+                const LinearProgressIndicator(minHeight: 2, color: _primaryGreen, backgroundColor: _lightGreenBg),
+              const SizedBox(height: 12),
+              ..._buildListingFigures(e),
+              const SizedBox(height: 14),
+              const Text('EXPENSE LINES', style: _metricLabel),
+              const SizedBox(height: 4),
+              ..._buildExpenseLines(e),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _openExpenseSheet(entries: pickable, initialListingId: e.listingId),
+                  icon: const Icon(Icons.add, size: 16, color: _darkGreen),
+                  label: const Text(
+                    'Add expense to this crop',
+                    style: TextStyle(color: _darkGreen, fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: _primaryGreen),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (e.hasError) _buildInlineError(e),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildListingFigures(OpexListingEntry e) {
+    final price = e.listing.pricePerKg;
+    final revenue = e.expectedRevenue;
+    final profit = e.estimatedProfit;
+    final quantity = e.basisQuantityKg;
+
+    final String revenueCaption;
+    switch (e.revenueBasis) {
+      case RevenueBasis.expectedHarvest:
+        revenueCaption = '${_kg(quantity!)} expected harvest × ${_peso.format(price)}/kg';
+      case RevenueBasis.availableStock:
+        revenueCaption = '${_kg(quantity!)} in stock × ${_peso.format(price)}/kg (no expected harvest set)';
+      case RevenueBasis.unknown:
+        revenueCaption = e.isLoading
+            ? 'Loading the expected harvest…'
+            : 'Couldn\'t load the expected harvest. Use Retry below.';
+      case RevenueBasis.none:
+        revenueCaption = price <= 0
+            ? 'Set a price per kg on this listing.'
+            : 'Set the expected harvest in the crop calendar, or add stock.';
+    }
+
+    final String profitCaption;
+    if (profit != null) {
+      profitCaption = 'Expected revenue − expenses';
+    } else if (e.totalExpenses == null) {
+      profitCaption = e.isLoading ? 'Waiting for expenses…' : 'Expenses couldn\'t be loaded.';
+    } else if (e.revenueBasis == RevenueBasis.unknown) {
+      profitCaption = e.isLoading ? 'Waiting for the expected harvest…' : 'Expected harvest couldn\'t be loaded.';
+    } else {
+      profitCaption = 'Needs an expected revenue.';
+    }
+
+    final pricing = e.pricing;
+    final String suggestedValue;
+    final String suggestedCaption;
+    if (pricing != null && pricing.suggestedPricePerKg != null) {
+      suggestedValue = '${_peso.format(pricing.suggestedPricePerKg)}/kg';
+      suggestedCaption = 'From your expenses, expected harvest and '
+          '${_peso.format(pricing.markupPerKg)}/kg profit (markup). You sell at ${_peso.format(price)}/kg.';
+    } else if (pricing != null) {
+      suggestedValue = 'Not available';
+      suggestedCaption = pricing.unavailableExplanation ?? 'The server gave no suggested price.';
+    } else if (e.pricingError != null) {
+      suggestedValue = 'Couldn\'t load';
+      suggestedCaption = 'Use Retry below.';
+    } else {
+      suggestedValue = '…';
+      suggestedCaption = 'Loading pricing…';
+    }
+
+    return [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _Figure(
+              label: 'EXPECTED REVENUE',
+              value: revenue != null
+                  ? _peso.format(revenue)
+                  : (e.revenueBasis == RevenueBasis.unknown ? '—' : 'Not set'),
+              caption: revenueCaption,
+              color: revenue != null ? Colors.blue.shade700 : Colors.grey,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _Figure(
+              label: 'EST. PROFIT',
+              value: profit != null ? _peso.format(profit) : '—',
+              caption: profitCaption,
+              color: profit == null ? Colors.grey : (profit >= 0 ? _darkGreen : Colors.red),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 10),
+      _Figure(
+        label: 'SUGGESTED PRICE',
+        value: suggestedValue,
+        caption: suggestedCaption,
+        color: pricing?.suggestedPricePerKg != null ? Colors.black87 : Colors.grey,
+      ),
+    ];
+  }
+
+  List<Widget> _buildExpenseLines(OpexListingEntry e) {
+    final expenses = e.expenses;
+    if (expenses == null) {
+      return [
+        Text(
+          e.isLoading ? 'Loading…' : 'Couldn\'t load this crop\'s expenses.',
+          style: const TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic),
+        ),
+      ];
+    }
+    if (expenses.isEmpty) {
+      return const [
+        Text(
+          'No expenses logged for this crop yet.',
+          style: TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic),
+        ),
+      ];
+    }
+
+    // Newest first; undated lines last.
+    final sorted = [...expenses]
+      ..sort((a, b) {
+        final da = a.expenseDate;
+        final db = b.expenseDate;
+        if (da == null && db == null) return b.id.compareTo(a.id);
+        if (da == null) return 1;
+        if (db == null) return -1;
+        final byDate = db.compareTo(da);
+        return byDate != 0 ? byDate : b.id.compareTo(a.id);
+      });
+
+    return [
+      for (final expense in sorted) _buildExpenseRow(e, expense),
+    ];
+  }
+
+  Widget _buildExpenseRow(OpexListingEntry e, ListingExpense expense) {
+    final deleting = _deletingExpenseIds.contains(expense.id);
+    final tag = expense.tag.trim().isEmpty ? 'Untagged' : expense.tag.trim();
+    final date = expense.expenseDate;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          const Icon(Icons.receipt_outlined, size: 18, color: Colors.grey),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(tag, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                Text(
+                  date != null ? _dateFormat.format(date) : 'No date',
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            _peso.format(expense.amount),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+          ),
+          if (deleting)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 22),
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.redAccent),
               ),
             )
+          else ...[
+            IconButton(
+              tooltip: 'Edit expense',
+              icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.blueAccent),
+              onPressed: () => _openEditSheet(e, expense),
+            ),
+            IconButton(
+              tooltip: 'Delete expense',
+              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
+              onPressed: () => _confirmDelete(e, expense),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInlineError(OpexListingEntry e) {
+    final errors = <(String, String)>[
+      if (e.expensesError != null) ('Expenses', e.expensesError!),
+      if (e.pricingError != null) ('Pricing', e.pricingError!),
+      if (e.calendarError != null) ('Calendar', e.calendarError!),
+    ];
+    final distinct = errors.map((x) => x.$2).toSet();
+    final text = distinct.length == 1 ? distinct.first : errors.map((x) => '${x.$1}: ${x.$2}').join('\n');
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+      decoration: BoxDecoration(
+        color: Colors.red.shade50,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(15)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, size: 18, color: Colors.red.shade400),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: Colors.red.shade800))),
+          if (e.isLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 18),
+              child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+            )
           else
-            ...categoryItems.map((item) {
-              return ListTile(
-                dense: true,
-                title: Text(item.itemName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                subtitle: Text(
-                  '${_formatDate(item.date)}${item.notes.isNotEmpty ? " • ${item.notes}" : ""}',
-                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+            TextButton(
+              onPressed: () => _service.retryListing(e.listingId),
+              child: const Text('Retry'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// --- Small widgets ------------------------------------------------------------
+
+class _Metric extends StatelessWidget {
+  const _Metric({
+    required this.label,
+    required this.value,
+    required this.color,
+    this.alignEnd = false,
+    this.large = false,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+  final bool alignEnd;
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        Text(label, style: _metricLabel),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            style: TextStyle(
+              fontSize: large ? 20 : 17,
+              fontWeight: large ? FontWeight.w900 : FontWeight.bold,
+              color: color,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Figure extends StatelessWidget {
+  const _Figure({required this.label, required this.value, required this.caption, required this.color});
+
+  final String label;
+  final String value;
+  final String caption;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: _metricLabel),
+        const SizedBox(height: 2),
+        Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
+        const SizedBox(height: 2),
+        Text(caption, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+      ],
+    );
+  }
+}
+
+class _Tag extends StatelessWidget {
+  const _Tag({required this.label, required this.color, required this.background});
+
+  final String label;
+  final Color color;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(10)),
+      child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
+    );
+  }
+}
+
+class _TagBar extends StatelessWidget {
+  const _TagBar({required this.total});
+
+  final OpexTagTotal total;
+
+  @override
+  Widget build(BuildContext context) {
+    final percent = total.share * 100;
+    final percentText = percent > 0 && percent < 10 ? percent.toStringAsFixed(1) : percent.toStringAsFixed(0);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  total.count > 1 ? '${total.label} (${total.count})' : total.label,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _formatCurrency(item.amount),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.blueAccent),
-                      onPressed: () => _showAddEditOpexSheet(existingItem: item),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
-                      onPressed: () => _showDeleteConfirmation(item),
-                    ),
-                  ],
+              ),
+              Text(_peso.format(total.amount), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+              SizedBox(
+                width: 52,
+                child: Text(
+                  '$percentText%',
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
-              );
-            }),
-          Padding(
-            padding: const EdgeInsets.all(12.0),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
             child: SizedBox(
+              height: 8,
               width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => _showAddEditOpexSheet(defaultCategory: category),
-                icon: const Icon(Icons.add, size: 16, color: _darkGreen),
-                label: Text('Add Item to ${category.displayName}', style: const TextStyle(color: _darkGreen, fontSize: 12, fontWeight: FontWeight.bold)),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: _primaryGreen),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              child: DecoratedBox(
+                decoration: const BoxDecoration(color: _lightGreenBg),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: total.share.clamp(0.0, 1.0),
+                    heightFactor: 1,
+                    child: const DecoratedBox(decoration: BoxDecoration(color: _primaryGreen)),
+                  ),
                 ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScrollableLoading extends StatelessWidget {
+  const _ScrollableLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: const [
+        SizedBox(height: 160),
+        Center(child: CircularProgressIndicator(color: _primaryGreen)),
+        SizedBox(height: 16),
+        Center(child: Text('Loading your crops and expenses…', style: TextStyle(color: Colors.grey))),
+      ],
+    );
+  }
+}
+
+/// Full-screen message that still supports pull-to-refresh.
+class _ScrollableMessage extends StatelessWidget {
+  const _ScrollableMessage({
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.actionLabel,
+    required this.onAction,
+    this.isError = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final String actionLabel;
+  final VoidCallback onAction;
+  final bool isError;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(24),
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: (constraints.maxHeight - 48).clamp(0.0, double.infinity)),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 56, color: isError ? Colors.red.shade300 : _primaryGreen),
+                  const SizedBox(height: 16),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)),
+                  const SizedBox(height: 20),
+                  ElevatedButton.icon(
+                    onPressed: onAction,
+                    icon: Icon(isError ? Icons.refresh : Icons.home_outlined),
+                    label: Text(actionLabel),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _primaryGreen,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

@@ -1,8 +1,12 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../models/buyer_farmer_profile.dart';
+import '../models/buyer_marketplace_models.dart' show StagePhoto;
 import 'api_constants.dart';
+import 'api_errors.dart';
 import 'auth_service.dart';
+import 'buyer_farmer_service.dart';
 import 'farm_service.dart';
 
 class CropData {
@@ -38,6 +42,50 @@ class CropData {
   // False when growthStage is the 'Vegetative Growth' placeholder.
   bool hasGrowthStage;
 
+  /// Stock the buyer can order, in kg (price is per kg). Defaults to
+  /// [stockQuantity]; the marketplace parser reads `available_stock_kg`.
+  double availableKg;
+
+  /// False when the marketplace listing carried no stock field at all, so
+  /// the buyer UI says "Stock not set" instead of claiming "Sold out".
+  bool hasAvailableKg;
+
+  /// Id of the farmer user who owns the listing, when the backend sends it.
+  String? farmerId;
+
+  /// Harvest quantity the farmer expects (crop calendar), when set.
+  double? expectedQuantityKg;
+
+  // --- Buyer view of the farmer and the crop calendar (marketplace only) ---
+
+  /// The farmer passed FTH verification. The buyer feed only sends a
+  /// farmer id for verified farmers, so a [farmerId] also means verified.
+  bool farmerVerified;
+
+  /// Public photo of the farmer, if the backend ever sends one.
+  String? farmerPhotoUrl;
+
+  /// Photo of the farm the crop grows on.
+  String? farmPhotoUrl;
+
+  /// Start of land preparation, from the crop calendar.
+  DateTime? landPreparationDate;
+
+  /// Last day of the harvest window, when the calendar has one.
+  DateTime? harvestEndDate;
+
+  /// Date of the farmer's latest growth-stage update (photo).
+  DateTime? growthStageUpdatedOn;
+
+  /// The crop type ("Peanut") when [name] is the farmer's own listing title.
+  String? cropTypeName;
+
+  /// The farmer's growth-stage photos, oldest first.
+  List<StagePhoto> stagePhotos;
+
+  /// Crop calendar id of a marketplace listing (buyer orders point at it).
+  String? calendarId;
+
   CropData({
     required this.id,
     this.cropId,
@@ -64,7 +112,6 @@ class CropData {
     this.photoUrl,
     this.hasPlantingDate = true,
     this.hasHarvestDate = true,
-    this.hasGrowthStage = true,
   });
 
   double get totalOpex => seedsCost + fertilizerCost + laborCost + irrigationMiscCost;
@@ -101,6 +148,10 @@ class CropService {
   static final List<CropData> _savedCrops = [];
   static List<String> _cropTypes = [];
   static final Map<String, int> _cropTypeIdByName = {};
+
+  /// The last crop type list the server sent; its ids are in
+  /// [_cropTypeIdByName]. Kept so a failed reload doesn't lose it.
+  static List<String> _serverCropTypes = [];
   static int? _primaryFarmId;
   static final Map<String, ({double seeds, double fert, double labor, double irri})> _persistentOpexCache = {};
 
@@ -163,26 +214,29 @@ class CropService {
 
     try {
       final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.cropTypesEndpoint}');
-      final response = await http
-          .get(
-        url,
-        headers: AuthService.authenticatedHeaders,
-      )
-          .timeout(const Duration(seconds: 10));
+      // sendAuthorized renews the 15-minute login token when it has run out.
+      final response = await AuthService.sendAuthorized(
+        () => http.get(url, headers: AuthService.authenticatedHeaders),
+      ).timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
         final List data = decoded is List ? decoded : (decoded['results'] ?? []);
 
         final fetchedTypes = <String>[];
+        final seen = <String>{};
         _cropTypeIdByName.clear();
+        // Same list object, so it always matches the ids being filled in.
+        _serverCropTypes = fetchedTypes;
 
         for (var item in data) {
           if (item is Map<String, dynamic>) {
             final String name = (item['name'] ?? item['crop_name'] ?? item['title'] ?? '').toString().trim();
             final int? id = int.tryParse((item['id'] ?? item['crop_type_id'] ?? item['pk'])?.toString() ?? '');
 
-            if (name.isNotEmpty) {
+            // Crop type names are not unique on the server. Keep the first of
+            // any duplicates: a dropdown can't show the same value twice.
+            if (name.isNotEmpty && seen.add(name.toLowerCase())) {
               fetchedTypes.add(name);
               if (id != null) {
                 _cropTypeIdByName[name.toLowerCase()] = id;
@@ -200,6 +254,15 @@ class CropService {
       debugPrint('❌ fetchCropTypes error: $e');
     }
 
+    // A failed reload (timeout, 500, 401) keeps the last server list, whose
+    // ids are still known. Without one, no name has an id, so the publish
+    // sheet shows "Couldn't load crop types" with Try again instead of a
+    // few built-in names that happen to match old ids.
+    if (_serverCropTypes.isNotEmpty) {
+      _cropTypes = _serverCropTypes;
+      return _cropTypes;
+    }
+    _cropTypeIdByName.clear();
     _cropTypes = defaultFallback;
     return _cropTypes;
   }
@@ -216,12 +279,9 @@ class CropService {
     for (final endpoint in endpoints) {
       try {
         final url = Uri.parse('${ApiConstants.baseUrl}$endpoint');
-        final response = await http
-            .get(
-          url,
-          headers: AuthService.authenticatedHeaders,
-        )
-            .timeout(const Duration(seconds: 10));
+        final response = await AuthService.sendAuthorized(
+          () => http.get(url, headers: AuthService.authenticatedHeaders),
+        ).timeout(const Duration(seconds: 10));
 
         if (response.statusCode == 200 || response.statusCode == 201) {
           final decoded = jsonDecode(response.body);
@@ -266,13 +326,9 @@ class CropService {
     final payload = _toListingJson(crop, farmId: farmId, cropTypeId: cropTypeId);
 
     try {
-      final response = await http
-          .post(
-        url,
-        headers: AuthService.authenticatedHeaders,
-        body: jsonEncode(payload),
-      )
-          .timeout(const Duration(seconds: 15));
+      final response = await AuthService.sendAuthorized(
+        () => http.post(url, headers: AuthService.authenticatedHeaders, body: jsonEncode(payload)),
+      ).timeout(const Duration(seconds: 15));
 
       Map<String, dynamic>? resData;
       try {
@@ -293,17 +349,10 @@ class CropService {
         crop.isSynced = false;
         _savedCrops.add(crop);
 
-        String detail = response.body;
-        if (resData != null) {
-          detail = resData['detail']?.toString() ??
-              resData['error']?.toString() ??
-              resData['message']?.toString() ??
-              resData.entries.map((e) => '${e.key}: ${e.value}').join(' | ');
-        }
         return CropSubmissionResult(
           success: false,
           statusCode: response.statusCode,
-          message: 'Server Notice: $detail',
+          message: ApiErrors.fromResponse(response, 'Couldn\'t save ${crop.name}.'),
           responseData: resData,
         );
       }
@@ -311,175 +360,21 @@ class CropService {
       debugPrint('❌ POST Listings Exception: $e');
       crop.isSynced = false;
       _savedCrops.add(crop);
-      return CropSubmissionResult(
-        success: false,
-        statusCode: 0,
-        message: 'Could not reach server. Please check your connection and try again.',
-      );
+      return CropSubmissionResult(success: false, statusCode: 0, message: ApiErrors.fromException(e));
     }
   }
 
-  static Future<CropSubmissionResult> updateCrop(CropData crop) async {
-    final farmId = crop.farmId ??
-        FarmService.instance.selectedFarmId ??
-        _primaryFarmId ??
-        await fetchPrimaryFarmId();
-    final cropTypeId = crop.cropTypeId ?? getCropTypeId(crop.name);
-
-    if (crop.totalOpex > 0) {
-      cacheOpex(crop.id, seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
-      cacheOpex(crop.name, seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
-      cacheOpex('${crop.name}_${crop.batchNumber}', seeds: crop.seedsCost, fert: crop.fertilizerCost, labor: crop.laborCost, irri: crop.irrigationMiscCost);
-    }
-
-    final payload = _toListingJson(crop, farmId: farmId, cropTypeId: cropTypeId);
-    final targetId = crop.listingId ?? crop.cropId ?? crop.id;
-
-    final endpointsToTry = [
-      '${ApiConstants.baseUrl}${ApiConstants.cropsEndpoint}$targetId/',
-      '${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$targetId/',
-    ];
-
-    debugPrint('--- [UPDATING CROP IN BACKEND] ---');
-    debugPrint('Target ID: $targetId | Payload: ${jsonEncode(payload)}');
-
-    for (final urlStr in endpointsToTry) {
-      try {
-        final url = Uri.parse(urlStr);
-        var response = await http
-            .patch(
-              url,
-              headers: AuthService.authenticatedHeaders,
-              body: jsonEncode(payload),
-            )
-            .timeout(const Duration(seconds: 15));
-
-        debugPrint('PATCH $urlStr Status Code: ${response.statusCode}');
-        debugPrint('PATCH $urlStr Response Body: ${response.body}');
-
-        if (response.statusCode == 405) {
-          debugPrint('HTTP 405 on PATCH. Retrying with PUT $urlStr...');
-          response = await http
-              .put(
-                url,
-                headers: AuthService.authenticatedHeaders,
-                body: jsonEncode(payload),
-              )
-              .timeout(const Duration(seconds: 15));
-
-          debugPrint('PUT $urlStr Status Code: ${response.statusCode}');
-          debugPrint('PUT $urlStr Response Body: ${response.body}');
-        }
-
-        Map<String, dynamic>? resData;
-        try {
-          final decoded = jsonDecode(response.body);
-          if (decoded is Map<String, dynamic>) resData = decoded;
-        } catch (_) {}
-
-        if (response.statusCode == 200 || response.statusCode == 201 || response.statusCode == 204) {
-          await loadCrops();
-          await FarmService.instance.fetchFarms();
-          return CropSubmissionResult(
-            success: true,
-            statusCode: response.statusCode,
-            message: '${crop.name} updated successfully.',
-            responseData: resData,
-          );
-        }
-      } catch (e) {
-        debugPrint('❌ PATCH/PUT Exception on $urlStr: $e');
-      }
-    }
-
-    // Local update fallback if server PATCH/PUT returns error
-    final index = _savedCrops.indexWhere((c) => c.id == crop.id || c.cropId == crop.cropId || c.listingId == crop.listingId);
-    if (index != -1) {
-      _savedCrops[index] = crop;
-    } else {
-      _savedCrops.add(crop);
-    }
-
-    return CropSubmissionResult(
-      success: true,
-      statusCode: 200,
-      message: '${crop.name} updated locally.',
-    );
-  }
-
-  static Future<({bool success, String message})> deleteCrop(String id, {String? cropId, String? listingId}) async {
-    _savedCrops.removeWhere((crop) => crop.id == id || crop.cropId == id || crop.listingId == id);
-
-    final idsToTry = <String>{
-      if (id.isNotEmpty) id,
-      if (cropId != null && cropId.isNotEmpty) cropId,
-      if (listingId != null && listingId.isNotEmpty) listingId,
-    };
-
-    bool anySuccess = false;
-
-    for (final targetId in idsToTry) {
-      final urlsToTry = [
-        '${ApiConstants.baseUrl}${ApiConstants.cropsEndpoint}$targetId/',
-        '${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$targetId/',
-        '${ApiConstants.baseUrl}${ApiConstants.cropsEndpoint}$targetId/delete/',
-        '${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$targetId/delete/',
-      ];
-
-      for (final urlStr in urlsToTry) {
-        try {
-          final url = Uri.parse(urlStr);
-
-          final isPostAction = urlStr.endsWith('/delete/');
-          final response = isPostAction
-              ? await http
-                  .post(
-                    url,
-                    headers: AuthService.authenticatedHeaders,
-                    body: jsonEncode({'is_active': false, 'status': 'deleted', 'is_deleted': true}),
-                  )
-                  .timeout(const Duration(seconds: 8))
-              : await http
-                  .delete(
-                    url,
-                    headers: AuthService.authenticatedHeaders,
-                  )
-                  .timeout(const Duration(seconds: 8));
-
-          if (response.statusCode == 200 || response.statusCode == 204 || response.statusCode == 404) {
-            anySuccess = true;
-          }
-        } catch (e) {
-          debugPrint('❌ Deletion attempt error on $urlStr: $e');
-        }
-      }
-
-      try {
-        for (final baseEndpoint in [ApiConstants.cropsEndpoint, ApiConstants.listingsEndpoint]) {
-          final patchUrl = Uri.parse('${ApiConstants.baseUrl}$baseEndpoint$targetId/');
-          final patchResponse = await http
-              .patch(
-                patchUrl,
-                headers: AuthService.authenticatedHeaders,
-                body: jsonEncode({'is_active': false, 'status': 'deleted', 'is_deleted': true}),
-              )
-              .timeout(const Duration(seconds: 8));
-
-          if (patchResponse.statusCode == 200 || patchResponse.statusCode == 201 || patchResponse.statusCode == 204) {
-            anySuccess = true;
-          }
-        }
-      } catch (_) {}
-    }
-
-    await loadCrops();
-    await FarmService.instance.fetchFarms();
-
-    return (
-      success: true,
-      message: anySuccess ? 'Crop deleted from backend database.' : 'Crop removed from inventory.',
-    );
-  }
+  // No updateCrop either: a listing is edited with
+  // FarmerService.updateListingWithMessage and its calendar with
+  // ListingManagementService.updateCalendar.
+  //
+  // No deleteCrop: the server has no route that deletes a listing or crop
+  // (FarmerListingDetailView only has PATCH). The old helper guessed URLs and
+  // counted a 404 as "deleted", so it could report a delete that never
+  // happened. To take a crop off the market the farmer turns off "Visible to
+  // buyers" in the crop sheet. When the backend adds
+  // DELETE /api/farmers/listings/<id>/, add a "Remove listing" action there
+  // that confirms first, then refreshes Home, the Crops tab and Expenses.
 
   static CropData _fromJson(Map<String, dynamic> json) {
     final String rawCropId = (json['crop_id'] ?? json['id'] ?? '').toString();
@@ -650,11 +545,12 @@ class CropService {
 
     while (next != null && page < 20) {
       page++;
+      final Uri pageUrl = next;
       final http.Response response;
       try {
-        response = await http
-            .get(next, headers: AuthService.authenticatedHeaders)
-            .timeout(const Duration(seconds: 30));
+        response = await AuthService.sendAuthorized(
+          () => http.get(pageUrl, headers: AuthService.authenticatedHeaders).timeout(const Duration(seconds: 30)),
+        );
       } catch (e) {
         debugPrint('❌ Marketplace listings request failed: $e');
         throw const MarketplaceException(
@@ -674,45 +570,523 @@ class CropService {
         throw MarketplaceException('Could not load listings (HTTP ${response.statusCode}).');
       }
 
-      final decoded = jsonDecode(response.body);
-      final List items = decoded is List
-          ? decoded
-          : (decoded['results'] ?? decoded['listings'] ?? decoded['data'] ?? decoded['crops'] ?? []) as List;
-
-      if (page == 1 && items.isNotEmpty) {
-        // Shape of one item, to help adjust field mapping if needed.
-        debugPrint('Marketplace listing sample: ${jsonEncode(items.first)}');
+      final dynamic decoded;
+      try {
+        decoded = jsonDecode(response.body);
+      } catch (_) {
+        throw const MarketplaceException('The server sent an unreadable listings response. Pull down to retry.');
       }
+      final dynamic rawItems = decoded is List
+          ? decoded
+          : (decoded is Map
+              ? (decoded['results'] ?? decoded['listings'] ?? decoded['data'] ?? decoded['crops'])
+              : null);
+      if (rawItems is! List) {
+        // An unknown shape is a failure, not "no listings".
+        debugPrint('Unexpected marketplace listings body: ${response.body}');
+        throw const MarketplaceException(
+          'The server sent a listings response this app could not read. Pull down to retry.',
+        );
+      }
+      final List items = rawItems;
+
+      // Raw response, to check which farmer / farm / calendar keys the
+      // backend really sends (debug builds only).
+      debugPrintLong('[Listings] raw page $page (${items.length} items)', response.body);
 
       for (final item in items) {
-        if (item is Map<String, dynamic>) {
-          final parsed = _fromJson(_flattenListing(item));
-          if (!listings.any((l) => l.id == parsed.id)) listings.add(parsed);
-        }
+        if (item is! Map<String, dynamic>) continue;
+        // Inactive listings are not for sale.
+        if (item['is_active'] == false) continue;
+        final parsed = _marketplaceListingFromJson(item);
+        debugPrint('[Listings] #${parsed.listingId} "${parsed.name}" '
+            'farmer: id=${parsed.farmerId} name=${parsed.farmerName} verified=${parsed.farmerVerified} | '
+            'farm: ${parsed.farmName} @ ${parsed.farmLocation} | '
+            'calendar: planting=${parsed.hasPlantingDate ? _day(parsed.plantingDate) : '-'} '
+            'harvest=${parsed.hasHarvestDate ? _day(parsed.harvestDate) : '-'} '
+            'stage="${parsed.growthStage}" photos=${parsed.stagePhotos.length} | '
+            'keys sent: ${item.keys.join(',')}');
+        final duplicate = parsed.listingId != null
+            ? listings.any((l) => l.listingId == parsed.listingId)
+            : listings.any((l) => l.id == parsed.id);
+        if (!duplicate) listings.add(parsed);
       }
 
-      final nextUrl = decoded is Map ? decoded['next']?.toString() : null;
-      next = (nextUrl != null && nextUrl.isNotEmpty) ? Uri.parse(nextUrl) : null;
+      final nextUrl = decoded is Map ? _nonEmpty(decoded['next']) : null;
+      next = nextUrl == null ? null : Uri.parse(ApiConstants.baseUrl).resolve(nextUrl);
     }
 
-    listings.sort((a, b) => a.harvestDate.compareTo(b.harvestDate));
+    await _enrichMarketplaceListings(listings);
+
+    listings.sort((a, b) {
+      // Dated crops first, by harvest date; undated ones keep server order.
+      if (a.hasHarvestDate != b.hasHarvestDate) return a.hasHarvestDate ? -1 : 1;
+      if (!a.hasHarvestDate) return 0;
+      return a.harvestDate.compareTo(b.harvestDate);
+    });
+    _lastMarketplaceListings = List.unmodifiable(listings);
+    marketplaceFeedVersion.value++;
     return listings;
   }
 
-  /// Lifts nested crop / calendar objects to the top level so [_fromJson]
-  /// finds their fields. Keys already on the listing win.
-  static Map<String, dynamic> _flattenListing(Map<String, dynamic> item) {
-    final merged = <String, dynamic>{};
-    for (final key in const ['crop', 'calendar', 'crop_calendar', 'schedule']) {
-      final nested = item[key];
-      if (nested is Map<String, dynamic>) {
-        merged.addAll(nested);
-      } else if (nested is List && nested.isNotEmpty && nested.first is Map<String, dynamic>) {
-        merged.addAll(nested.first as Map<String, dynamic>);
+  /// Fills in missing farmer names, farm locations and harvest dates from
+  /// `GET /api/businesses/farmers/<id>/` when the listings feed left them out.
+  /// Failures or missing endpoints (404/405) are ignored so the feed still loads.
+  static Future<void> _enrichMarketplaceListings(List<CropData> listings) async {
+    final idsToFetch = <String>{};
+    for (final crop in listings) {
+      final id = crop.farmerId?.trim();
+      if (id == null || id.isEmpty) continue;
+      if (crop.farmerName == null || crop.farmLocation == null || !crop.hasHarvestDate) {
+        idsToFetch.add(id);
       }
     }
-    merged.addAll(item);
+    if (idsToFetch.isEmpty) return;
+
+    final ids = idsToFetch.toList();
+    const batchSize = 6;
+    for (var i = 0; i < ids.length; i += batchSize) {
+      final batch = ids.sublist(i, i + batchSize > ids.length ? ids.length : i + batchSize);
+      final profiles = await Future.wait(
+        batch.map((id) async {
+          try {
+            return await BuyerFarmerService.loadProfile(id);
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+      for (final profile in profiles) {
+        if (profile != null) mergeFarmerProfile(listings, profile);
+      }
+    }
+  }
+
+  /// Copies missing farmer, farm and calendar details from [profile] onto
+  /// matching [listings]. Returns true if any listing was updated.
+  static bool mergeFarmerProfile(List<CropData> listings, FarmerPublicProfile profile) {
+    var updated = false;
+    final byListingId = <String, CropData>{};
+    final byCalendarId = <String, CropData>{};
+    for (final pCrop in profile.listings) {
+      if (pCrop.listingId != null) byListingId[pCrop.listingId!] = pCrop;
+      if (pCrop.calendarId != null) byCalendarId[pCrop.calendarId!] = pCrop;
+    }
+
+    for (final crop in listings) {
+      if (crop.farmerId != profile.farmerId) continue;
+
+      if (crop.farmerName == null && profile.name != null) {
+        crop.farmerName = profile.name;
+        updated = true;
+      }
+      if (crop.farmerPhotoUrl == null && profile.photoUrl != null) {
+        crop.farmerPhotoUrl = profile.photoUrl;
+        updated = true;
+      }
+      if (profile.fromServer && crop.farmerVerified != profile.isVerified) {
+        crop.farmerVerified = profile.isVerified;
+        updated = true;
+      }
+
+      final match = (crop.listingId != null ? byListingId[crop.listingId!] : null) ??
+          (crop.calendarId != null ? byCalendarId[crop.calendarId!] : null);
+
+      if (match != null) {
+        if (crop.farmName == null && match.farmName != null) {
+          crop.farmName = match.farmName;
+          updated = true;
+        }
+        if (crop.farmLocation == null && match.farmLocation != null) {
+          crop.farmLocation = match.farmLocation;
+          updated = true;
+        }
+        if (crop.farmPhotoUrl == null && match.farmPhotoUrl != null) {
+          crop.farmPhotoUrl = match.farmPhotoUrl;
+          updated = true;
+        }
+        if (!crop.hasHarvestDate && match.hasHarvestDate) {
+          crop.hasHarvestDate = true;
+          crop.harvestDate = match.harvestDate;
+          updated = true;
+        }
+        if (crop.harvestEndDate == null && match.harvestEndDate != null) {
+          crop.harvestEndDate = match.harvestEndDate;
+          updated = true;
+        }
+        if (crop.harvestPeriod.isEmpty && match.harvestPeriod.isNotEmpty) {
+          crop.harvestPeriod = match.harvestPeriod;
+          updated = true;
+        }
+        if (!crop.hasPlantingDate && match.hasPlantingDate) {
+          crop.hasPlantingDate = true;
+          crop.plantingDate = match.plantingDate;
+          updated = true;
+        }
+        if (crop.landPreparationDate == null && match.landPreparationDate != null) {
+          crop.landPreparationDate = match.landPreparationDate;
+          updated = true;
+        }
+        if (crop.expectedQuantityKg == null && match.expectedQuantityKg != null) {
+          crop.expectedQuantityKg = match.expectedQuantityKg;
+          updated = true;
+        }
+        if (crop.growthStage.isEmpty && match.growthStage.isNotEmpty) {
+          crop.growthStage = match.growthStage;
+          crop.growthStageUpdatedOn ??= match.growthStageUpdatedOn;
+          updated = true;
+        }
+        if (crop.stagePhotos.isEmpty && match.stagePhotos.isNotEmpty) {
+          crop.stagePhotos = match.stagePhotos;
+          updated = true;
+        }
+      }
+
+      if (crop.farmLocation == null && profile.location != null) {
+        crop.farmLocation = profile.location;
+        updated = true;
+      }
+      if (crop.farmName == null && profile.farms.isNotEmpty && profile.farms.first.name != null) {
+        crop.farmName = profile.farms.first.name;
+        updated = true;
+      }
+      if (crop.farmPhotoUrl == null && profile.farms.isNotEmpty && profile.farms.first.photoUrl != null) {
+        crop.farmPhotoUrl = profile.farms.first.photoUrl;
+        updated = true;
+      }
+    }
+    return updated;
+  }
+
+  /// Merges [profile] into [lastMarketplaceListings] and notifies listeners
+  /// if any listing gained new details (e.g. harvest dates or location).
+  static void applyProfileToLastListings(FarmerPublicProfile profile) {
+    if (_lastMarketplaceListings.isEmpty) return;
+    if (mergeFarmerProfile(_lastMarketplaceListings, profile)) {
+      marketplaceFeedVersion.value++;
+    }
+  }
+
+  /// Goes up after every successful [loadMarketplaceListings], so a screen
+  /// can pick up a reload started somewhere else (e.g. the farmer profile).
+  static final ValueNotifier<int> marketplaceFeedVersion = ValueNotifier<int>(0);
+
+  static List<CropData> _lastMarketplaceListings = const [];
+
+  /// The listings from the last successful [loadMarketplaceListings], e.g.
+  /// to show a farmer's other crops without another request.
+  static List<CropData> get lastMarketplaceListings => _lastMarketplaceListings;
+
+  /// Parses one listing from the buyer feed (also used for the listings
+  /// inside a farmer's public profile).
+  static CropData parseMarketplaceListing(Map<String, dynamic> item) => _marketplaceListingFromJson(item);
+
+  /// debugPrint for long bodies: Android's log cuts lines at ~4 KB, so the
+  /// text goes out in numbered chunks. Debug builds only.
+  static void debugPrintLong(String label, String text, {int chunk = 900}) {
+    if (!kDebugMode) return;
+    final parts = (text.length / chunk).ceil().clamp(1, 1 << 20);
+    for (var i = 0; i < parts; i++) {
+      final end = (i + 1) * chunk;
+      debugPrint('$label [${i + 1}/$parts] ${text.substring(i * chunk, end > text.length ? text.length : end)}');
+    }
+  }
+
+  static String _day(DateTime d) => d.toIso8601String().split('T').first;
+
+  /// Parses one buyer-feed listing. Identity, stock and calendar fields are
+  /// read here (not through the farmer-side [_fromJson] fallbacks) so that
+  /// the cart and orders always point at the real listing and never show an
+  /// estimated yield or a placeholder date as if the farmer had entered it.
+  static CropData _marketplaceListingFromJson(Map<String, dynamic> item) {
+    // Listing primary key comes from the RAW item, before flattening can let
+    // a nested crop/calendar "id" overwrite it.
+    final String? listingId = _nonEmpty(item['listing_id'] ?? item['id']);
+    final Map<String, dynamic>? nestedCrop = _mapOf(item['crop']);
+    final String? cropId = _nonEmpty(item['crop_id']) ??
+        _nonEmpty(nestedCrop?['crop_id'] ?? nestedCrop?['id']) ??
+        (item['crop'] is Map ? null : _nonEmpty(item['crop']));
+
+    final flat = _flattenListing(item);
+    final crop = _fromJson(flat);
+
+    if (listingId != null) {
+      crop.listingId = listingId;
+      crop.id = listingId;
+    } else {
+      crop.listingId = null;
+    }
+    crop.cropId = cropId;
+    crop.farmerId = _parseFarmerId(item);
+
+    // Stock in kg, from stock fields only (listing keys win over a nested
+    // crop's); never the estimated yield.
+    final stock = _firstDouble(flat, const [
+      'available_stock_kg',
+      'available_kg',
+      'available_stock',
+      'stock_kg',
+      'available_quantity_kg',
+      'available_quantity',
+      'stock_quantity',
+      'stock',
+    ]);
+    crop.hasAvailableKg = stock != null;
+    crop.availableKg = (stock == null || stock < 0) ? 0 : stock;
+    crop.stockQuantity = crop.availableKg.floor();
+
+    // Calendar: the farmer-side calendar uses planting_start / harvesting_*.
+    // Exact dates are checked before expected_harvest_month so a month string
+    // never shadows an exact day when both are present.
+    final DateTime? harvest = _firstDay(flat, const [
+          'harvesting_start',
+          'expected_harvest_date',
+          'harvest_date',
+          'harvest_start',
+          'harvest_start_date',
+          'harvesting_start_date',
+          'estimated_harvest_date',
+          'estimated_harvest_start',
+          'expected_harvest_start',
+        ]) ??
+        _parseMonth(flat['expected_harvest_month'], _nonEmpty(flat['harvest_period'])) ??
+        _firstDay(flat, const [
+          'harvesting_end',
+          'harvest_end_date',
+          'harvest_end',
+          'harvesting_end_date',
+          'estimated_harvest_end',
+          'expected_harvest_end',
+        ]);
+    final DateTime? planting = _firstDay(flat, const [
+      'planting_start',
+      'planting_date',
+      'planting_start_date',
+      'planted_date',
+      'planted_on',
+    ]);
+
+    crop.hasHarvestDate = harvest != null;
+    if (harvest != null) crop.harvestDate = harvest;
+    crop.hasPlantingDate = planting != null;
+    if (planting != null) crop.plantingDate = planting;
+
+    crop.harvestPeriod = _nonEmpty(flat['harvest_period']) ?? '';
+    crop.expectedQuantityKg = _firstDouble(flat, const ['expected_quantity_kg', 'expected_yield_kg']);
+
+    // Rest of the calendar (nested "calendar" keys are flattened above).
+    crop.landPreparationDate = _firstDay(flat, const [
+      'land_preparation_start',
+      'land_preparation_date',
+      'land_prep_start',
+      'land_prep_date',
+    ]);
+    final harvestEnd = _firstDay(flat, const [
+      'harvesting_end',
+      'harvest_end_date',
+      'harvest_end',
+      'harvesting_end_date',
+      'estimated_harvest_end',
+      'expected_harvest_end',
+    ]);
+    crop.harvestEndDate = (harvest != null && harvestEnd != null && harvestEnd.isAfter(harvest)) ? harvestEnd : null;
+
+    // Farmer and farm. "farmer": {farmer_id, first_name, last_name,
+    // is_verified, photo_url} and "farm": {farm_name, address: {barangay,
+    // municipality_city, province}, photo_url}; name and location are read
+    // by _fromJson.
+    final farmer = _mapOf(item['farmer']);
+    final farm = _farmOf(item);
+    // Today the feed sends a farmer id only for verified farmers, so an id
+    // means verified, unless the server says otherwise.
+    final verified = farmer?['is_verified'] ?? farmer?['verified'] ?? item['farmer_verified'] ?? item['is_verified_farmer'];
+    crop.farmerVerified = verified != null ? _isTrue(verified) : crop.farmerId != null;
+    crop.farmerPhotoUrl = _absoluteUrl(_nonEmpty(farmer?['photo_url'] ?? farmer?['profile_photo_url'] ?? item['farmer_photo_url']));
+    crop.farmPhotoUrl = _absoluteUrl(_nonEmpty(farm?['photo_url'] ?? item['farm_photo_url']));
+
+    // Growth stage: what the backend says, else the farmer's latest
+    // growth-stage photo (the feed already includes those).
+    crop.stagePhotos = _parseStagePhotos(item['stage_photos'] ?? nestedCrop?['stage_photos']);
+    final latest = crop.stagePhotos.isEmpty ? null : crop.stagePhotos.last;
+    crop.growthStage = _nonEmpty(flat['growth_stage_label']) ??
+        _nonEmpty(flat['growth_stage'] ?? flat['current_stage'] ?? flat['stage']) ??
+        latest?.stageLabel ??
+        '';
+    crop.growthStageUpdatedOn = _parseDay(flat['growth_stage_updated_on']) ?? _parseDay(latest?.takenOn);
+    crop.cropTypeName = _nonEmpty(item['crop_name'] ?? nestedCrop?['crop_name']);
+    crop.calendarId = _nonEmpty(item['calendar_id']) ?? _nestedCalendarId(item);
+    return crop;
+  }
+
+  static const List<String> _calendarKeys = [
+    'calendar',
+    'crop_calendar',
+    'crop_calendars',
+    'calendars',
+    'listing_calendar',
+    'schedule',
+    'harvest_schedule',
+  ];
+
+  /// calendar_id (or id) of a nested calendar, under the same keys
+  /// [_flattenListing] lifts the dates from.
+  static String? _nestedCalendarId(Map<String, dynamic> item) {
+    final nestedCrop = _mapOf(item['crop']);
+    for (final src in [item, ?nestedCrop]) {
+      for (final key in _calendarKeys) {
+        var nested = src[key];
+        if (nested is List && nested.isNotEmpty) nested = nested.first;
+        if (nested is Map) {
+          final id = _nonEmpty(nested['calendar_id'] ?? nested['id']);
+          if (id != null) return id;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// First valid date parsed from [keys] in [json].
+  static DateTime? _firstDay(Map<String, dynamic> json, List<String> keys) {
+    for (final key in keys) {
+      final parsed = _parseDay(json[key]);
+      if (parsed != null) return parsed;
+    }
+    return null;
+  }
+
+  /// The listing with [listingId], else the one on crop calendar
+  /// [calendarId], from the last loaded feed. Null when it isn't there.
+  static CropData? lastListingFor({Object? listingId, Object? calendarId}) {
+    if (listingId != null) {
+      for (final crop in _lastMarketplaceListings) {
+        if (crop.listingId == '$listingId') return crop;
+      }
+    }
+    if (calendarId != null) {
+      for (final crop in _lastMarketplaceListings) {
+        if (crop.calendarId == '$calendarId') return crop;
+      }
+    }
+    return null;
+  }
+
+  /// Stage photos sorted oldest first (by taken_on; undated ones first).
+  static List<StagePhoto> _parseStagePhotos(dynamic raw) {
+    if (raw is! List) return <StagePhoto>[];
+    final photos = <StagePhoto>[
+      for (final p in raw)
+        if (p is Map) StagePhoto.fromJson(Map<String, dynamic>.from(p)),
+    ];
+    final withUrls = [
+      for (final p in photos)
+        StagePhoto(
+          id: p.id,
+          stage: p.stage,
+          stageLabel: p.stageLabel,
+          takenOn: p.takenOn,
+          caption: p.caption,
+          photoUrl: _absoluteUrl(p.photoUrl),
+        ),
+    ];
+    DateTime key(StagePhoto p) => _parseDay(p.takenOn) ?? DateTime(1900);
+    withUrls.sort((a, b) => key(a).compareTo(key(b)));
+    return withUrls;
+  }
+
+  static bool _isTrue(dynamic v) => v == true || v == 1 || v?.toString().toLowerCase() == 'true';
+
+  /// Absolute URL for a backend media path ("/media/x.jpg" -> full URL).
+  static String? absoluteMediaUrl(String? raw) => _absoluteUrl(raw);
+
+  static String? _absoluteUrl(String? raw) {
+    if (raw == null) return null;
+    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+    return '${ApiConstants.baseUrl}${raw.startsWith('/') ? '' : '/'}$raw';
+  }
+
+  static void _mergeNonEmpty(Map<String, dynamic> target, Map source) {
+    source.forEach((rawKey, value) {
+      if (rawKey == null) return;
+      final key = rawKey.toString();
+      if (value == null) return;
+      if (value is String && value.trim().isEmpty) return;
+      target[key] = value;
+    });
+  }
+
+  /// Lifts nested crop / calendar objects to the top level so [_fromJson]
+  /// finds their fields. Top-level non-null values win, and null/empty
+  /// outer placeholders never wipe out nested dates.
+  static Map<String, dynamic> _flattenListing(Map<String, dynamic> item) {
+    final merged = <String, dynamic>{};
+
+    void liftNested(dynamic nested) {
+      if (nested is Map) {
+        _mergeNonEmpty(merged, nested);
+      } else if (nested is List && nested.isNotEmpty && nested.first is Map) {
+        _mergeNonEmpty(merged, nested.first as Map);
+      }
+    }
+
+    final nestedCrop = item['crop'];
+    if (nestedCrop is Map) {
+      _mergeNonEmpty(merged, nestedCrop);
+      for (final key in _calendarKeys) {
+        liftNested(nestedCrop[key]);
+      }
+    } else {
+      liftNested(nestedCrop);
+    }
+
+    for (final key in _calendarKeys) {
+      liftNested(item[key]);
+    }
+    _mergeNonEmpty(merged, item);
     return merged;
+  }
+
+  static String? _parseFarmerId(Map<String, dynamic> item) {
+    final direct = _nonEmpty(item['farmer_id'] ?? item['farmer_user_id']);
+    if (direct != null) return direct;
+    final farmer = _mapOf(item['farmer']);
+    if (farmer != null) return _nonEmpty(farmer['farmer_id'] ?? farmer['user_id'] ?? farmer['id']);
+    final farmFarmer = _mapOf(_mapOf(item['farm'])?['farmer']);
+    if (farmFarmer != null) return _nonEmpty(farmFarmer['farmer_id'] ?? farmFarmer['user_id'] ?? farmFarmer['id']);
+    // "farmer": 12 (a plain numeric id).
+    final raw = _nonEmpty(item['farmer']);
+    return (raw != null && int.tryParse(raw) != null) ? raw : null;
+  }
+
+  static double? _firstDouble(Map<String, dynamic> json, List<String> keys) {
+    for (final key in keys) {
+      final v = json[key];
+      if (v == null) continue;
+      final d = v is num ? v.toDouble() : double.tryParse(v.toString().trim());
+      if (d != null && d.isFinite) return d;
+    }
+    return null;
+  }
+
+  static DateTime? _parseDay(dynamic v) {
+    final s = _nonEmpty(v);
+    if (s == null) return null;
+    final d = DateTime.tryParse(s);
+    return d == null ? null : DateTime(d.year, d.month, d.day);
+  }
+
+  /// "YYYY-MM" plus an optional "Early/Mid/Late Month" period.
+  static DateTime? _parseMonth(dynamic v, String? period) {
+    final s = _nonEmpty(v);
+    if (s == null) return null;
+    final match = RegExp(r'^(\d{4})-(\d{1,2})$').firstMatch(s);
+    if (match == null) return _parseDay(s);
+    final y = int.parse(match.group(1)!);
+    final m = int.parse(match.group(2)!);
+    if (m < 1 || m > 12) return null;
+    var day = 15;
+    if (period != null && period.contains('Early')) day = 5;
+    if (period != null && period.contains('Late')) day = 25;
+    return DateTime(y, m, day);
   }
 
   static String? _nonEmpty(dynamic v) {
@@ -726,6 +1100,8 @@ class CropService {
   static String? _parseFarmerName(Map<String, dynamic> json) {
     final direct = _nonEmpty(json['farmer_name'] ?? json['farmer_full_name'] ?? json['seller_name'] ?? json['owner_name']);
     if (direct != null) return direct;
+    final flatName = '${_nonEmpty(json['farmer_first_name']) ?? ''} ${_nonEmpty(json['farmer_last_name']) ?? ''}'.trim();
+    if (flatName.isNotEmpty) return flatName;
 
     final farmer = _mapOf(json['farmer']) ?? _mapOf(json['seller']) ?? _mapOf(json['owner']) ?? _mapOf(_mapOf(json['farm'])?['farmer']);
     if (farmer != null) {
@@ -742,24 +1118,59 @@ class CropService {
     return (raw != null && int.tryParse(raw) == null) ? raw : null;
   }
 
+  /// The listing's farm: "farm" / "farm_obj", or the farm inside "farmer"
+  /// (the /api/farmers/me/ shape: farmer.farm.address).
+  static Map<String, dynamic>? _farmOf(Map<String, dynamic> json) =>
+      _mapOf(json['farm']) ?? _mapOf(json['farm_obj']) ?? _mapOf(_mapOf(json['farmer'])?['farm']);
+
   static String? _parseFarmName(Map<String, dynamic> json) {
-    final farm = _mapOf(json['farm']) ?? _mapOf(json['farm_obj']);
+    final farm = _farmOf(json);
     return _nonEmpty(json['farm_name']) ?? _nonEmpty(farm?['farm_name'] ?? farm?['name']);
   }
 
+  /// Where the farm is, as buyers may see it. Only barangay, town and
+  /// province are used: a free-text "address" can hold the street, so it
+  /// is never shown. A plain "farm_location" text is the server's own
+  /// public label and is used as is.
   static String? _parseFarmLocation(Map<String, dynamic> json) {
-    final direct = _nonEmpty(json['farm_location'] ?? json['location'] ?? json['address']);
-    if (direct != null) return direct;
+    return _nonEmpty(json['farm_location']) ??
+        publicPlace(_farmOf(json)) ??
+        publicPlace(json['farm_address']) ??
+        publicPlace(json);
+  }
 
-    final src = _mapOf(json['farm']) ?? _mapOf(json['farm_obj']) ?? json;
-    final parts = <String>[
-      if (_nonEmpty(src['barangay'] ?? src['baranggay']) != null) 'Brgy. ${_nonEmpty(src['barangay'] ?? src['baranggay'])}',
-      if (_nonEmpty(src['municipality_city'] ?? src['municipality'] ?? src['city']) != null)
-        _nonEmpty(src['municipality_city'] ?? src['municipality'] ?? src['city'])!,
-      if (_nonEmpty(src['province']) != null) _nonEmpty(src['province'])!,
-    ];
-    if (parts.isNotEmpty) return parts.join(', ');
-    return _nonEmpty(src['location'] ?? src['address']);
+  /// "Brgy. Balucuc, Apalit, Pampanga" from an address map, for buyers:
+  /// never the street or GPS. The parts come from [raw] itself or from its
+  /// nested "address" / "farm_location" / "location" object (the farm
+  /// endpoints send `{"farm_id": 44, "address": {"barangay": ...,
+  /// "municipality_city": ..., "province": ...}}`). The object with the most
+  /// parts wins, so parts of two different addresses are never mixed.
+  static String? publicPlace(dynamic raw) {
+    if (raw is! Map) return null;
+    String? part(Map m, List<String> keys) {
+      for (final k in keys) {
+        final v = _nonEmpty(m[k]);
+        if (v != null && v.toLowerCase() != 'null') return v;
+      }
+      return null;
+    }
+
+    String? best;
+    var bestCount = 0;
+    for (final src in [raw['address'], raw['farm_location'], raw['location'], raw]) {
+      if (src is! Map) continue;
+      final barangay = part(src, const ['barangay', 'baranggay']);
+      final parts = <String>[
+        if (barangay != null) 'Brgy. $barangay',
+        ?part(src, const ['municipality_city', 'city_municipality', 'municipality', 'city']),
+        ?part(src, const ['province']),
+      ];
+      if (parts.length > bestCount) {
+        best = parts.join(', ');
+        bestCount = parts.length;
+      }
+    }
+    return best;
   }
 
   static String? _parsePhotoUrl(Map<String, dynamic> json) {

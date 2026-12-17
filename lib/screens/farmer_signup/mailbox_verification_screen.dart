@@ -1,19 +1,36 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
+import '../../providers/farmer_registration_provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/registration_service.dart';
+import '../../widgets/help_sheet.dart';
+import '../../widgets/sign_up_back_guard.dart';
+import '../authentication_screen.dart';
 import 'approval_success_screen.dart';
+import 'request_code_button.dart';
 
 class MailboxVerificationScreen extends StatefulWidget {
   final bool isLogistics;
+  final bool isBusiness;
+
+  /// The mobile number used at sign-up. When it is missing or is not a
+  /// mobile number (for example the screen was opened from the login screen,
+  /// where only the username is typed), the screen asks for it.
   final String? phoneNumber;
   final String? email;
+
+  /// True when the screen was opened from the login screen (the account is
+  /// still waiting for its mailed code), not at the end of a sign-up.
+  final bool fromLogin;
 
   const MailboxVerificationScreen({
     super.key,
     this.isLogistics = false,
+    this.isBusiness = false,
     this.phoneNumber,
     this.email,
+    this.fromLogin = false,
   });
 
   @override
@@ -23,16 +40,24 @@ class MailboxVerificationScreen extends StatefulWidget {
 class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
   final List<TextEditingController> _otpControllers = List.generate(8, (index) => TextEditingController());
   final List<FocusNode> _focusNodes = List.generate(8, (index) => FocusNode());
+  final TextEditingController _phoneController = TextEditingController();
   bool _isLoading = false;
-  bool _isResending = false;
   String? _errorMessage;
 
   // Farmer Theme Colors (Green System)
   static const Color primaryGreen = Color(0xFF4CAF50);
   static const Color bannerGreen = Color(0xFF388E3C);
 
+  /// The code is looked up by mobile number, so when the number passed in is
+  /// not a mobile number the user types it here.
+  bool get _askPhone => !RegistrationService.isPhMobileNumber(widget.phoneNumber);
+
+  /// The mobile number to check the code against.
+  String get _phone => _askPhone ? _phoneController.text.trim() : widget.phoneNumber!.trim();
+
   @override
   void dispose() {
+    _phoneController.dispose();
     for (var controller in _otpControllers) {
       controller.dispose();
     }
@@ -66,32 +91,38 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
       });
       return;
     }
+    if (_askPhone && !RegistrationService.isPhMobileNumber(_phone)) {
+      setState(() {
+        _errorMessage = l10n?.translate('verify_phone_error') ??
+            'Please enter the mobile number you used at sign-up (for example 09171234567).';
+      });
+      return;
+    }
 
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
-    final targetIdentifier = widget.phoneNumber ?? widget.email;
+    final targetIdentifier = _phone.isNotEmpty ? _phone : widget.email;
 
-    // Strict backend verification against POST /api/farmers/verify-code/
+    // Backend verification against POST /api/farmers/verify-code/
+    // (or /api/businesses/verify-code/ for bulk buyers)
     final bool isCodeValid = await RegistrationService.verifyMailboxCode(
       code,
       identifier: targetIdentifier,
-      isBusiness: false,
+      isBusiness: widget.isBusiness,
     );
 
     if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (isCodeValid) {
-      // Route to login/approval transition ONLY when HTTP status is 200 and valid == true
-      Navigator.pushAndRemoveUntil(
+      // Route to login/approval transition ONLY when HTTP status is 200 and valid == true.
+      // The finished sign-up steps are closed, so Back there goes to the login screen.
+      AuthenticationScreen.showAfterSignUp(
         context,
-        MaterialPageRoute(
-          builder: (context) => const ApprovalSuccessScreen(isPendingReview: false),
-        ),
-        (route) => false,
+        const ApprovalSuccessScreen(isPendingReview: false),
       );
     } else {
       setState(() {
@@ -100,52 +131,72 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
     }
   }
 
-  Future<void> _handleResend() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final target = widget.phoneNumber ?? widget.email;
+  // The name typed in the "Request a new code?" dialog.
+  String _requestFirstName = '';
+  String _requestLastName = '';
 
-    if (target == null || target.isEmpty) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('No contact detail available for resending code.')),
-      );
-      return;
+  /// "Request a new code", step 1: confirm, and ask for the name. The server
+  /// finds the account by phone number and name. Right after a sign-up the
+  /// name is still in the sign-up form; from login the farmer types it.
+  Future<bool> _confirmNewCode() async {
+    if (_askPhone && !RegistrationService.isPhMobileNumber(_phone)) {
+      setState(() => _errorMessage = context.loc('verify_phone_error'));
+      return false;
     }
+    final signUp = Provider.of<FarmerRegistrationProvider>(context, listen: false).model;
+    final answer = await confirmNewCodeRequest(
+      context,
+      color: primaryGreen,
+      askName: true,
+      firstName: _requestFirstName.isNotEmpty ? _requestFirstName : signUp.firstName,
+      lastName: _requestLastName.isNotEmpty ? _requestLastName : signUp.lastName,
+    );
+    if (answer == null) return false;
+    _requestFirstName = answer.firstName;
+    _requestLastName = answer.lastName;
+    return true;
+  }
 
-    setState(() => _isResending = true);
-
-    final bool resent = await AuthService().sendOTP(target);
-
-    if (mounted) {
-      setState(() => _isResending = false);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(resent ? 'Verification code resent successfully.' : 'Failed to resend code. Please try again.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+  /// "Request a new code", step 2: asks the FTH team to review the account
+  /// again and mail a new code (POST /api/farmers/code-requests/). Nothing
+  /// is sent by SMS.
+  Future<AccountActionResult> _sendNewCodeRequest() {
+    return AuthService().requestFarmerCode(
+      phoneNumber: _phone,
+      firstName: _requestFirstName,
+      lastName: _requestLastName,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
 
-    return Scaffold(
+    // Back asks before a typed code is lost. It also works while the code is
+    // being checked (a slow server can take minutes): a late answer is ignored.
+    return SignUpBackGuard(
+      hasUnsavedInput: () => _otpControllers.any((c) => c.text.trim().isNotEmpty),
+      color: primaryGreen,
+      child: Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
+        // Opened from login there are no sign-up steps to count.
         title: Text(
-          '${l10n?.translate('step_x_of_y').replaceAll('{current}', '4').replaceAll('{total}', '5') ?? 'Step 4 of 5'} . ${l10n?.translate('step_farmers') ?? 'Farmers'}',
+          widget.fromLogin
+              ? (l10n?.translate('enter_verification_code') ?? 'Enter verification code')
+              : '${l10n?.translate('step_x_of_y').replaceAll('{current}', '4').replaceAll('{total}', '5') ?? 'Step 4 of 5'} . ${l10n?.translate('step_farmers') ?? 'Farmers'}',
           style: const TextStyle(color: primaryGreen, fontSize: 14, fontWeight: FontWeight.bold),
         ),
         actions: [
           TextButton(
-            onPressed: () {},
+            onPressed: () => showHelpSheet(context, topic: 'verification'),
             child: Text(l10n?.translate('help') ?? 'Help', style: const TextStyle(color: primaryGreen, fontWeight: FontWeight.bold)),
           ),
         ],
@@ -185,38 +236,49 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    l10n?.translate('mailbox_sub') ?? 'We have sent an 8-character verification code to verify your farmer registration.',
+                    widget.fromLogin
+                        ? (l10n?.translate('verify_from_login_note') ?? 'If your account is waiting for verification, enter the code we mailed you.')
+                        : (l10n?.translate('mailbox_sub') ?? 'After the FTH team reviews your registration, an 8-character verification code is mailed to your registered address. Enter it here when it arrives.'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white, fontSize: 13),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 40),
+            const SizedBox(height: 32),
 
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  l10n?.translate('enter_verification_code') ?? 'ENTER VERIFICATION CODE',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
-                ),
-                GestureDetector(
-                  onTap: _isResending ? null : _handleResend,
-                  child: _isResending
-                      ? const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2, color: primaryGreen))
-                      : Text(
-                          l10n?.translate('resend_otp') ?? 'Resend OTP',
-                          style: const TextStyle(color: primaryGreen, fontWeight: FontWeight.bold, fontSize: 12),
-                        ),
-                ),
-              ],
+            if (_askPhone) ...[
+              SignUpPhoneField(
+                controller: _phoneController,
+                color: primaryGreen,
+                onChanged: (_) => setState(() => _errorMessage = null),
+              ),
+              const SizedBox(height: 24),
+            ],
+
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                l10n?.translate('enter_verification_code') ?? 'ENTER VERIFICATION CODE',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
+              ),
             ),
             const SizedBox(height: 16),
 
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: List.generate(8, (index) => _buildOTPBox(index)),
+            // FittedBox: on a narrow phone the eight boxes shrink together
+            // instead of running off the screen.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (int index = 0; index < 8; index++)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 0.5),
+                      child: _buildOTPBox(index),
+                    ),
+                ],
+              ),
             ),
             const SizedBox(height: 24),
 
@@ -263,8 +325,15 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
                     ),
             ),
+            const SizedBox(height: 8),
+            RequestNewCodeButton(
+              color: primaryGreen,
+              onConfirm: _confirmNewCode,
+              onSend: _sendNewCodeRequest,
+            ),
           ],
         ),
+      ),
       ),
     );
   }

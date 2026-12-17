@@ -1,8 +1,229 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../services/crop_service.dart';
 import '../../utils/crop_icons.dart';
 import '../../utils/crop_status.dart';
-import '../authentication_screen.dart';
+import 'buyer_session.dart';
+
+/// Brand colours of the buyer screens.
+class BuyerColors {
+  BuyerColors._();
+
+  /// Accent orange (#F57C00): prices, links, buttons.
+  static const Color orange = Color(0xFFF57C00);
+
+  /// Cream (#FFF5E6): highlighted cards and backgrounds.
+  static const Color cream = Color(0xFFFFF5E6);
+
+  /// Soft border for cream cards.
+  static const Color creamBorder = Color(0xFFFFE0B2);
+
+  /// Green of the verified badge.
+  static const Color verified = Color(0xFF2E7D32);
+}
+
+/// Circular farmer photo with an initials avatar when there is none (or it
+/// fails to load).
+class FarmerAvatar extends StatelessWidget {
+  final String? photoUrl;
+  final String? name;
+  final double size;
+  final bool border;
+
+  const FarmerAvatar({super.key, this.photoUrl, this.name, this.size = 48, this.border = false});
+
+  static String initialsOf(String? name) {
+    final words = (name ?? '').trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) return '';
+    final first = words.first.characters.first;
+    final last = words.length > 1 ? words.last.characters.first : '';
+    return (first + last).toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final initials = initialsOf(name);
+    final fallback = Container(
+      color: BuyerColors.cream,
+      alignment: Alignment.center,
+      child: initials.isEmpty
+          ? Icon(Icons.person, size: size * 0.55, color: BuyerColors.orange)
+          : Text(
+              initials,
+              style: TextStyle(
+                color: BuyerColors.orange,
+                fontWeight: FontWeight.bold,
+                fontSize: size * 0.36,
+              ),
+            ),
+    );
+
+    final url = photoUrl;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: border ? Border.all(color: Colors.white, width: 3) : Border.all(color: BuyerColors.creamBorder),
+        boxShadow: border ? [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 8)] : null,
+      ),
+      child: ClipOval(
+        child: (url == null || url.isEmpty)
+            ? fallback
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                width: size,
+                height: size,
+                loadingBuilder: (context, child, progress) => progress == null ? child : fallback,
+                errorBuilder: (context, error, stackTrace) => fallback,
+              ),
+      ),
+    );
+  }
+}
+
+/// "Verified farmer" pill. [compact] shows only the check icon.
+class VerifiedBadge extends StatelessWidget {
+  final bool compact;
+  final String label;
+  const VerifiedBadge({super.key, this.compact = false, this.label = 'Verified'});
+
+  @override
+  Widget build(BuildContext context) {
+    if (compact) {
+      return const Tooltip(
+        message: 'Verified by FTH',
+        child: Icon(Icons.verified, size: 18, color: BuyerColors.verified),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: BuyerColors.verified.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.verified, size: 13, color: BuyerColors.verified),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(color: BuyerColors.verified, fontSize: 12, fontWeight: FontWeight.bold),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared number/date formats for the buyer screens.
+class BuyerFormat {
+  BuyerFormat._();
+
+  static final NumberFormat _peso = NumberFormat.currency(locale: 'en_US', symbol: '₱', decimalDigits: 2);
+  static final NumberFormat _kg = NumberFormat('#,##0.##', 'en_US');
+  static final DateFormat _date = DateFormat('MMM d, yyyy');
+
+  /// ₱1,234.50
+  static String peso(double value) => _peso.format(value);
+
+  /// 1,250.5 kg
+  static String kg(double value) => '${_kg.format(value)} kg';
+
+  /// 1,250.5 (no unit), for text fields.
+  static String kgNumber(double value) => _kg.format(value).replaceAll(',', '');
+
+  /// Dec 14, 2026
+  static String date(DateTime value) => _date.format(value);
+
+  /// Dec 14
+  static String shortDate(DateTime value) => _short.format(value);
+  static final DateFormat _short = DateFormat('MMM d');
+
+  /// "today", "in 3 days", "2 weeks ago" — rough, for buyers.
+  static String relativeDays(int days) {
+    if (days == 0) return 'today';
+    if (days == 1) return 'tomorrow';
+    if (days == -1) return 'yesterday';
+    final n = days.abs();
+    final String span;
+    if (n < 14) {
+      span = '$n days';
+    } else if (n < 60) {
+      span = '${(n / 7).round()} weeks';
+    } else {
+      span = '${(n / 30).round()} months';
+    }
+    return days > 0 ? 'in $span' : '$span ago';
+  }
+
+  static String pricePerKg(double price) => '${peso(price)}/kg';
+}
+
+/// Listings loaded after the buyer feed they were loaded with (e.g. by the
+/// farmer profile endpoint), mapped to that feed.
+final Expando<List<CropData>> _newerThanFeed = Expando<List<CropData>>();
+
+/// Marks [listings] as newer than the buyer feed loaded now, e.g. the
+/// listings of a farmer's profile. [newestListingCopy] keeps them until the
+/// feed is reloaded.
+void markNewerThanFeed(Iterable<CropData> listings) {
+  final feed = CropService.lastMarketplaceListings;
+  for (final crop in listings) {
+    _newerThanFeed[crop] = feed;
+  }
+}
+
+/// The newest copy of [crop]. Some screens reload the buyer feed
+/// ([CropService.lastMarketplaceListings]) without updating the screen a
+/// listing was opened from, so that screen's copy can have an old price or
+/// stock. Returns the feed's copy then, else [crop].
+CropData newestListingCopy(CropData crop) {
+  final id = crop.listingId;
+  if (id == null) return crop;
+  final feed = CropService.lastMarketplaceListings;
+  if (identical(_newerThanFeed[crop], feed)) return crop;
+  for (final other in feed) {
+    if (other.listingId == id) return other;
+  }
+  return crop;
+}
+
+/// Reloads the buyer feed quietly after something changed the stock on the
+/// server (an order placed or cancelled). The Browse and Farmers tabs, the
+/// crop page, the farmer profile and the cart pick up the new listings
+/// through [CropService.marketplaceFeedVersion]. A failure is only logged:
+/// the screens keep what they show, and pull to refresh shows the error.
+Future<void> reloadFeedAfterStockChange() async {
+  try {
+    await CropService.loadMarketplaceListings();
+  } catch (e) {
+    debugPrint('Reloading the listings after an order change failed: $e');
+  }
+}
+
+/// Pill for a listing that can't be ordered ("Sold out", "Stock not set").
+class UnavailableBadge extends StatelessWidget {
+  final String label;
+  const UnavailableBadge({super.key, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label.toUpperCase(),
+        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.4),
+      ),
+    );
+  }
+}
 
 /// Farmer-uploaded crop photo, or the crop's icon when there is none.
 class CropPhoto extends StatelessWidget {
@@ -35,7 +256,8 @@ class _IconFallback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = CropIcons.cropIconFor(crop.name);
+    // The crop type ("Peanut") first, then the farmer's own listing title.
+    final icon = CropIcons.cropIconForAny([crop.cropTypeName, crop.name]);
     return Container(
       width: double.infinity,
       height: double.infinity,
@@ -46,31 +268,54 @@ class _IconFallback extends StatelessWidget {
   }
 }
 
-/// Coloured pill showing Upcoming / Growing / Ready for Harvest.
-class CropStatusBadge extends StatelessWidget {
-  final CropStatus status;
-  final bool solid;
-  const CropStatusBadge({super.key, required this.status, this.solid = false});
+/// "On sale" / "Pre-order" pill of a listing (rules in [SaleStatusResolver]).
+/// On sale is solid orange; Pre-order is cream with an orange border and,
+/// unless [compact], adds the expected harvest date when the farmer set one
+/// ("Pre-order · Harvest Jan 10"). Shrinks to fit at large text.
+class SaleStatusBadge extends StatelessWidget {
+  final CropData crop;
+
+  /// Short label only, for small tiles and rows.
+  final bool compact;
+
+  const SaleStatusBadge({super.key, required this.crop, this.compact = false});
+
+  /// Text of the Pre-order pill: a darker orange that stays readable on cream.
+  static const Color preOrderText = Color(0xFFB34700);
 
   @override
   Widget build(BuildContext context) {
-    final fg = solid ? Colors.white : status.color;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: solid ? status.color : status.background,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(status.icon, size: 12, color: fg),
-          const SizedBox(width: 4),
-          Text(
-            status.label,
-            style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.bold),
+    final status = SaleStatusResolver.of(crop);
+    final onSale = status == SaleStatus.onSale;
+    final text = compact ? SaleStatusResolver.label(status) : SaleStatusResolver.labelWithDate(crop);
+    final fg = onSale ? Colors.white : preOrderText;
+
+    return Tooltip(
+      // Long-press explains the badge in a sentence.
+      message: SaleStatusResolver.explanation(crop),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9, vertical: compact ? 3 : 4),
+          decoration: BoxDecoration(
+            color: onSale ? BuyerColors.orange : BuyerColors.cream,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: BuyerColors.orange, width: 1.2),
           ),
-        ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(onSale ? Icons.check_circle : Icons.schedule, size: compact ? 12 : 13, color: fg),
+              const SizedBox(width: 4),
+              Text(
+                text,
+                maxLines: 1,
+                style: TextStyle(color: fg, fontSize: compact ? 10.5 : 11.5, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -134,44 +379,62 @@ class MarketplaceLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    // Scrollable so it can sit inside a RefreshIndicator.
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          const CircularProgressIndicator(color: Colors.orange),
-          const SizedBox(height: 16),
-          Text(label, style: TextStyle(color: Colors.grey[600])),
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(color: Colors.orange),
+                  const SizedBox(height: 16),
+                  Text(label, style: TextStyle(color: Colors.grey[600])),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-/// Error state with Retry, plus a Log in button when the session is missing.
+/// Error state with Retry. When the session is gone it offers "Log in again",
+/// which logs out cleanly (clearing the cart and orders) via [BuyerSession].
 class MarketplaceError extends StatelessWidget {
   final Object? error;
   final VoidCallback onRetry;
-  const MarketplaceError({super.key, required this.error, required this.onRetry});
+
+  /// Heading for the non-login error, e.g. "Couldn't load your orders".
+  final String title;
+
+  const MarketplaceError({
+    super.key,
+    required this.error,
+    required this.onRetry,
+    this.title = "Couldn't load listings",
+  });
 
   @override
   Widget build(BuildContext context) {
     final needsLogin = error is MarketplaceException && (error as MarketplaceException).needsLogin;
     final message = error is MarketplaceException
         ? (error as MarketplaceException).message
-        : 'Something went wrong while loading listings.';
+        : 'Something went wrong while loading. Check your connection and try again.';
 
     return MarketplaceMessage(
       icon: needsLogin ? Icons.lock_outline : Icons.cloud_off,
-      title: needsLogin ? 'Please log in' : "Couldn't load listings",
+      title: needsLogin ? 'Please log in again' : title,
       message: message,
       action: needsLogin
           ? ElevatedButton(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AuthenticationScreen()),
-              ),
+              onPressed: () => BuyerSession.logout(context, openLogin: true),
               style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
-              child: const Text('LOG IN'),
+              child: const Text('LOG IN AGAIN'),
             )
           : OutlinedButton.icon(
               onPressed: onRetry,

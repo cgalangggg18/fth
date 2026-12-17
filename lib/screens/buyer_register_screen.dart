@@ -1,15 +1,15 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../localization/app_localizations.dart';
-import '../models/address/philippine_address_models.dart';
-import '../services/address_service.dart';
 import '../services/api_constants.dart';
+import '../services/region3_address_service.dart';
 import '../services/registration_service.dart';
 import '../utils/password_validator.dart';
+import '../widgets/help_sheet.dart';
 import '../widgets/password_strength_indicator.dart';
+import '../widgets/sign_up_back_guard.dart';
 import 'bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
 
 class BuyerRegisterScreen extends StatefulWidget {
@@ -31,7 +31,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   final _firstNameController = TextEditingController();
   final _middleNameController = TextEditingController();
   final _lastNameController = TextEditingController();
-  final _dobController = TextEditingController(text: '1998-05-24');
+  static const String _defaultDob = '1998-05-24';
+  final _dobController = TextEditingController(text: _defaultDob);
   String _businessType = 'Wholesaler';
 
   // --- STEP 2: CREDENTIALS CONTROLLERS ---
@@ -41,22 +42,17 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
-  // --- STEP 3: LOCATION (PSGC) CONTROLLERS ---
+  // --- STEP 3: LOCATION ---
+  // Choices come from the backend's own Region III list, so the names always
+  // pass its address check. No map pin is needed.
   final _countryController = TextEditingController(text: 'Philippines');
-  final _regionController = TextEditingController();
-  final _provinceController = TextEditingController();
-  final _municipalityController = TextEditingController();
-  final _barangayController = TextEditingController();
-  final _streetController = TextEditingController();
-  final _postalCodeController = TextEditingController();
-
-  // Business Address Controllers (if separate)
+  final _regionController = TextEditingController(text: 'Region III (Central Luzon)');
+  final _home = _AddressForm();
+  final _business = _AddressForm(); // used when it differs from the home address
   bool _sameAsPersonalAddress = true;
-  final _bizProvinceController = TextEditingController();
-  final _bizCityController = TextEditingController();
-  final _bizBarangayController = TextEditingController();
-  final _bizStreetController = TextEditingController();
-  final _bizPostalCodeController = TextEditingController();
+  Region3Catalogue? _catalogue;
+  bool _loadingCatalogue = true;
+  String? _catalogueError;
 
   // --- STEP 4: VERIFICATION DOCUMENTS (2x2 GRID) ---
   final ImagePicker _picker = ImagePicker();
@@ -91,16 +87,6 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   bool _isSubmitting = false;
   String? _errorMessage;
 
-  // PSGC Address Services
-  final AddressService _addressService = AddressService();
-  List<Region> _regions = [];
-  List<Province> _provinces = [];
-  List<Municipality> _municipalities = [];
-  List<Barangay> _barangays = [];
-
-  List<Municipality> _bizMunicipalities = [];
-  List<Barangay> _bizBarangays = [];
-
   final List<String> _businessTypeOptions = [
     'Wholesaler',
     'Retailer / Supermarket',
@@ -113,110 +99,41 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   @override
   void initState() {
     super.initState();
-    _loadRegions();
+    _loadCatalogue(); // ready by the time the buyer reaches step 3
   }
 
-  Future<void> _loadRegions() async {
+  Future<void> _loadCatalogue() async {
     try {
-      final regions = await _addressService.getRegions();
-      if (mounted) {
-        setState(() {
-          _regions = regions;
-        });
-        if (regions.isNotEmpty) {
-          _onRegionChanged(regions.first);
-        }
-      }
-    } catch (_) {}
+      final catalogue = await Region3AddressService.load();
+      if (!mounted) return;
+      setState(() {
+        _catalogue = catalogue;
+        _loadingCatalogue = false;
+        if (_errorMessage == _stillLoadingMessage) _errorMessage = null;
+      });
+    } catch (e) {
+      debugPrint('Region III address list failed to load: $e');
+      if (!mounted) return;
+      setState(() {
+        _catalogueError = 'Could not load the address list. Check your connection and try again.';
+        _loadingCatalogue = false;
+        // The "still loading" banner would contradict the error shown below.
+        if (_errorMessage == _stillLoadingMessage) _errorMessage = null;
+      });
+    }
   }
 
-  Future<void> _onRegionChanged(Region region) async {
+  void _retryCatalogue() {
     setState(() {
-      _regionController.text = region.name;
-      _provinceController.clear();
-      _municipalityController.clear();
-      _barangayController.clear();
-      _postalCodeController.clear();
-      _provinces = [];
-      _municipalities = [];
-      _barangays = [];
+      _loadingCatalogue = true;
+      _catalogueError = null;
+      _errorMessage = null;
     });
-    try {
-      final provinces = await _addressService.getProvinces(region.code);
-      if (mounted) {
-        setState(() {
-          _provinces = provinces;
-        });
-        if (provinces.isNotEmpty) {
-          _onProvinceChanged(provinces.first, isBusiness: false);
-          _onProvinceChanged(provinces.first, isBusiness: true);
-        }
-      }
-    } catch (_) {}
+    _loadCatalogue();
   }
 
-  Future<void> _onProvinceChanged(Province province, {bool isBusiness = false}) async {
-    if (isBusiness) {
-      setState(() {
-        _bizProvinceController.text = province.name;
-        _bizCityController.clear();
-        _bizBarangayController.clear();
-        _bizPostalCodeController.clear();
-        _bizMunicipalities = [];
-        _bizBarangays = [];
-      });
-      final fetched = await _addressService.getMunicipalities(province.code);
-      if (mounted) setState(() => _bizMunicipalities = fetched);
-    } else {
-      setState(() {
-        _provinceController.text = province.name;
-        _municipalityController.clear();
-        _barangayController.clear();
-        _postalCodeController.clear();
-        _municipalities = [];
-        _barangays = [];
-      });
-      try {
-        final municipalities = await _addressService.getMunicipalities(province.code);
-        if (mounted) {
-          setState(() {
-            _municipalities = municipalities;
-          });
-          if (municipalities.isNotEmpty) {
-            _onMunicipalityChanged(municipalities.first, isBusiness: false);
-          }
-        }
-      } catch (_) {}
-    }
-  }
-
-  Future<void> _onMunicipalityChanged(Municipality municipality, {bool isBusiness = false}) async {
-    final autoPostal = _addressService.getPostalCode(municipality.name);
-    if (isBusiness) {
-      setState(() {
-        _bizCityController.text = municipality.name;
-        _bizBarangayController.clear();
-        if (autoPostal.isNotEmpty) _bizPostalCodeController.text = autoPostal;
-        _bizBarangays = [];
-      });
-      final fetched = await _addressService.getBarangays(municipality.code);
-      if (mounted) setState(() => _bizBarangays = fetched);
-    } else {
-      setState(() {
-        _municipalityController.text = municipality.name;
-        _barangayController.clear();
-        _postalCodeController.text = autoPostal;
-        _barangays = [];
-      });
-      try {
-        final barangays = await _addressService.getBarangays(municipality.code);
-        if (mounted) {
-          setState(() {
-            _barangays = barangays;
-          });
-        }
-      } catch (_) {}
-    }
+  void _chooseCity(_AddressForm form, Region3City city) {
+    setState(() => form.chooseCity(city, _catalogue?.postalCodeFor(city)));
   }
 
   Future<void> _selectDateOfBirth() async {
@@ -249,18 +166,31 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     }
   }
 
+  /// True (and shows a message) when a document photo is over the server's
+  /// 10 MB limit.
+  Future<bool> _isTooLarge(XFile image) async {
+    final fileLength = await image.length();
+    if (fileLength <= 10 * 1024 * 1024) return false;
+    if (mounted) {
+      setState(() => _errorMessage = 'File size exceeds maximum allowed size of 10 MB.');
+    }
+    return true;
+  }
+
   Future<void> _pickDocumentImage(int index) async {
+    // Photos are made smaller right away (about 0.3-1 MB instead of
+    // 3-10 MB) so all four upload on slow mobile data. 1600 px keeps the
+    // words on a permit or ID easy to read.
     try {
       final XFile? image = await _picker.pickImage(
         source: ImageSource.camera,
+        maxWidth: 1600,
+        maxHeight: 1600,
         imageQuality: 85,
       );
       if (image != null) {
-        final fileLength = await image.length();
-        if (fileLength > 10 * 1024 * 1024) {
-          setState(() => _errorMessage = 'File size exceeds maximum allowed size of 10 MB.');
-          return;
-        }
+        if (await _isTooLarge(image)) return;
+        if (!mounted) return;
 
         setState(() {
           _uploadedDocPaths[index] = image.path;
@@ -268,12 +198,17 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
         });
       }
     } catch (_) {
+      // No camera (or it failed to open): choose a photo from the gallery.
       try {
         final XFile? image = await _picker.pickImage(
           source: ImageSource.gallery,
+          maxWidth: 1600,
+          maxHeight: 1600,
           imageQuality: 85,
         );
         if (image != null) {
+          if (await _isTooLarge(image)) return;
+          if (!mounted) return;
           setState(() {
             _uploadedDocPaths[index] = image.path;
             _uploadedDocNames[index] = image.name;
@@ -283,13 +218,45 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     }
   }
 
+  static const String _stillLoadingMessage = 'The address list is still loading. Please wait a moment.';
+
   bool _validateStep(int step) {
     setState(() => _errorMessage = null);
-    return _formKey.currentState?.validate() ?? false;
+    if (step == 3 && _catalogue == null) {
+      // The address fields aren't on screen yet, so the form can't check them.
+      setState(() => _errorMessage = _catalogueError ?? _stillLoadingMessage);
+      return false;
+    }
+    if (!(_formKey.currentState?.validate() ?? false)) return false;
+    if (step == 3) {
+      // The server still asks for a map pin. Catch a barangay the app has no
+      // point for here, not after the documents have been uploaded.
+      final unpinned = [_home, if (!_sameAsPersonalAddress) _business]
+          .where((form) => form.barangay != null && form.pin == null)
+          .map((form) => form.barangay!.name)
+          .toList();
+      if (unpinned.isNotEmpty) {
+        setState(() => _errorMessage = 'The app has no map point for ${unpinned.join(' and ')} yet, '
+            'so the server would reject this address. Please update the app.');
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<void> _submitBuyerRegistration() async {
     if (!_validateStep(1) || !_validateStep(2) || !_validateStep(3)) return;
+
+    // The server needs all four documents. Without this check the request
+    // would fail only after uploading the ones that were taken.
+    final missingDocs = [
+      for (int i = 0; i < _documentTypes.length; i++)
+        if (_uploadedDocPaths[i] == null) _documentTypes[i]['label']!,
+    ];
+    if (missingDocs.isNotEmpty) {
+      setState(() => _errorMessage = 'Take a photo of: ${missingDocs.join(', ')}.');
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -311,37 +278,19 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     final String lastName = _lastNameController.text.trim();
     final String fullName = middleName.isNotEmpty ? '$firstName $middleName $lastName' : '$firstName $lastName';
 
-    final Map<String, dynamic> personalAddressObj = {
-      'region': _regionController.text.trim().isNotEmpty ? _regionController.text.trim() : 'Central Luzon',
-      'province': _provinceController.text.trim().isNotEmpty ? _provinceController.text.trim() : 'Pampanga',
-      'municipality': _municipalityController.text.trim().isNotEmpty ? _municipalityController.text.trim() : 'Apalit',
-      'city': _municipalityController.text.trim().isNotEmpty ? _municipalityController.text.trim() : 'Apalit',
-      'municipality_city': _municipalityController.text.trim().isNotEmpty ? _municipalityController.text.trim() : 'Apalit',
-      'barangay': _barangayController.text.trim().isNotEmpty ? _barangayController.text.trim() : 'Balucuc',
-      'baranggay': _barangayController.text.trim().isNotEmpty ? _barangayController.text.trim() : 'Balucuc',
-      'house_number': _streetController.text.trim().isNotEmpty ? _streetController.text.trim() : '123 Main St',
-      'street': _streetController.text.trim().isNotEmpty ? _streetController.text.trim() : 'Main St',
-      'street_address': _streetController.text.trim().isNotEmpty ? _streetController.text.trim() : '123 Main St',
-      'postal_code': _postalCodeController.text.trim().isNotEmpty ? _postalCodeController.text.trim() : '2016',
-      'country': 'Philippines',
-    };
-
-    final Map<String, dynamic> businessAddressObj = _sameAsPersonalAddress
-        ? Map<String, dynamic>.from(personalAddressObj)
-        : {
-            'region': _regionController.text.trim().isNotEmpty ? _regionController.text.trim() : 'Central Luzon',
-            'province': _bizProvinceController.text.trim().isNotEmpty ? _bizProvinceController.text.trim() : _provinceController.text.trim(),
-            'municipality': _bizCityController.text.trim().isNotEmpty ? _bizCityController.text.trim() : _municipalityController.text.trim(),
-            'city': _bizCityController.text.trim().isNotEmpty ? _bizCityController.text.trim() : _municipalityController.text.trim(),
-            'municipality_city': _bizCityController.text.trim().isNotEmpty ? _bizCityController.text.trim() : _municipalityController.text.trim(),
-            'barangay': _bizBarangayController.text.trim().isNotEmpty ? _bizBarangayController.text.trim() : _barangayController.text.trim(),
-            'baranggay': _bizBarangayController.text.trim().isNotEmpty ? _bizBarangayController.text.trim() : _barangayController.text.trim(),
-            'house_number': _bizStreetController.text.trim().isNotEmpty ? _bizStreetController.text.trim() : _streetController.text.trim(),
-            'street': _bizStreetController.text.trim().isNotEmpty ? _bizStreetController.text.trim() : _streetController.text.trim(),
-            'street_address': _bizStreetController.text.trim().isNotEmpty ? _bizStreetController.text.trim() : _streetController.text.trim(),
-            'postal_code': _bizPostalCodeController.text.trim().isNotEmpty ? _bizPostalCodeController.text.trim() : _postalCodeController.text.trim(),
-            'country': 'Philippines',
-          };
+    // Exactly the fields the backend's address check reads. gps_coordinates
+    // is a point inside the chosen barangay (see _AddressForm.pin), so the
+    // backend's "Confirm pin" rule passes without a map.
+    final Map<String, String>? personalAddressObj = _home.toPayload();
+    final Map<String, String>? businessAddressObj =
+        _sameAsPersonalAddress ? personalAddressObj : _business.toPayload();
+    if (personalAddressObj == null || businessAddressObj == null) {
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = 'Go back to step 3 and choose your province, city or municipality and barangay.';
+      });
+      return;
+    }
 
     // Build document metadata maps separately from local file paths
     final List<Map<String, String>> documentMaps = List.generate(4, (index) {
@@ -395,11 +344,16 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       'country': 'Philippines',
       'documents': documentMaps,
       'document_paths': _uploadedDocPaths, // Separate actual local file path strings (XFile.path)
+      // document_types[i] is the type of document_paths[i], so the upload
+      // never depends on the order of the photo grid.
+      'document_types': [for (final d in _documentTypes) d['type']!],
       'document_urls': cleanDocUrls,
     };
 
+    // The payload holds the password and personal details, so it is never
+    // printed here. RegistrationService logs a copy with the password
+    // hidden, in debug builds only.
     debugPrint('--- [BULK BUYER REGISTRATION SUBMISSION] ---');
-    debugPrint('Payload: ${jsonEncode(payload)}');
 
     final bool success = await RegistrationService.submitRegistration(
       role: 'Bulk_Buyer',
@@ -408,7 +362,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
 
     if (mounted) {
       setState(() => _isSubmitting = false);
-      if (success) {
+      void openVerification() {
         Navigator.push(
           context,
           MaterialPageRoute(
@@ -418,13 +372,87 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
             ),
           ),
         );
-      } else {
-        setState(() {
-          _errorMessage = RegistrationService.lastError ?? 'Registration failed. Please check your information and try again.';
-        });
       }
+
+      if (success) {
+        _registerMayHaveSucceeded = false;
+        openVerification();
+        return;
+      }
+      if (RegistrationService.lastRegisterTimedOut) _registerMayHaveSucceeded = true;
+      final error = RegistrationService.lastError;
+      if (_registerMayHaveSucceeded && RegistrationService.isUsernameTaken(error)) {
+        // The earlier attempt timed out after it reached the server, and
+        // now the username is taken: most likely by that same attempt.
+        final goOn = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('You may already be registered'),
+            content: const Text(
+              'Your last attempt took too long, but the server probably saved it: this username is '
+              'now taken. Continue to verification with this account, or go back and choose a '
+              'different username if this is not yours.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Change username'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
+                child: const Text('Continue to verification'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        if (goOn == true) {
+          openVerification();
+          return;
+        }
+      }
+      setState(() {
+        _errorMessage = error ?? 'Registration failed. Please check your information and try again.';
+      });
     }
   }
+
+  /// Set when a register request timed out after reaching the server, so a
+  /// later "username already in use" can be recognised as our own account.
+  bool _registerMayHaveSucceeded = false;
+
+  /// Back on steps 2 to 4 shows the previous step (everything typed stays).
+  /// Returns false on step 1, where Back leaves the registration.
+  bool _goToPreviousStep() {
+    if (_currentStep <= 1) return false;
+    setState(() {
+      _currentStep--;
+      _errorMessage = null;
+    });
+    return true;
+  }
+
+  /// True once anything was typed, picked or photographed, so leaving asks first.
+  bool _hasTypedSomething() =>
+      _dobController.text != _defaultDob ||
+      _businessType != _businessTypeOptions.first ||
+      [
+        _businessNameController,
+        _firstNameController,
+        _middleNameController,
+        _lastNameController,
+        _usernameController,
+        _emailController,
+        _phoneController,
+        _passwordController,
+        _confirmPasswordController,
+        _home.street,
+        _business.street,
+      ].any((c) => c.text.trim().isNotEmpty) ||
+      _home.province != null ||
+      _business.province != null ||
+      _uploadedDocPaths.any((path) => path != null);
 
   @override
   void dispose() {
@@ -440,36 +468,35 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     _confirmPasswordController.dispose();
     _countryController.dispose();
     _regionController.dispose();
-    _provinceController.dispose();
-    _municipalityController.dispose();
-    _barangayController.dispose();
-    _streetController.dispose();
-    _postalCodeController.dispose();
-    _bizProvinceController.dispose();
-    _bizCityController.dispose();
-    _bizBarangayController.dispose();
-    _bizStreetController.dispose();
-    _bizPostalCodeController.dispose();
+    _home.dispose();
+    _business.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return Scaffold(
+    // The app bar arrow, "Back to Previous Step" / "Cancel Registration" and
+    // the Android back button all follow these rules: one step back at a
+    // time, nothing while sending, and a question before leaving with
+    // typed details.
+    return SignUpBackGuard(
+      busy: _isSubmitting,
+      onBack: _goToPreviousStep,
+      hasUnsavedInput: _hasTypedSomething,
+      title: SignUpBackGuard.leaveSignUpTitle,
+      message: SignUpBackGuard.leaveSignUpMessage,
+      leaveLabel: 'Leave',
+      color: primaryOrange,
+      child: Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () {
-            if (_currentStep > 1) {
-              setState(() => _currentStep--);
-            } else {
-              Navigator.pop(context);
-            }
-          },
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
         ),
         title: Text(
           'Step $_currentStep of 4 . Buyer Registration',
@@ -477,7 +504,12 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () {},
+            // Step 4 is the document photos; the other steps are the form.
+            onPressed: () => showHelpSheet(
+              context,
+              topic: _currentStep == 4 ? 'documents' : 'signup',
+              forBuyer: true,
+            ),
             child: const Text('Help', style: TextStyle(color: primaryOrange, fontWeight: FontWeight.bold)),
           ),
         ],
@@ -522,7 +554,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                 _buildTextField(l10n.translate('first_name').toUpperCase(), _firstNameController, Icons.person_outline, hint: 'e.g. Maria'),
                 _buildTextField(l10n.translate('middle_name').toUpperCase(), _middleNameController, Icons.person_outline, hint: 'e.g. Santos', isOptional: true),
                 _buildTextField(l10n.translate('last_name').toUpperCase(), _lastNameController, Icons.person, hint: 'e.g. Dela Cruz'),
-                _buildDateField(l10n.translate('dob').toUpperCase() + ' (YYYY-MM-DD)', _dobController, Icons.cake_outlined, onTap: _selectDateOfBirth),
+                _buildDateField('${l10n.translate('dob').toUpperCase()} (YYYY-MM-DD)',_dobController, Icons.cake_outlined, onTap: _selectDateOfBirth),
               ] else if (_currentStep == 2) ...[
                 const Text('Account Credentials', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
@@ -539,6 +571,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   onChanged: (_) => setState(() {}),
                   suffixIcon: IconButton(
                     icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
+                    tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                     onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                   ),
                 ),
@@ -555,6 +588,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   obscureText: _obscureConfirmPassword,
                   suffixIcon: IconButton(
                     icon: Icon(_obscureConfirmPassword ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
+                    tooltip: _obscureConfirmPassword ? 'Show password' : 'Hide password',
                     onPressed: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
                   ),
                 ),
@@ -563,47 +597,11 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                 const SizedBox(height: 8),
                 const Text('Provide your registered business and delivery address.', style: TextStyle(fontSize: 14, color: Colors.grey)),
                 const SizedBox(height: 24),
-                _buildDropdownField<Region>(
-                  l10n.translate('region').toUpperCase(),
-                  _regionController,
-                  Icons.layers_outlined,
-                  items: _regions,
-                  itemLabel: (r) => r.name,
-                  onChanged: _onRegionChanged,
-                  hint: l10n.translate('select_region_hint'),
-                ),
-                _buildDropdownField<Province>(
-                  l10n.translate('province').toUpperCase(),
-                  _provinceController,
-                  Icons.map_outlined,
-                  items: _provinces,
-                  itemLabel: (p) => p.name,
-                  onChanged: (p) => _onProvinceChanged(p, isBusiness: false),
-                  hint: l10n.translate('select_province_hint'),
-                  enabled: _provinces.isNotEmpty,
-                ),
-                _buildDropdownField<Municipality>(
-                  l10n.translate('municipality_city').toUpperCase(),
-                  _municipalityController,
-                  Icons.location_city_outlined,
-                  items: _municipalities,
-                  itemLabel: (m) => m.name,
-                  onChanged: (m) => _onMunicipalityChanged(m, isBusiness: false),
-                  hint: l10n.translate('select_municipality_hint'),
-                  enabled: _municipalities.isNotEmpty,
-                ),
-                _buildDropdownField<Barangay>(
-                  l10n.translate('barangay').toUpperCase(),
-                  _barangayController,
-                  Icons.location_on_outlined,
-                  items: _barangays,
-                  itemLabel: (b) => b.name,
-                  onChanged: (b) => setState(() => _barangayController.text = b.name),
-                  hint: l10n.translate('select_barangay_hint'),
-                  enabled: _barangays.isNotEmpty,
-                ),
-                _buildTextField(l10n.translate('street_address').toUpperCase(), _streetController, Icons.add_road_outlined, hint: 'e.g. Suite 401 Commercial Hub'),
-                _buildTextField(l10n.translate('postal_code').toUpperCase(), _postalCodeController, Icons.markunread_mailbox_outlined, hint: 'e.g. 2000', readOnly: true),
+                _buildTextField(l10n.translate('region').toUpperCase(), _regionController, Icons.layers_outlined, readOnly: true),
+                if (_catalogue == null)
+                  _buildCatalogueStatus()
+                else
+                  ..._buildAddressFields(_home, l10n, labelPrefix: ''),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -619,39 +617,11 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                     ),
                   ],
                 ),
-                if (!_sameAsPersonalAddress) ...[
+                if (!_sameAsPersonalAddress && _catalogue != null) ...[
                   const SizedBox(height: 16),
                   const Text('SEPARATE BUSINESS ADDRESS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: primaryOrange)),
                   const SizedBox(height: 12),
-                  _buildDropdownField<Province>(
-                    'BUSINESS PROVINCE',
-                    _bizProvinceController,
-                    Icons.map_outlined,
-                    items: _provinces,
-                    itemLabel: (p) => p.name,
-                    onChanged: (p) => _onProvinceChanged(p, isBusiness: true),
-                    enabled: _provinces.isNotEmpty,
-                  ),
-                  _buildDropdownField<Municipality>(
-                    'BUSINESS CITY / MUNICIPALITY',
-                    _bizCityController,
-                    Icons.location_city_outlined,
-                    items: _bizMunicipalities,
-                    itemLabel: (m) => m.name,
-                    onChanged: (m) => _onMunicipalityChanged(m, isBusiness: true),
-                    enabled: _bizMunicipalities.isNotEmpty,
-                  ),
-                  _buildDropdownField<Barangay>(
-                    'BUSINESS BARANGAY',
-                    _bizBarangayController,
-                    Icons.location_on_outlined,
-                    items: _bizBarangays,
-                    itemLabel: (b) => b.name,
-                    onChanged: (b) => setState(() => _bizBarangayController.text = b.name),
-                    enabled: _bizBarangays.isNotEmpty,
-                  ),
-                  _buildTextField('BUSINESS STREET ADDRESS', _bizStreetController, Icons.add_road_outlined, hint: 'e.g. Building A Lot 3'),
-                  _buildTextField('BUSINESS POSTAL CODE', _bizPostalCodeController, Icons.markunread_mailbox_outlined, hint: 'e.g. 2000'),
+                  ..._buildAddressFields(_business, l10n, labelPrefix: 'BUSINESS '),
                 ],
               ] else if (_currentStep == 4) ...[
                 const Text('Upload Documents', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
@@ -732,19 +702,14 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               const SizedBox(height: 16),
               Center(
                 child: TextButton(
-                  onPressed: () {
-                    if (_currentStep > 1) {
-                      setState(() => _currentStep--);
-                    } else {
-                      Navigator.pop(context);
-                    }
-                  },
+                  onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
                   child: Text(_currentStep > 1 ? 'Back to Previous Step' : 'Cancel Registration', style: const TextStyle(color: Colors.grey)),
                 ),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -813,8 +778,102 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                 if (value != _passwordController.text) return l10n.translate('passwords_not_match');
               }
 
+              if (controller == _home.postal || controller == _business.postal) {
+                if (!RegExp(r'^\d{4}$').hasMatch(value.trim())) return 'Enter the 4-digit postal code.';
+              }
+
               return null;
             },
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Province, city/municipality and barangay pickers plus street and postal
+  /// code for one address. The pickers only offer the backend's Region III
+  /// names, so the backend's check accepts them.
+  List<Widget> _buildAddressFields(_AddressForm form, AppLocalizations l10n, {required String labelPrefix}) {
+    final provinces = _catalogue?.provinces ?? const <Region3Province>[];
+    final cities = form.province?.cities ?? const <Region3City>[];
+    final barangays = form.city?.barangays ?? const <Region3Place>[];
+    return [
+      _buildDropdownField<Region3Province>(
+        '$labelPrefix${l10n.translate('province').toUpperCase()}',
+        form.provinceText,
+        Icons.map_outlined,
+        items: provinces,
+        itemLabel: (p) => p.name,
+        onChanged: (p) => setState(() => form.chooseProvince(p)),
+        hint: l10n.translate('select_province_hint'),
+      ),
+      _buildDropdownField<Region3City>(
+        '$labelPrefix${l10n.translate('municipality_city').toUpperCase()}',
+        form.cityText,
+        Icons.location_city_outlined,
+        items: cities,
+        itemLabel: (c) => c.name,
+        onChanged: (c) => _chooseCity(form, c),
+        hint: l10n.translate('select_municipality_hint'),
+        enabled: cities.isNotEmpty,
+      ),
+      _buildDropdownField<Region3Place>(
+        '$labelPrefix${l10n.translate('barangay').toUpperCase()}',
+        form.barangayText,
+        Icons.location_on_outlined,
+        items: barangays,
+        itemLabel: (b) => b.name,
+        onChanged: (b) => setState(() => form.chooseBarangay(b, _catalogue?.pinFor(b))),
+        hint: l10n.translate('select_barangay_hint'),
+        enabled: barangays.isNotEmpty,
+      ),
+      _buildTextField(
+        '$labelPrefix${l10n.translate('street_address').toUpperCase()}',
+        form.street,
+        Icons.add_road_outlined,
+        hint: 'e.g. Suite 401 Commercial Hub',
+      ),
+      _buildTextField(
+        '$labelPrefix${l10n.translate('postal_code').toUpperCase()}',
+        form.postal,
+        Icons.markunread_mailbox_outlined,
+        // A known code is filled in and locked: the backend rejects any other.
+        hint: form.city == null ? 'Filled in after you pick a city' : 'Enter the 4-digit postal code',
+        readOnly: form.city == null || form.postalLocked,
+        keyboardType: TextInputType.number,
+        maxLength: 4,
+      ),
+    ];
+  }
+
+  /// Shown on step 3 while the address list loads, or if it failed to.
+  Widget _buildCatalogueStatus() {
+    if (_loadingCatalogue) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: Row(
+          children: [
+            SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: primaryOrange)),
+            SizedBox(width: 12),
+            Expanded(child: Text('Loading Region III addresses...', style: TextStyle(color: Colors.grey))),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _catalogueError ?? 'Could not load the address list.',
+            style: const TextStyle(fontSize: 13, color: Colors.redAccent, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _retryCatalogue,
+            icon: const Icon(Icons.refresh, color: primaryOrange),
+            label: const Text('Try again', style: TextStyle(color: primaryOrange)),
           ),
         ],
       ),
@@ -965,5 +1024,80 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
         ),
       ],
     );
+  }
+}
+
+/// One address on step 3: the chosen Region III names plus street and ZIP.
+class _AddressForm {
+  Region3Province? province;
+  Region3City? city;
+  Region3Place? barangay;
+
+  /// A point inside the chosen barangay, sent as gps_coordinates. It comes
+  /// from assets/data/region3_pins.json, where every point was checked
+  /// against the backend's own boundaries. It's the barangay, not the house.
+  String? pin;
+
+  /// True when the backend knows the city's postal code. It is filled in and
+  /// can't be edited then, since the backend would reject any other code.
+  bool postalLocked = false;
+
+  final provinceText = TextEditingController();
+  final cityText = TextEditingController();
+  final barangayText = TextEditingController();
+  final street = TextEditingController();
+  final postal = TextEditingController();
+
+  void chooseProvince(Region3Province value) {
+    if (identical(value, province)) return;
+    province = value;
+    provinceText.text = value.name;
+    city = null;
+    cityText.clear();
+    barangay = null;
+    barangayText.clear();
+    pin = null;
+    postal.clear();
+    postalLocked = false;
+  }
+
+  void chooseCity(Region3City value, String? knownPostalCode) {
+    if (identical(value, city)) return;
+    city = value;
+    cityText.text = value.name;
+    barangay = null;
+    barangayText.clear();
+    pin = null;
+    postalLocked = knownPostalCode != null;
+    postal.text = knownPostalCode ?? '';
+  }
+
+  void chooseBarangay(Region3Place value, String? pinInside) {
+    barangay = value;
+    barangayText.text = value.name;
+    pin = pinInside;
+  }
+
+  /// The backend's address fields, or null until all three names are picked.
+  Map<String, String>? toPayload() {
+    final p = province, c = city, b = barangay;
+    if (p == null || c == null || b == null) return null;
+    return {
+      'street_address': street.text.trim(),
+      'barangay': b.name,
+      'municipality_city': c.name,
+      'province': p.name,
+      'postal_code': postal.text.trim(),
+      'country': 'Philippines',
+      'gps_coordinates': ?pin,
+    };
+  }
+
+  void dispose() {
+    provinceText.dispose();
+    cityText.dispose();
+    barangayText.dispose();
+    street.dispose();
+    postal.dispose();
   }
 }
