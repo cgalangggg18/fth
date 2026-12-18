@@ -48,34 +48,30 @@ class BlockedFarmers {
   static List<ChatConversation> blockedConversations() =>
       [for (final c in _inbox.conversations) if (c.blockedByMe && c.participant.userId != null) c];
 
-  /// Asks to confirm, then blocks [farmerId]. Returns true when blocked.
+  /// Asks to confirm (with an optional reason for the AniHatid team), then
+  /// blocks [farmerId]. Returns true when blocked. The message after it has
+  /// an Unblock button to undo it right away.
   static Future<bool> confirmAndBlock(BuildContext context, {required String farmerId, String? farmerName}) async {
     final name = (farmerName == null || farmerName.trim().isEmpty) ? 'this farmer' : farmerName.trim();
-    final confirmed = await showDialog<bool>(
+    final reason = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: TrText('Block $name?'),
-        content: const TrText(
-          'Their profile, crop listings and chat will be hidden from you, and neither of you can send messages. '
-          'You can unblock them anytime in Profile → Blocked farmers.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const TrText('Cancel')),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const TrText('Block', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
+      builder: (_) => _BlockFarmerDialog(name: name),
     );
-    if (confirmed != true || !context.mounted) return false;
+    // null: cancelled; '' : blocked without a reason.
+    if (reason == null || !context.mounted) return false;
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       final conversation = await _service.startConversation(farmerId);
-      final updated = await _service.block(conversation.id);
+      final updated = await _service.block(conversation.id, reason: reason);
       _inbox.upsert(updated);
       CropService.applyHiddenFarmers();
-      messenger?.showSnackBar(SnackBar(content: TrText('$name is blocked. Their listings are now hidden.')));
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: TrText('$name is blocked. Their listings are now hidden.'),
+          duration: const Duration(seconds: 6),
+          action: SnackBarAction(label: 'Unblock', onPressed: () => unblockWith(messenger, updated)),
+        ));
       return true;
     } on ConversationException catch (e) {
       messenger?.showSnackBar(SnackBar(content: TrText(e.message)));
@@ -85,12 +81,17 @@ class BlockedFarmers {
 
   /// Unblocks the farmer in [conversation] and reloads the listings so their
   /// crops show again.
-  static Future<bool> unblock(BuildContext context, ChatConversation conversation) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
+  static Future<bool> unblock(BuildContext context, ChatConversation conversation) =>
+      unblockWith(ScaffoldMessenger.maybeOf(context), conversation);
+
+  /// [unblock] for when the screen that blocked may already be closed.
+  static Future<bool> unblockWith(ScaffoldMessengerState? messenger, ChatConversation conversation) async {
     try {
       final updated = await _service.unblock(conversation.id);
       _inbox.upsert(updated);
-      messenger?.showSnackBar(SnackBar(content: TrText('${conversation.participant.name} is unblocked.')));
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: TrText('${conversation.participant.name} is unblocked.')));
       try {
         await CropService.loadMarketplaceListings();
       } catch (_) {
@@ -101,6 +102,14 @@ class BlockedFarmers {
       messenger?.showSnackBar(SnackBar(content: TrText(e.message)));
       return false;
     }
+  }
+
+  /// The chat with [farmerId] when this buyer blocked them, else null.
+  static ChatConversation? blockedChatWith(String farmerId) {
+    for (final c in blockedConversations()) {
+      if (c.participant.userId?.trim() == farmerId.trim()) return c;
+    }
+    return null;
   }
 
   /// Asks for a reason, then reports [farmerId] to the AniHatid team.
@@ -145,21 +154,35 @@ class FarmerSafetyMenu extends StatelessWidget {
         } else if (value == 'block') {
           final blocked = await BlockedFarmers.confirmAndBlock(context, farmerId: id, farmerName: farmerName);
           if (blocked) onBlocked?.call();
+        } else if (value == 'unblock') {
+          final chat = BlockedFarmers.blockedChatWith(id);
+          if (chat != null && context.mounted) await BlockedFarmers.unblock(context, chat);
         }
       },
-      itemBuilder: (_) => const [
-        PopupMenuItem(
+      // A blocked farmer shows Unblock instead of Block.
+      itemBuilder: (_) => [
+        const PopupMenuItem(
           value: 'report',
           child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.flag_outlined), title: TrText('Report farmer')),
         ),
-        PopupMenuItem(
-          value: 'block',
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.block, color: Colors.red),
-            title: TrText('Block farmer'),
+        if (BlockedFarmers.isBlocked(id))
+          const PopupMenuItem(
+            value: 'unblock',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.lock_open_outlined, color: Colors.green),
+              title: TrText('Unblock farmer'),
+            ),
+          )
+        else
+          const PopupMenuItem(
+            value: 'block',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.block, color: Colors.red),
+              title: TrText('Block farmer'),
+            ),
           ),
-        ),
       ],
     );
   }
@@ -311,6 +334,66 @@ class _BlockedFarmersScreenState extends State<BlockedFarmersScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+
+/// "Block <name>?" with an optional reason box (sent to the AniHatid team
+/// with the block). Pops the reason ('' for none), or null to cancel.
+class _BlockFarmerDialog extends StatefulWidget {
+  final String name;
+  const _BlockFarmerDialog({required this.name});
+
+  @override
+  State<_BlockFarmerDialog> createState() => _BlockFarmerDialogState();
+}
+
+class _BlockFarmerDialogState extends State<_BlockFarmerDialog> {
+  final TextEditingController _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: TrText('Block ${widget.name}?'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const TrText(
+              'Their profile, crop listings and chat will be hidden from you, and neither of you can send messages. '
+              'You can unblock them anytime in Profile → Blocked farmers.',
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _reason,
+              maxLength: 300,
+              minLines: 1,
+              maxLines: 3,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: context.tr('Why are you blocking? (optional)'),
+                helperText: context.tr('Sent to the AniHatid team with the block.'),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const TrText('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(context, _reason.text.trim()),
+          child: const TrText('Block', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+        ),
+      ],
     );
   }
 }

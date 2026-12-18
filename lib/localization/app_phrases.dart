@@ -66,6 +66,10 @@ class TrText extends StatelessWidget {
 
 const Map<String, Map<String, String>> appPhrases = {
   'fil': {
+    // Blocking
+    "Unblock farmer": "I-unblock ang magsasaka",
+    "Why are you blocking? (optional)": "Bakit ninyo bina-block? (hindi kailangan)",
+    "Sent to the AniHatid team with the block.": "Ipapadala sa AniHatid team kasama ng block.",
     // Menus and headers
     "Browse": "Mamili",
     "Farmers": "Mga Magsasaka",
@@ -460,6 +464,10 @@ const Map<String, Map<String, String>> appPhrases = {
     "Growing": "Lumalaki pa",
   },
   'pam': {
+    // Blocking
+    "Unblock farmer": "I-unblock ing magtatanam",
+    "Why are you blocking? (optional)": "Bakit mu i-block? (e kailangan)",
+    "Sent to the AniHatid team with the block.": "Ipadala king AniHatid team kayabe ning block.",
     // Menus and headers
     "Browse": "Mamili",
     "Farmers": "Deng Magtatanam",

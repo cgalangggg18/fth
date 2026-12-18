@@ -61,7 +61,9 @@ class ConversationService {
   static const int maxPhotos = 5;
   static const int maxBodyLength = 4000;
 
-  static const Duration _timeout = Duration(seconds: 20);
+  /// The free server can be slow, especially while it handles a few requests
+  /// in a row (opening a chat, blocking and reporting).
+  static const Duration _timeout = Duration(seconds: 40);
   static const Duration _uploadTimeout = Duration(seconds: 60);
 
   /// Stops paging after this many pages (10,000 messages) just in case.
@@ -248,8 +250,21 @@ class ConversationService {
   // --- Safety ---
 
   /// POST block/: stops messages both ways. Returns the updated chat.
-  Future<ChatConversation> block(int conversationId) async {
+  ///
+  /// The admin dashboard lists reports, not blocks, so every block also
+  /// files a report (POST report/) starting with "BLOCKED", with [reason]
+  /// when one was given. The block stands even if that report fails.
+  Future<ChatConversation> block(int conversationId, {String? reason}) async {
     final data = await _request('POST', _url('$conversationId/block/'), what: 'block this user');
+    final why = reason?.trim() ?? '';
+    try {
+      await report(
+        conversationId,
+        why.isEmpty ? 'BLOCKED: this user blocked the other person (no reason given).' : 'BLOCKED: $why',
+      );
+    } on ConversationException catch (e) {
+      debugPrint('[Chat] Block report not sent: ${e.message}');
+    }
     return _conversationFrom(data);
   }
 

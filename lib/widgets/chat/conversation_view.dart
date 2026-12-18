@@ -148,6 +148,21 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadAll();
+    _loadSavedAutoReplies();
+  }
+
+  /// Auto-replies shown in this chat before stay where they were.
+  Future<void> _loadSavedAutoReplies() async {
+    if (!widget.farmerAutoReply) return;
+    final saved = await FarmerAutoReply.savedFor(widget.myUserId, _id);
+    if (!mounted || saved.isEmpty) return;
+    setState(() {
+      for (final r in saved) {
+        if (!_autoReplies.any((n) => n.afterMessageId == r.afterMessageId)) {
+          _autoReplies.add(_AutoReplyNote(r.afterMessageId, r.text));
+        }
+      }
+    });
   }
 
   @override
@@ -385,7 +400,11 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
       buyerMessage: sent.body,
       lastFarmerMessageAt: lastFarmerAt,
     );
-    if (text != null) _autoReplies.add(_AutoReplyNote(sent.id, text));
+    if (text != null) {
+      _autoReplies.add(_AutoReplyNote(sent.id, text));
+      // Kept on the phone, so it is still there when the chat is opened again.
+      FarmerAutoReply.remember(widget.myUserId, _id, sent.id, text).ignore();
+    }
   }
 
   Future<void> _pickPhotos() async {
@@ -904,6 +923,12 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                       maxLines: bigText ? 3 : 5,
                       keyboardType: TextInputType.multiline,
                       textCapitalization: TextCapitalization.sentences,
+                      // Enter (the keyboard's send key) sends right away;
+                      // long messages still wrap onto more lines.
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(),
+                      // Keeps the keyboard open for the next message.
+                      onEditingComplete: () {},
                       inputFormatters: [LengthLimitingTextInputFormatter(ConversationService.maxBodyLength)],
                       decoration: InputDecoration(
                         hintText: 'Write a message…',

@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 /// Contextual auto-replies a bulk buyer sees when the farmer seems offline.
 ///
 /// The backend has no online/last-seen status or away messages yet, so a
@@ -58,6 +62,55 @@ class FarmerAutoReply {
         'the field, but I have received your inquiry and will reply as soon as I\'m back online.';
   }
 
-  /// Forget the per-session cooldown (on logout).
+  /// Forget the per-session cooldown (on logout). Saved replies stay on the
+  /// phone under each account, so they come back after the next login.
   static void reset() => _replied.clear();
+
+  // --- Keeping the replies -------------------------------------------------
+  //
+  // The reply is shown only on the buyer's phone, so it is saved there (per
+  // account and chat) and shown again under the same message whenever the
+  // chat is opened.
+
+  /// At most this many replies are kept per chat (the newest).
+  static const int _maxSavedPerChat = 30;
+
+  static String _key(String? myUserId, int conversationId) =>
+      'farmer_auto_replies_v1_${myUserId ?? 'anon'}_$conversationId';
+
+  /// Replies saved for this chat: which message each one answers, and its text.
+  static Future<List<({int afterMessageId, String text})>> savedFor(String? myUserId, int conversationId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_key(myUserId, conversationId));
+      if (raw == null) return const [];
+      final list = jsonDecode(raw);
+      if (list is! List) return const [];
+      return [
+        for (final e in list)
+          if (e is Map && e['after'] is int && e['text'] is String)
+            (afterMessageId: e['after'] as int, text: e['text'] as String),
+      ];
+    } catch (e) {
+      debugPrint('Couldn\'t read saved auto-replies: $e');
+      return const [];
+    }
+  }
+
+  /// Saves a reply shown under message [afterMessageId] of this chat.
+  static Future<void> remember(String? myUserId, int conversationId, int afterMessageId, String text) async {
+    try {
+      final saved = List.of(await savedFor(myUserId, conversationId));
+      if (saved.any((r) => r.afterMessageId == afterMessageId)) return;
+      saved.add((afterMessageId: afterMessageId, text: text));
+      final kept = saved.length > _maxSavedPerChat ? saved.sublist(saved.length - _maxSavedPerChat) : saved;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _key(myUserId, conversationId),
+        jsonEncode([for (final r in kept) {'after': r.afterMessageId, 'text': r.text}]),
+      );
+    } catch (e) {
+      debugPrint('Couldn\'t save the auto-reply: $e');
+    }
+  }
 }

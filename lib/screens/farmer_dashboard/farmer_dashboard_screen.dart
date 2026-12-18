@@ -936,16 +936,24 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TrText(
-                '${context.tr(_greeting)}, $farmerName!',
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87),
+              // Greeting and date on a small line, the name on its own line,
+              // so the name always shows (Filipino greetings are longer).
+              Text(
+                '${context.tr(_greeting)} · ${DateFormat('EEE, MMM d').format(DateTime.now())}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700, fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 2),
-              TrText(
-                DateFormat('EEEE, MMMM d').format(DateTime.now()),
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              const SizedBox(height: 1),
+              // A very long name shrinks to fit instead of being cut off.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '$farmerName!',
+                  maxLines: 1,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87),
+                ),
               ),
             ],
           ),
