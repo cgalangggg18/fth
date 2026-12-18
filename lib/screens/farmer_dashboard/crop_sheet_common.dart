@@ -13,6 +13,7 @@ import '../../services/api_constants.dart';
 import '../../services/auth_service.dart';
 import '../../services/farmer_service.dart';
 import '../../services/listing_management_service.dart';
+import '../../localization/app_phrases.dart';
 
 const Color kSheetGreen = Color(0xFF4CAF50);
 const Color kSheetGreenDark = Color(0xFF2E7D32);
@@ -64,7 +65,7 @@ void showSheetSnack(BuildContext context, String message, {bool error = false}) 
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      content: Text(message),
+      content: TrText(message),
       backgroundColor: error ? Colors.red.shade700 : kSheetGreenDark,
       behavior: SnackBarBehavior.floating,
     ));
@@ -236,7 +237,7 @@ class SheetErrorState extends StatelessWidget {
         children: [
           Icon(Icons.cloud_off_outlined, color: Colors.red.shade400, size: compact ? 24 : 32),
           const SizedBox(height: 8),
-          Text(
+          TrText(
             message,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: Colors.red.shade800),
@@ -246,7 +247,7 @@ class SheetErrorState extends StatelessWidget {
             OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Retry'),
+              label: const TrText('Retry'),
               style: OutlinedButton.styleFrom(foregroundColor: Colors.red.shade700),
             ),
           ],
@@ -279,10 +280,10 @@ class SheetEmptyState extends StatelessWidget {
         children: [
           Icon(icon, color: Colors.grey.shade400, size: 32),
           const SizedBox(height: 8),
-          Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          TrText(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           if (message != null) ...[
             const SizedBox(height: 4),
-            Text(message!, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+            TrText(message!, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
           ],
           if (action != null) ...[
             const SizedBox(height: 12),
@@ -307,7 +308,7 @@ class SheetSectionTitle extends StatelessWidget {
       children: [
         Expanded(
           child: Text(
-            text.toUpperCase(),
+            context.tr(text).toUpperCase(),
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: kSheetGreenDark, letterSpacing: 0.8),
           ),
         ),
@@ -375,7 +376,7 @@ class FormErrorBanner extends StatelessWidget {
           Icon(Icons.error_outline, size: 18, color: Colors.red.shade700),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(message, style: TextStyle(fontSize: 13, color: Colors.red.shade800)),
+            child: TrText(message, style: TextStyle(fontSize: 13, color: Colors.red.shade800)),
           ),
         ],
       ),

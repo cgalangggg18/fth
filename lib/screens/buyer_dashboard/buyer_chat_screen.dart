@@ -9,6 +9,7 @@ import 'buyer_messages.dart';
 import 'buyer_order_notifications.dart';
 import 'buyer_session.dart';
 import 'marketplace_widgets.dart';
+import '../../localization/app_phrases.dart';
 
 /// Orange and cream chat colours for bulk buyers.
 const ChatPalette buyerChatPalette = ChatPalette(
@@ -48,7 +49,10 @@ class BuyerChatScreen extends StatelessWidget {
       otherWord: 'farmer',
       // Labelled auto-reply when the farmer hasn't been active recently.
       farmerAutoReply: true,
-      emptyHint: 'Say hello to $name. You can ask about price, quantity, harvest dates or delivery.',
+      emptyHint: context.trf(
+        'Say hello to {name}. You can ask about price, quantity, harvest dates or delivery.',
+        {'name': name},
+      ),
       onNeedsLogin: (message) {
         if (context.mounted) BuyerSession.showSessionExpired(context, message: message);
       },
@@ -80,7 +84,7 @@ class _ChatHeader extends StatelessWidget {
               Row(
                 children: [
                   Flexible(
-                    child: Text(
+                    child: TrText(
                       participant.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -106,7 +110,7 @@ class _ChatHeader extends StatelessWidget {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     alignment: Alignment.centerLeft,
                   ),
-                  child: const Text(
+                  child: const TrText(
                     'View profile',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -114,7 +118,7 @@ class _ChatHeader extends StatelessWidget {
                   ),
                 )
               else
-                Text(
+                TrText(
                   participant.roleLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../localization/app_phrases.dart';
 
 /// One help page: a title and a few short steps in plain words.
 class HelpTopic {
@@ -167,7 +168,7 @@ class _HelpSheet extends StatelessWidget {
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.only(top: 10),
-                      child: Text(
+                      child: TrText(
                         help.title,
                         style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: _dark),
                       ),
@@ -199,7 +200,7 @@ class _HelpSheet extends StatelessWidget {
                         color: _lightBg,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Text(
+                      child: const TrText(
                         helpContactLine,
                         style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.black87),
                       ),
@@ -219,7 +220,7 @@ class _HelpSheet extends StatelessWidget {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 onPressed: () => Navigator.pop(context),
-                child: const Text('OK, got it', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                child: const TrText('OK, got it', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ),
             ),
           ],
@@ -241,7 +242,7 @@ class _HelpSheet extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(color: _lightBg, shape: BoxShape.circle),
             // The number keeps its size so it always fits inside the circle.
-            child: Text(
+            child: TrText(
               '$number',
               textScaler: TextScaler.noScaling,
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _dark),
@@ -251,7 +252,7 @@ class _HelpSheet extends StatelessWidget {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(top: 3),
-              child: Text(
+              child: TrText(
                 text,
                 style: const TextStyle(fontSize: 16, height: 1.4, color: Colors.black87),
               ),

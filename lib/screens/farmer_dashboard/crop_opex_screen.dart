@@ -3,6 +3,7 @@ import '../../models/crop_opex.dart';
 import '../../providers/crop_opex_controller.dart';
 import '../../widgets/crop_opex_widgets.dart';
 import 'crop_opex_sheets.dart';
+import '../../localization/app_phrases.dart';
 
 /// One crop's OPEX: its total, spend per category and every expense line.
 class CropOpexScreen extends StatelessWidget {
@@ -21,7 +22,7 @@ class CropOpexScreen extends StatelessWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text(message),
+        content: TrText(message),
         backgroundColor: error ? Colors.red.shade700 : FarmerThemeColors.dark,
         behavior: SnackBarBehavior.floating,
       ));
@@ -41,13 +42,13 @@ class CropOpexScreen extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete this expense?'),
-        content: Text('${expense.label} · ${opexPeso.format(expense.amount)}\n\nThis can\'t be undone.'),
+        title: const TrText('Delete this expense?'),
+        content: Text('${expense.label} · ${opexPeso.format(expense.amount)}\n\n${context.tr('This can\'t be undone.')}'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+            child: const TrText('Delete', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -69,7 +70,7 @@ class CropOpexScreen extends StatelessWidget {
             backgroundColor: Colors.white,
             elevation: 0,
             foregroundColor: Colors.black87,
-            title: Text(
+            title: TrText(
               crop == null ? 'Crop expenses (OPEX)' : '${crop.emoji} ${crop.name}',
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
             ),
@@ -81,7 +82,7 @@ class CropOpexScreen extends StatelessWidget {
                   backgroundColor: FarmerThemeColors.primary,
                   foregroundColor: Colors.white,
                   icon: const Icon(Icons.add),
-                  label: const Text('Add expense', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const TrText('Add expense', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
           body: crop == null ? _gone() : _body(context, crop),
         );
@@ -92,7 +93,7 @@ class CropOpexScreen extends StatelessWidget {
   Widget _gone() => const Center(
         child: Padding(
           padding: EdgeInsets.all(32),
-          child: Text('This crop is no longer in your list.', textAlign: TextAlign.center),
+          child: TrText('This crop is no longer in your list.', textAlign: TextAlign.center),
         ),
       );
 
@@ -144,9 +145,9 @@ class CropOpexScreen extends StatelessWidget {
                 children: [
                   Icon(Icons.receipt_long_outlined, size: 40, color: Colors.grey.shade400),
                   const SizedBox(height: 8),
-                  const Text('No expenses yet', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const TrText('No expenses yet', style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
-                  Text(
+                  TrText(
                     'Log seeds, fertilizer, inputs, fuel and labor to see what this crop costs you.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
@@ -184,7 +185,7 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        child: TrText(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
       );
 }
 
@@ -225,8 +226,8 @@ class _RetryCard extends StatelessWidget {
           children: [
             Icon(Icons.error_outline, color: Colors.red.shade700),
             const SizedBox(width: 10),
-            Expanded(child: Text(message, style: TextStyle(color: Colors.red.shade800, fontSize: 13))),
-            TextButton(onPressed: onRetry, child: const Text('Retry')),
+            Expanded(child: TrText(message, style: TextStyle(color: Colors.red.shade800, fontSize: 13))),
+            TextButton(onPressed: onRetry, child: const TrText('Retry')),
           ],
         ),
       );

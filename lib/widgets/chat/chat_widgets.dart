@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../models/conversation_models.dart';
 import '../../services/conversation_service.dart';
 import '../../utils/image_saver.dart';
+import '../../localization/app_phrases.dart';
 
 /// Colours of one side's chat screens (orange for bulk buyers, green for
 /// farmers).
@@ -63,7 +64,7 @@ class UnreadCountBadge extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 22),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
-      child: Text(
+      child: TrText(
         count > 99 ? '99+' : '$count',
         textAlign: TextAlign.center,
         style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
@@ -99,7 +100,7 @@ class BadgeIconButton extends StatelessWidget {
       icon: Badge(
         isLabelVisible: count > 0,
         backgroundColor: badgeColor,
-        label: Text(count > 99 ? '99+' : '$count'),
+        label: TrText(count > 99 ? '99+' : '$count'),
         child: Icon(icon, color: iconColor),
       ),
     );
@@ -120,7 +121,7 @@ class ChatDaySeparator extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(12)),
-          child: Text(
+          child: TrText(
             chatDayLabel(day),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: Colors.grey.shade700, fontWeight: FontWeight.w600),
@@ -198,7 +199,7 @@ class _ChatRemoteImageState extends State<ChatRemoteImage> {
     if (_failed) {
       return Center(
         child: IconButton(
-          tooltip: 'Load photo again',
+          tooltip: context.tr('Load photo again'),
           onPressed: _retry,
           icon: Icon(Icons.broken_image_outlined, color: iconColor),
         ),
@@ -235,7 +236,7 @@ class _ChatRemoteImageState extends State<ChatRemoteImage> {
         }
         return Center(
           child: IconButton(
-            tooltip: 'Load photo again',
+            tooltip: context.tr('Load photo again'),
             onPressed: _retry,
             icon: Icon(Icons.broken_image_outlined, color: iconColor),
           ),
@@ -305,11 +306,11 @@ class _ChatImageViewerState extends State<_ChatImageViewer> {
     try {
       final url = await widget.service.imageUrl(widget.conversationId, imageId);
       final message = await saveImageFromUrl(url, baseName: 'fth_chat_${widget.conversationId}_$imageId');
-      messenger.showSnackBar(SnackBar(content: Text(message), backgroundColor: Colors.green.shade700));
+      messenger.showSnackBar(SnackBar(content: TrText(message), backgroundColor: Colors.green.shade700));
     } on ImageSaveException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message), backgroundColor: Colors.red.shade700));
+      messenger.showSnackBar(SnackBar(content: TrText(e.message), backgroundColor: Colors.red.shade700));
     } on ConversationException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message), backgroundColor: Colors.red.shade700));
+      messenger.showSnackBar(SnackBar(content: TrText(e.message), backgroundColor: Colors.red.shade700));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -323,10 +324,12 @@ class _ChatImageViewerState extends State<_ChatImageViewer> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(count > 1 ? 'Photo ${_index + 1} of $count' : 'Photo'),
+        title: Text(count > 1
+            ? context.trf('Photo {number} of {count}', {'number': _index + 1, 'count': count})
+            : context.tr('Photo')),
         actions: [
           IconButton(
-            tooltip: 'Download / Save image',
+            tooltip: context.tr('Download / Save image'),
             onPressed: _saving ? null : _saveCurrent,
             icon: _saving
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
@@ -397,7 +400,7 @@ class ConversationTile extends StatelessWidget {
                     Row(
                       children: [
                         Flexible(
-                          child: Text(
+                          child: TrText(
                             conversation.participant.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -412,7 +415,7 @@ class ConversationTile extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 2),
-                    Text(
+                    TrText(
                       subtitle,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,

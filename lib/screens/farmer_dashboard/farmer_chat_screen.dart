@@ -4,6 +4,7 @@ import '../../services/auth_service.dart';
 import '../../services/conversation_service.dart';
 import '../../widgets/chat/conversation_view.dart';
 import 'farmer_messages_screen.dart';
+import '../../localization/app_phrases.dart';
 
 /// A farmer's chat with one buyer, opened from an order or from the
 /// Messages inbox. The chat itself is the shared [ConversationView]: it
@@ -98,7 +99,10 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
         palette: farmerChatPalette,
         inbox: _inbox,
         otherWord: 'buyer',
-        emptyHint: 'No messages yet with ${conversation.participant.name}. Send a message to start the conversation.',
+        emptyHint: context.trf(
+          'No messages yet with {name}. Send a message to start the conversation.',
+          {'name': conversation.participant.name},
+        ),
         headerBuilder: (context, conversation) => _ChatHeader(conversation: conversation),
       );
     }
@@ -111,7 +115,7 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
         backgroundColor: Colors.white,
         foregroundColor: Colors.black87,
         elevation: 0.5,
-        title: Text(widget.recipientName, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: TrText(widget.recipientName, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       body: error == null
           ? const Center(child: CircularProgressIndicator(color: primaryGreen))
@@ -124,8 +128,9 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
                     Icon(error.needsLogin ? Icons.lock_outline : Icons.chat_bubble_outline,
                         size: 56, color: Colors.grey.shade400),
                     const SizedBox(height: 12),
-                    Text(
-                      error.recipientUnavailable ? '${widget.recipientName} can\'t receive messages right now.' : error.message,
+                    TrText(
+                      error.recipientUnavailable ? '{name} can\'t receive messages right now.' : error.message,
+                      values: {'name': widget.recipientName},
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.grey.shade700, height: 1.4),
                     ),
@@ -134,7 +139,7 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
                       OutlinedButton.icon(
                         onPressed: _start,
                         icon: const Icon(Icons.refresh),
-                        label: const Text('Retry'),
+                        label: const TrText('Retry'),
                         style: OutlinedButton.styleFrom(foregroundColor: primaryGreen),
                       ),
                     ],
@@ -164,16 +169,17 @@ class _ChatHeader extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              TrText(
                 participant.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
               ),
-              Text(
+              TrText(
                 participant.verified && !participant.isMock
-                    ? '${participant.roleLabel} · Verified'
+                    ? '{role} · Verified'
                     : participant.roleLabel,
+                values: {'role': context.tr(participant.roleLabel)},
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600),

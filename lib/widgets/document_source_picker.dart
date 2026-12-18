@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../localization/app_phrases.dart';
 
 /// A document image chosen by the user from the camera, gallery or files.
 ///
@@ -49,9 +50,9 @@ class DocumentSourcePicker {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              TrText(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               const SizedBox(height: 4),
-              Text(
+              TrText(
                 'JPG or PNG, up to 10 MB. Make sure the whole document is clear and readable.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
@@ -59,17 +60,17 @@ class DocumentSourcePicker {
               const SizedBox(height: 8),
               ListTile(
                 leading: Icon(Icons.photo_camera_outlined, color: accentColor),
-                title: const Text('Take Photo (Camera)'),
+                title: const TrText('Take Photo (Camera)'),
                 onTap: () => Navigator.pop(sheetContext, _Source.camera),
               ),
               ListTile(
                 leading: Icon(Icons.photo_library_outlined, color: accentColor),
-                title: const Text('Choose from Gallery'),
+                title: const TrText('Choose from Gallery'),
                 onTap: () => Navigator.pop(sheetContext, _Source.gallery),
               ),
               ListTile(
                 leading: Icon(Icons.upload_file_outlined, color: accentColor),
-                title: const Text('Upload File'),
+                title: const TrText('Upload File'),
                 onTap: () => Navigator.pop(sheetContext, _Source.file),
               ),
             ],
@@ -142,7 +143,7 @@ class DocumentSourcePicker {
 
   static void _showError(BuildContext context, String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.red.shade700),
+      SnackBar(content: TrText(message), backgroundColor: Colors.red.shade700),
     );
   }
 }

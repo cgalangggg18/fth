@@ -8,6 +8,7 @@ import '../../services/listing_management_service.dart' show apiDate;
 import '../../utils/crop_growth.dart' show clampDay, dayOf, serverToday;
 import 'crop_sheet_common.dart';
 import 'form_back_guard.dart';
+import '../../localization/app_phrases.dart';
 
 /// "Photos" tab of the crop detail sheet: growth-stage photos of the crop
 /// behind this listing. Photos belong to the crop record, not the listing.
@@ -128,17 +129,17 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete this photo?'),
+        title: const TrText('Delete this photo?'),
         content: Text(
           '${photo.stageLabel}${photo.takenOn == null ? '' : ' · ${formatServerDate(photo.takenOn)}'}\n\n'
-          'Buyers will no longer see it. This can\'t be undone.',
+          '${context.tr('Buyers will no longer see it. This can\'t be undone.')}',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
+            child: const TrText('Delete'),
           ),
         ],
       ),
@@ -181,11 +182,11 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
                 : TextButton.icon(
                     onPressed: _openUploadForm,
                     icon: const Icon(Icons.add_a_photo_outlined, size: 18, color: kSheetGreenDark),
-                    label: const Text('ADD PHOTO', style: TextStyle(fontWeight: FontWeight.bold, color: kSheetGreenDark)),
+                    label: const TrText('ADD PHOTO', style: TextStyle(fontWeight: FontWeight.bold, color: kSheetGreenDark)),
                   ),
           ),
           const SizedBox(height: 4),
-          Text(
+          TrText(
             'Show buyers how this crop is doing: land preparation, planting, growing, harvest and packing.',
             style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
           ),
@@ -228,12 +229,13 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
         Row(
           children: [
             Expanded(
-              child: Text(
-                'Showing the last loaded photos. $_error',
+              child: TrText(
+                'Showing the last loaded photos. {error}',
+                values: {'error': _error},
                 style: TextStyle(fontSize: 12, color: Colors.red.shade700),
               ),
             ),
-            TextButton(onPressed: _loading ? null : _load, child: const Text('Retry')),
+            TextButton(onPressed: _loading ? null : _load, child: const TrText('Retry')),
           ],
         ),
         const SizedBox(height: 8),
@@ -246,7 +248,7 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
           action: OutlinedButton.icon(
             onPressed: _openUploadForm,
             icon: const Icon(Icons.add_a_photo_outlined),
-            label: const Text('Add first photo'),
+            label: const TrText('Add first photo'),
             style: OutlinedButton.styleFrom(foregroundColor: kSheetGreenDark),
           ),
         )
@@ -297,13 +299,13 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
+          TrText(
             photo.stageLabel,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: kSheetGreenDark),
           ),
-          Text(
+          TrText(
             date ?? 'No date',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -334,7 +336,7 @@ class _StagePhotoImage extends StatelessWidget {
           children: [
             Icon(icon, color: kSheetGreen),
             const SizedBox(height: 4),
-            Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: kSheetGreenDark)),
+            TrText(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: kSheetGreenDark)),
           ],
         ),
       ),
@@ -403,20 +405,20 @@ class _PhotoViewerDialog extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  TrText(
                     photo.stageLabel,
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kSheetGreenDark),
                   ),
                   const SizedBox(height: 2),
-                  Text(date == null ? 'Date not recorded' : 'Taken $date',
+                  TrText(date == null ? 'Date not recorded' : 'Taken {date}', values: {'date': date},
                       style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                   if (photo.caption != null) ...[
                     const SizedBox(height: 8),
-                    Text(photo.caption!, style: const TextStyle(fontSize: 13)),
+                    TrText(photo.caption!, style: const TextStyle(fontSize: 13)),
                   ],
                   if (!photo.canDelete) ...[
                     const SizedBox(height: 8),
-                    Text(
+                    TrText(
                       'This photo can\'t be deleted from the app because the server did not send its id.',
                       style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                     ),
@@ -434,10 +436,10 @@ class _PhotoViewerDialog extends StatelessWidget {
                     style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
                     onPressed: () => Navigator.pop(context, true),
                     icon: const Icon(Icons.delete_outline),
-                    label: const Text('Delete'),
+                    label: const TrText('Delete'),
                   ),
                 const Spacer(),
-                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Close')),
+                TextButton(onPressed: () => Navigator.pop(context, false), child: const TrText('Close')),
               ],
             ),
           ),
@@ -520,7 +522,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
       initialDate: clampDay(_takenOn, first, last),
       firstDate: first,
       lastDate: last,
-      helpText: 'DATE TAKEN',
+      helpText: context.tr('DATE TAKEN'),
     );
     if (picked != null && mounted) setState(() => _takenOn = dayOf(picked));
   }
@@ -579,7 +581,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              const TrText(
                 'ADD GROWTH PHOTO',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kSheetGreenDark),
               ),
@@ -595,7 +597,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                       errorBuilder: (context, error, stack) => Container(
                         color: kSheetGreenLight,
                         alignment: Alignment.center,
-                        child: const Text('Preview not available', style: TextStyle(color: kSheetGreenDark)),
+                        child: const TrText('Preview not available', style: TextStyle(color: kSheetGreenDark)),
                       ),
                     ),
                   ),
@@ -612,7 +614,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                   alignment: Alignment.center,
                   child: _picking
                       ? const CircularProgressIndicator(color: kSheetGreen)
-                      : const Text(
+                      : const TrText(
                           'No photo chosen yet (max 5 MB)',
                           style: TextStyle(color: kSheetGreenDark, fontWeight: FontWeight.w600),
                         ),
@@ -624,7 +626,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                     child: OutlinedButton.icon(
                       onPressed: busy ? null : () => _pick(ImageSource.camera),
                       icon: const Icon(Icons.photo_camera_outlined),
-                      label: const Text('Camera'),
+                      label: const TrText('Camera'),
                       style: OutlinedButton.styleFrom(foregroundColor: kSheetGreenDark),
                     ),
                   ),
@@ -633,7 +635,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                     child: OutlinedButton.icon(
                       onPressed: busy ? null : () => _pick(ImageSource.gallery),
                       icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('Gallery'),
+                      label: const TrText('Gallery'),
                       style: OutlinedButton.styleFrom(foregroundColor: kSheetGreenDark),
                     ),
                   ),
@@ -643,12 +645,12 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
               DropdownButtonFormField<String>(
                 initialValue: _stage,
                 decoration: InputDecoration(
-                  labelText: 'Growth stage',
+                  labelText: context.tr('Growth stage'),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 items: [
                   for (final entry in StagePhoto.stageLabels.entries)
-                    DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+                    DropdownMenuItem(value: entry.key, child: TrText(entry.value)),
                 ],
                 onChanged: _uploading
                     ? null
@@ -662,11 +664,11 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                 onTap: _uploading ? null : _pickDate,
                 child: InputDecorator(
                   decoration: InputDecoration(
-                    labelText: 'Date taken',
+                    labelText: context.tr('Date taken'),
                     suffixIcon: const Icon(Icons.calendar_month, color: kSheetGreen),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: Text(formatSheetDate(_takenOn)),
+                  child: TrText(formatSheetDate(_takenOn)),
                 ),
               ),
               const SizedBox(height: 12),
@@ -676,8 +678,8 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                 maxLength: 255,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(
-                  labelText: 'Caption (optional)',
-                  hintText: 'e.g. First fertilizer application',
+                  labelText: context.tr('Caption (optional)'),
+                  hintText: context.tr('e.g. First fertilizer application'),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
@@ -698,7 +700,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                   ),
                   child: _uploading
                       ? const ButtonSpinner()
-                      : const Text('Upload photo', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      : const TrText('Upload photo', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 ),
               ),
             ],

@@ -29,10 +29,10 @@ Future<void> openFarmerChat(BuildContext context, {required String farmerId, Str
   final navigator = Navigator.of(context);
   final id = farmerId.trim();
   final name = (farmerName ?? '').trim();
-  final who = name.isEmpty ? 'This farmer' : name;
+  final who = name.isEmpty ? context.tr('This farmer') : name;
 
   if (id.isEmpty) {
-    messenger?.showSnackBar(SnackBar(content: TrText('$who can\'t receive messages yet.')));
+    messenger?.showSnackBar(SnackBar(content: TrText('{name} can\'t receive messages yet.', values: {'name': who})));
     return;
   }
   if (!AuthService.isAuthenticated) {
@@ -60,7 +60,10 @@ Future<void> openFarmerChat(BuildContext context, {required String farmerId, Str
       return;
     }
     messenger?.showSnackBar(SnackBar(
-      content: TrText(e.recipientUnavailable ? '$who can\'t receive messages right now.' : e.message),
+      content: TrText(
+        e.recipientUnavailable ? '{name} can\'t receive messages right now.' : e.message,
+        values: {'name': who},
+      ),
     ));
   } finally {
     _openingChatWith.value = null;
@@ -307,7 +310,8 @@ class _RefreshErrorBanner extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: TrText(
-              'Couldn\'t refresh: $message',
+              'Couldn\'t refresh: {message}',
+              values: {'message': message},
               style: TextStyle(color: Colors.red[800], fontSize: 12.5),
             ),
           ),
@@ -463,8 +467,11 @@ class _BuyerMessagesWatcherState extends State<BuyerMessagesWatcher> with Widget
     final generation = _inbox.generation;
     final first = fresh.first;
     final text = fresh.length == 1
-        ? 'New message from ${first.participant.name}'
-        : 'New messages from ${first.participant.name} and ${fresh.length - 1} more';
+        ? context.trf('New message from {name}', {'name': first.participant.name})
+        : context.trf('New messages from {name} and {count} more', {
+            'name': first.participant.name,
+            'count': fresh.length - 1,
+          });
 
     messenger.hideCurrentSnackBar();
     final announcement = messenger.showSnackBar(SnackBar(
@@ -481,7 +488,7 @@ class _BuyerMessagesWatcherState extends State<BuyerMessagesWatcher> with Widget
         ],
       ),
       action: SnackBarAction(
-        label: 'Open',
+        label: context.tr('Open'),
         textColor: Colors.white,
         onPressed: () {
           // Only for the dashboard and account that got the message.

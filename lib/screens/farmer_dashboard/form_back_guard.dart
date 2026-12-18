@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../localization/app_phrases.dart';
 
 // One Back rule for every farmer form (bottom sheets and dialogs):
 // - while a save is running, Back does nothing, so the save can finish and
@@ -15,19 +16,19 @@ Future<bool> confirmDiscardChanges(BuildContext context) async {
   final discard = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Discard your changes?'),
-      content: const Text('What you entered here is not saved yet.'),
+      title: const TrText('Discard your changes?'),
+      content: const TrText('What you entered here is not saved yet.'),
       actions: [
         TextButton(
           // The farmer green: the app theme's primary colour is Material purple.
           style: TextButton.styleFrom(foregroundColor: const Color(0xFF2E7D32)),
           onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('Keep editing'),
+          child: const TrText('Keep editing'),
         ),
         TextButton(
           style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
           onPressed: () => Navigator.pop(ctx, true),
-          child: const Text('Discard'),
+          child: const TrText('Discard'),
         ),
       ],
     ),

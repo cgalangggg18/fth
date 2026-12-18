@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/notification_model.dart';
 import '../services/notification_service.dart';
+import '../localization/app_phrases.dart';
 
 /// Colours of the notifications screen and bell: the farmer green by
 /// default; the bulk buyer screens pass their orange and cream.
@@ -108,7 +109,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return Scaffold(
       backgroundColor: _palette.background,
       appBar: AppBar(
-        title: const Text('Notifications', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        title: const TrText('Notifications', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         backgroundColor: Colors.white,
         foregroundColor: Colors.black87,
         elevation: 0.5,
@@ -124,7 +125,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               if (_service.unreadCount == 0) return const SizedBox.shrink();
               return TextButton(
                 onPressed: _service.markAllAsRead,
-                child: Text(
+                child: TrText(
                   'Mark all read',
                   style: TextStyle(color: _palette.dark, fontWeight: FontWeight.bold, fontSize: 12),
                 ),
@@ -172,15 +173,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           Icon(Icons.info_outline, size: 16, color: Colors.amber.shade900),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              'Some alerts may be missing. ${errors.toSet().join(' ')}',
+            child: TrText(
+              'Some alerts may be missing. {details}',
+              values: {'details': errors.toSet().join(' ')},
               style: TextStyle(fontSize: 11, color: Colors.amber.shade900),
             ),
           ),
           if (canRefresh)
             TextButton(
               onPressed: _isRefreshing ? null : _refresh,
-              child: Text(_isRefreshing ? 'Loading…' : 'Retry'),
+              child: TrText(_isRefreshing ? 'Loading…' : 'Retry'),
             ),
         ],
       ),
@@ -207,14 +209,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          Text(
+          TrText(
             checked ? 'You\'re all caught up' : 'No alerts yet',
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
           ),
           const SizedBox(height: 6),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text(
+            child: TrText(
               _emptyHint(checked),
               style: const TextStyle(fontSize: 12, color: Colors.grey),
               textAlign: TextAlign.center,
@@ -302,7 +304,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: Text(
+                          child: TrText(
                             notification.title,
                             style: TextStyle(
                               fontSize: 14,
@@ -313,7 +315,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         ),
                         if (time != null) ...[
                           const SizedBox(width: 8),
-                          Text(
+                          TrText(
                             time,
                             style: TextStyle(
                               fontSize: 10,
@@ -325,7 +327,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    TrText(
                       notification.message,
                       style: TextStyle(
                         fontSize: 12,
@@ -335,7 +337,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     ),
                     if (canOpen) ...[
                       const SizedBox(height: 6),
-                      Text(
+                      TrText(
                         notification.opensOrders
                             ? (notification.orderId != null ? 'View order ›' : 'View orders ›')
                             : 'Open listing ›',

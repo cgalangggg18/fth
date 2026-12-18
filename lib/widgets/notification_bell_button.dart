@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/notification_model.dart';
 import '../services/notification_service.dart';
 import '../screens/notifications_screen.dart';
+import '../localization/app_phrases.dart';
 
 export '../screens/notifications_screen.dart' show NotificationPalette;
 
@@ -89,7 +90,7 @@ class NotificationBellButton extends StatelessWidget {
                       minWidth: 16,
                       minHeight: 16,
                     ),
-                    child: Text(
+                    child: TrText(
                       unreadCount > 9 ? '9+' : '$unreadCount',
                       style: const TextStyle(
                         color: Colors.white,
@@ -129,8 +130,9 @@ void showNewAlertsSnackBar(
         const Icon(Icons.notifications_active_rounded, color: Colors.white, size: 18),
         const SizedBox(width: 10),
         Expanded(
-          child: Text(
-            single?.title ?? '${fresh.length} new updates',
+          child: TrText(
+            single?.title ?? '{count} new updates',
+            values: {'count': fresh.length},
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -143,7 +145,7 @@ void showNewAlertsSnackBar(
     // A SnackBar with an action stays until closed unless told otherwise.
     persist: false,
     action: SnackBarAction(
-      label: 'View',
+      label: context.tr('View'),
       textColor: Colors.white,
       onPressed: () {
         if (!context.mounted) return;

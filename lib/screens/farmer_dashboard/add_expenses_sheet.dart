@@ -6,6 +6,7 @@ import '../../services/opex_service.dart';
 import '../../utils/number_input.dart';
 import '../../widgets/crop_opex_widgets.dart';
 import 'form_back_guard.dart';
+import '../../localization/app_phrases.dart';
 
 /// Expense amounts: digits and one dot, at most 2 decimals, and at most 10
 /// digits before the dot (the server's DECIMAL(12, 2) amount column).
@@ -154,7 +155,7 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await _pickExpenseDate(context, _date, helpText: 'DATE OF THESE EXPENSES');
+    final picked = await _pickExpenseDate(context, _date, helpText: context.tr('DATE OF THESE EXPENSES'));
     if (picked != null && mounted) setState(() => _date = picked);
   }
 
@@ -284,12 +285,12 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const _SheetHandle(),
-                    const Text(
+                    const TrText(
                       'ADD EXPENSES',
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: FarmerThemeColors.dark),
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    TrText(
                       'Fill in what you spent on each. Leave the rest empty.',
                       style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                     ),
@@ -304,13 +305,13 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
                       child: TextButton.icon(
                         onPressed: _saving ? null : _addOtherLine,
                         icon: const Icon(Icons.add, size: 18),
-                        label: const Text('Add another expense'),
+                        label: const TrText('Add another expense'),
                         style: TextButton.styleFrom(foregroundColor: FarmerThemeColors.dark),
                       ),
                     ),
                     if (_error != null) ...[
                       const SizedBox(height: 4),
-                      Text(_error!, style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.w600, fontSize: 13)),
+                      TrText(_error!, style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.w600, fontSize: 13)),
                     ],
                   ],
                 ),
@@ -330,13 +331,14 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            filled == 1 ? 'Total · 1 expense' : 'Total · $filled expenses',
+                          child: TrText(
+                            filled == 1 ? 'Total · 1 expense' : 'Total · {count} expenses',
+                            values: {'count': filled},
                             style: TextStyle(color: Colors.grey.shade700),
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(
+                        TrText(
                           opexPeso.format(total),
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: FarmerThemeColors.dark),
                         ),
@@ -353,8 +355,9 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
                       ),
                       child: _saving
                           ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                          : Text(
-                              filled <= 1 ? 'Save expense' : 'Save $filled expenses',
+                          : TrText(
+                              filled <= 1 ? 'Save expense' : 'Save {count} expenses',
+                              values: {'count': filled},
                               style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
                             ),
                     ),
@@ -371,8 +374,9 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
   Widget _cropRow() {
     final fixed = widget.cropId != null ? _crop : null;
     if (widget.cropId != null) {
-      return Text(
-        fixed == null || fixed.name.trim().isEmpty ? 'For this crop' : 'For ${fixed.emoji} ${fixed.name}',
+      return TrText(
+        fixed == null || fixed.name.trim().isEmpty ? 'For this crop' : 'For {crop}',
+        values: {'crop': fixed == null ? '' : '${fixed.emoji} ${fixed.name}'},
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       );
     }
@@ -382,9 +386,9 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
           ? const Row(children: [
               SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
               SizedBox(width: 10),
-              Text('Loading your crops…'),
+              TrText('Loading your crops…'),
             ])
-          : Text('You have no crops yet. Add a crop first, then log its expenses.',
+          : TrText('You have no crops yet. Add a crop first, then log its expenses.',
               style: TextStyle(color: Colors.grey.shade700));
     }
     final selected = crops.any((c) => c.id == _cropId) ? _cropId : null;
@@ -393,9 +397,9 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
       key: ValueKey(selected),
       initialValue: selected,
       isExpanded: true,
-      decoration: _inputBox(label: 'Crop', hint: 'Choose a crop'),
+      decoration: _inputBox(label: context.tr('Crop'), hint: context.tr('Choose a crop')),
       items: [
-        for (final c in crops) DropdownMenuItem(value: c.id, child: Text('${c.emoji}  ${c.name}', overflow: TextOverflow.ellipsis)),
+        for (final c in crops) DropdownMenuItem(value: c.id, child: TrText('${c.emoji}  ${c.name}', overflow: TextOverflow.ellipsis)),
       ],
       onChanged: _saving ? null : (id) => setState(() => _cropId = id),
     );
@@ -430,9 +434,9 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(c.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        TrText(c.label, style: const TextStyle(fontWeight: FontWeight.w600)),
                         if (!line.showNote)
-                          Text(
+                          TrText(
                             '+ note',
                             semanticsLabel: 'Add a note',
                             style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
@@ -459,7 +463,7 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
               ),
               if (line.extra)
                 IconButton(
-                  tooltip: 'Remove',
+                  tooltip: context.tr('Remove'),
                   icon: Icon(Icons.close, size: 18, color: Colors.grey.shade600),
                   onPressed: _saving ? null : () => _removeLine(line),
                 ),
@@ -481,7 +485,7 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
           if (line.error != null)
             Padding(
               padding: const EdgeInsets.only(left: 42, top: 4),
-              child: Text(line.error!, style: TextStyle(fontSize: 12, color: Colors.red.shade700)),
+              child: TrText(line.error!, style: TextStyle(fontSize: 12, color: Colors.red.shade700)),
             ),
         ],
       ),
@@ -636,16 +640,16 @@ class _EditExpenseSheetState extends State<EditExpenseSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const _SheetHandle(),
-                const Text(
+                const TrText(
                   'EDIT EXPENSE',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: FarmerThemeColors.dark),
                 ),
                 if (cropName.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text('For $cropName', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                  TrText('For {crop}', values: {'crop': cropName}, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
                 ],
                 const SizedBox(height: 14),
-                const Text('Category', style: TextStyle(fontWeight: FontWeight.w600)),
+                const TrText('Category', style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 8,
@@ -659,7 +663,7 @@ class _EditExpenseSheetState extends State<EditExpenseSheet> {
                   keyboardType: DecimalInput.keyboard,
                   inputFormatters: [_amountFormatter],
                   onChanged: (_) => _clearError(),
-                  decoration: _inputBox(label: 'Amount', hint: '0.00', prefix: '₱ '),
+                  decoration: _inputBox(label: context.tr('Amount'), hint: '0.00', prefix: '₱ '),
                 ),
                 const SizedBox(height: 12),
                 _DateField(date: _date, onTap: _saving ? null : _pickDate),
@@ -670,11 +674,11 @@ class _EditExpenseSheetState extends State<EditExpenseSheet> {
                   maxLength: OpexTag.maxNoteLength,
                   textCapitalization: TextCapitalization.sentences,
                   onChanged: (_) => _clearError(),
-                  decoration: _inputBox(label: 'Note (optional)', hint: 'e.g. 2 sacks urea').copyWith(counterText: ''),
+                  decoration: _inputBox(label: context.tr('Note (optional)'), hint: context.tr('e.g. 2 sacks urea')).copyWith(counterText: ''),
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 8),
-                  Text(_error!, style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.w600, fontSize: 13)),
+                  TrText(_error!, style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.w600, fontSize: 13)),
                 ],
                 const SizedBox(height: 16),
                 Row(
@@ -687,7 +691,7 @@ class _EditExpenseSheetState extends State<EditExpenseSheet> {
                           minimumSize: const Size(0, 50),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
-                        child: const Text('Cancel'),
+                        child: const TrText('Cancel'),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -707,7 +711,7 @@ class _EditExpenseSheetState extends State<EditExpenseSheet> {
                                 height: 20,
                                 child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                               )
-                            : const Text(
+                            : const TrText(
                                 'Save changes',
                                 style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
                               ),
@@ -727,7 +731,7 @@ class _EditExpenseSheetState extends State<EditExpenseSheet> {
     final selected = _category == c;
     return ChoiceChip(
       avatar: Icon(c.icon, size: 16, color: c.color),
-      label: Text(c.label),
+      label: TrText(c.label),
       selected: selected,
       showCheckmark: false,
       selectedColor: FarmerThemeColors.lightBg,
@@ -763,7 +767,7 @@ Future<DateTime?> _pickExpenseDate(BuildContext context, DateTime? current, {Str
     initialDate: initial,
     firstDate: first,
     lastDate: today,
-    helpText: helpText,
+    helpText: context.tr(helpText),
     builder: (ctx, child) => Theme(
       data: Theme.of(ctx).copyWith(colorScheme: const ColorScheme.light(primary: FarmerThemeColors.primary)),
       child: child!,
@@ -784,10 +788,10 @@ class _DateField extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: InputDecorator(
           decoration: _inputBox(
-            label: 'Date',
+            label: context.tr('Date'),
             suffix: const Icon(Icons.calendar_month_outlined, color: FarmerThemeColors.primary),
           ),
-          child: Text(
+          child: TrText(
             date == null ? 'No date · tap to add' : opexDate.format(date!),
             style: date == null ? TextStyle(color: Colors.grey.shade600) : null,
           ),

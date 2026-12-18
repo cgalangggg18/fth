@@ -6,6 +6,7 @@ import '../../services/conversation_inbox.dart';
 import '../../services/conversation_service.dart';
 import '../../widgets/chat/chat_widgets.dart';
 import 'farmer_chat_screen.dart';
+import '../../localization/app_phrases.dart';
 
 // The farmer's inbox: every chat with a bulk buyer, so a farmer sees a
 // buyer's message without having to open that buyer's order first.
@@ -62,7 +63,7 @@ class FarmerChatAvatar extends StatelessWidget {
       ),
       child: initials.isEmpty
           ? Icon(Icons.person, size: size * 0.55, color: _darkGreen)
-          : Text(
+          : TrText(
               initials,
               // Fixed size: the initials must fit the circle at any text size.
               textScaler: TextScaler.noScaling,
@@ -114,7 +115,7 @@ class _FarmerMessagesScreenState extends State<FarmerMessagesScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF9FBF9),
       appBar: AppBar(
-        title: const Text('Messages', style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
+        title: const TrText('Messages', style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
         backgroundColor: Colors.white,
         foregroundColor: Colors.black87,
         elevation: 0.5,
@@ -150,7 +151,7 @@ class _FarmerMessagesScreenState extends State<FarmerMessagesScreen> {
           action: OutlinedButton.icon(
             onPressed: _inbox.refresh,
             icon: const Icon(Icons.refresh),
-            label: const Text('Retry'),
+            label: const TrText('Retry'),
             style: OutlinedButton.styleFrom(foregroundColor: _darkGreen),
           ),
         );
@@ -179,12 +180,13 @@ class _FarmerMessagesScreenState extends State<FarmerMessagesScreen> {
                   Icon(Icons.cloud_off_rounded, color: Colors.red[700], size: 20),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      'Couldn\'t refresh: ${error.message}',
+                    child: TrText(
+                      'Couldn\'t refresh: {message}',
+                      values: {'message': error.message},
                       style: TextStyle(color: Colors.red[800], fontSize: 12.5),
                     ),
                   ),
-                  TextButton(onPressed: _inbox.refresh, child: const Text('Retry')),
+                  TextButton(onPressed: _inbox.refresh, child: const TrText('Retry')),
                 ],
               ),
             );
@@ -199,9 +201,9 @@ class _FarmerMessagesScreenState extends State<FarmerMessagesScreen> {
           avatar: FarmerChatAvatar(name: conversation.participant.name),
           badges: [
             if (conversation.participant.verified && !conversation.participant.isMock)
-              const Tooltip(
-                message: 'Verified by AniHatid',
-                child: Icon(Icons.verified, size: 18, color: _darkGreen),
+              Tooltip(
+                message: context.tr('Verified by AniHatid'),
+                child: const Icon(Icons.verified, size: 18, color: _darkGreen),
               ),
           ],
           subtitle: conversationSubtitle(conversation, blockedWord: 'buyer'),
@@ -241,14 +243,14 @@ class _ScrollableNote extends StatelessWidget {
                     else
                       Icon(icon, size: 64, color: Colors.grey.shade400),
                     const SizedBox(height: 16),
-                    Text(
+                    TrText(
                       title,
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.black87),
                     ),
                     if (message.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      Text(message, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, height: 1.4)),
+                      TrText(message, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, height: 1.4)),
                     ],
                     if (action != null) ...[const SizedBox(height: 20), action!],
                   ],
@@ -297,7 +299,7 @@ class _FarmerMessagesButtonState extends State<FarmerMessagesButton> {
         return BadgeIconButton(
           icon: unread > 0 ? Icons.chat_bubble : Icons.chat_bubble_outline,
           count: unread,
-          tooltip: 'Messages',
+          tooltip: context.tr('Messages'),
           iconColor: unread > 0 ? _darkGreen : widget.iconColor,
           onPressed: () => Navigator.push(
             context,

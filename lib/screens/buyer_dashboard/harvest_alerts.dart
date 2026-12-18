@@ -10,6 +10,7 @@ import 'buy_again.dart' show listingDisplayName, reloadListingsWithProgress;
 import 'buyer_order_notifications.dart' show buyerAccountId;
 import 'crop_details_screen.dart';
 import 'marketplace_widgets.dart';
+import '../../localization/app_phrases.dart';
 
 // "Notify me when ready": the buyer watches Pre-order crops (still growing)
 // and gets an in-app alert once they are On sale (see SaleStatusResolver).
@@ -335,7 +336,7 @@ Future<void> openBuyerListing(BuildContext context, String listingId) async {
   if (crop == null) {
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('This listing is no longer in the marketplace.')));
+      ..showSnackBar(const SnackBar(content: TrText('This listing is no longer in the marketplace.')));
     return;
   }
   final listing = crop;
@@ -362,10 +363,11 @@ class NotifyWhenReadyButton extends StatelessWidget {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(
+          content: TrText(
             watching
-                ? 'We\'ll let you know in Notifications when $name is harvested and on sale.'
-                : 'Harvest alert for $name turned off.',
+                ? 'We\'ll let you know in Notifications when {name} is harvested and on sale.'
+                : 'Harvest alert for {name} turned off.',
+            values: {'name': name},
           ),
         ),
       );
@@ -387,7 +389,7 @@ class NotifyWhenReadyButton extends StatelessWidget {
             child: FilledButton.icon(
               onPressed: () => _toggle(context),
               icon: const Icon(Icons.notifications_active, size: 20),
-              label: const Text('You\'ll be notified', textAlign: TextAlign.center),
+              label: const TrText('You\'ll be notified', textAlign: TextAlign.center),
               style: FilledButton.styleFrom(
                 backgroundColor: BuyerColors.orange,
                 foregroundColor: Colors.white,
@@ -401,7 +403,7 @@ class NotifyWhenReadyButton extends StatelessWidget {
         return OutlinedButton.icon(
           onPressed: () => _toggle(context),
           icon: const Icon(Icons.notifications_none, size: 20),
-          label: const Text('Notify me when on sale', textAlign: TextAlign.center),
+          label: const TrText('Notify me when on sale', textAlign: TextAlign.center),
           style: OutlinedButton.styleFrom(
             foregroundColor: BuyerColors.orange,
             side: const BorderSide(color: BuyerColors.orange),
