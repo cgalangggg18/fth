@@ -90,6 +90,15 @@ class BuyerProfileTab extends StatefulWidget {
 class _BuyerProfileTabState extends State<BuyerProfileTab> {
   bool _refreshing = false;
 
+  /// Loading the account details (name, username, phone) from the server.
+  bool _loadingProfile = false;
+
+  /// Why loading the account details failed, or null.
+  String? _profileError;
+
+  /// True once the server has sent the account details.
+  static bool get _hasProfile => _text(_currentUser(), 'username').isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -97,6 +106,33 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
       if (!mounted) return;
       // The numbers on this tab come from the orders.
       Provider.of<OrderProvider>(context, listen: false).load();
+      // The details may be missing when the server was asleep at login.
+      if (!_hasProfile) _loadProfile();
+    });
+  }
+
+  /// Loads the account details, trying again a few times while the free
+  /// server wakes up (that can take up to a minute).
+  Future<void> _loadProfile() async {
+    if (_loadingProfile) return;
+    setState(() {
+      _loadingProfile = true;
+      _profileError = null;
+    });
+    for (var attempt = 0; attempt < 3 && mounted; attempt++) {
+      if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 4));
+      await AuthService().fetchBusinessProfile();
+      if (_hasProfile) break;
+      // A refused session won't get better by trying again.
+      if (AuthService.sessionExpired.value) break;
+    }
+    if (!mounted) return;
+    if (_hasProfile) unawaited(AuthService.persistSession());
+    setState(() {
+      _loadingProfile = false;
+      _profileError = _hasProfile
+          ? null
+          : (AuthService.lastBusinessProfileError ?? 'Couldn\'t load your account details.');
     });
   }
 
@@ -109,6 +145,9 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
         AuthService().fetchBusinessProfile(),
         orders.refresh(),
       ]);
+      if (mounted) {
+        _profileError = _hasProfile ? null : (AuthService.lastBusinessProfileError ?? _profileError);
+      }
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
@@ -129,6 +168,15 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
   }
 
   Future<void> _editProfile() async {
+    // Never show empty boxes: the form starts from the saved details.
+    if (!_hasProfile) {
+      await _loadProfile();
+      if (!mounted) return;
+      if (!_hasProfile) {
+        _showMessage(_profileError ?? 'Couldn\'t load your account details.');
+        return;
+      }
+    }
     final saved = await _showBuyerSheet<bool>(context, const _EditProfileSheet());
     if (saved == true && mounted) {
       setState(() {});
@@ -160,7 +208,13 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
-            _AccountCard(user: user, onEdit: _editProfile),
+            _AccountCard(
+              user: user,
+              onEdit: _editProfile,
+              loading: _loadingProfile,
+              error: _profileError,
+              onRetry: _loadProfile,
+            ),
             const SizedBox(height: 14),
             _StatsRow(
               orders: orders,
@@ -245,7 +299,18 @@ class _AccountCard extends StatelessWidget {
   final Map<String, dynamic> user;
   final VoidCallback onEdit;
 
-  const _AccountCard({required this.user, required this.onEdit});
+  /// The account details are loading, or why they couldn't be loaded.
+  final bool loading;
+  final String? error;
+  final VoidCallback onRetry;
+
+  const _AccountCard({
+    required this.user,
+    required this.onEdit,
+    this.loading = false,
+    this.error,
+    required this.onRetry,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -353,8 +418,35 @@ class _AccountCard extends StatelessWidget {
                 if (username.isNotEmpty) _ContactLine(icon: Icons.alternate_email, text: username),
                 if (phone.isNotEmpty) _ContactLine(icon: Icons.phone_outlined, text: _formatPhone(phone)),
                 if (email.isNotEmpty) _ContactLine(icon: Icons.mail_outline, text: email),
-                if (username.isEmpty && phone.isEmpty && email.isEmpty)
-                  const TrText('Pull down to load your account details.', style: onOrange),
+                if (username.isEmpty && phone.isEmpty && email.isEmpty) ...[
+                  if (loading)
+                    const Row(
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        ),
+                        SizedBox(width: 10),
+                        Expanded(child: TrText('Loading your account details…', style: onOrange)),
+                      ],
+                    )
+                  else if (error != null)
+                    Row(
+                      children: [
+                        const Icon(Icons.cloud_off_outlined, size: 18, color: Colors.white),
+                        const SizedBox(width: 8),
+                        Expanded(child: TrText(error!, style: onOrange)),
+                        TextButton(
+                          onPressed: onRetry,
+                          style: TextButton.styleFrom(foregroundColor: Colors.white),
+                          child: const TrText('Try again', style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    )
+                  else
+                    const TrText('Pull down to load your account details.', style: onOrange),
+                ],
               ],
             ),
           ),

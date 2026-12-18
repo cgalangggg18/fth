@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'api_constants.dart';
+import 'api_errors.dart';
 import 'registration_service.dart';
 
 /// Why a login or account request failed. Screens turn this into a message
@@ -888,7 +889,11 @@ class AuthService {
 
   /// Fetches the logged-in bulk buyer's profile from GET /api/businesses/me/.
   /// Failures are non-fatal: the login payload is kept.
+  /// Why the last [fetchBusinessProfile] failed, or null when it worked.
+  static String? lastBusinessProfileError;
+
   Future<Map<String, dynamic>?> fetchBusinessProfile() async {
+    lastBusinessProfileError = null;
     try {
       final response = await sendAuthorized(
         () => http.get(
@@ -908,9 +913,12 @@ class AuthService {
                   : Map<String, dynamic>.from(decoded));
           currentUserData = {...?currentUserData, ...profile};
         }
+      } else {
+        lastBusinessProfileError = ApiErrors.fromResponse(response, 'Couldn\'t load your account details.');
       }
     } catch (e) {
       debugPrint('fetchBusinessProfile Exception: ${e.runtimeType}');
+      lastBusinessProfileError = ApiErrors.fromException(e);
     }
     return currentUserData;
   }

@@ -118,6 +118,11 @@ const Map<String, Map<String, String>> _dateWords = {
     "Withdrawn": "Binawi",
     "Lapsed": "Nag-expire",
     "Unpaid": "Hindi nabayaran",
+    "Loading your account details…": "Nilo-load ang detalye ng inyong account…",
+    "Couldn't load your account details.": "Hindi ma-load ang detalye ng inyong account.",
+    "Try again": "Subukan ulit",
+    "Answer new orders with Accept or Decline on the order card. The buyer pays when they receive the produce.": "Sagutin ang bagong order gamit ang Accept o Decline sa order card. Magbabayad ang mamimili kapag natanggap na ang ani.",
+    "This order was placed the old way, before Accept and Decline. Its stock is already held for the buyer, so there is nothing to answer.": "Inilagay ang order na ito sa lumang paraan, bago ang Accept at Decline. Nakareserba na ang stock para sa mamimili, kaya walang kailangang sagutin.",
   },
   'pam': {
     'January': 'Eneru', 'February': 'Pebreru', 'March': 'Marsu', 'April': 'Abril',
@@ -1890,5 +1895,9 @@ const Map<String, Map<String, String>> appPhrases = {
     "Withdrawn": "Binawi",
     "Lapsed": "Mig-expire",
     "Unpaid": "E mebayaran",
+    "Loading your account details…": "Lo-loadan deng detalye ning account mu…",
+    "Couldn't load your account details.": "Ali ma-load deng detalye ning account mu.",
+    "Answer new orders with Accept or Decline on the order card. The buyer pays when they receive the produce.": "Sagutan la reng bayung order king Accept o Decline king order card. Mamayad ya ing manaliw potang atanggap na ing ani.",
+    "This order was placed the old way, before Accept and Decline. Its stock is already held for the buyer, so there is nothing to answer.": "Mibili ya ing order a iti king lumang paraan, bayu ing Accept at Decline. Makareserba ne ing stock para king manaliw, nya alang kailangang sagutan.",
   },
 };

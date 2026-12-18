@@ -83,4 +83,16 @@ void main() {
     expect(o.needsAnswer, isFalse);
     expect(o.statusGroup, OrderStatusGroup.open);
   });
+
+  test('an old order gets the buyer name from chat, and keeps a name it has', () {
+    final old = FarmerOrderModel.fromJson({'order_id': 10, 'reservation_status': 'reserved', 'buyer_id': 40});
+    expect(old.buyerDisplayName, isNull);
+    final named = old.withBuyerName('Ana Cruz');
+    expect(named.buyerDisplayName, 'Ana Cruz');
+    expect(named.orderId, '10');
+    expect(named.statusGroup, OrderStatusGroup.open);
+    final v3 = FarmerOrderModel.fromJson(_v3('accepted'));
+    expect(v3.withBuyerName('Other').buyerName, 'Other');
+    expect(v3.withBuyerName('Other').agreedPricePerKg, 42.0);
+  });
 }

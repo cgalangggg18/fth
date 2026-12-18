@@ -12,6 +12,7 @@ import '../../services/listing_management_service.dart' show ListingCalendar;
 import '../../utils/crop_icons.dart';
 import '../../utils/delivery_estimate.dart' show DeliveryEstimate;
 import 'farmer_chat_screen.dart';
+import 'farmer_messages_screen.dart' show FarmerMessagesController;
 import '../../localization/app_phrases.dart';
 import '../../services/farmer_order_auto_reply.dart';
 import 'package:image_picker/image_picker.dart';
@@ -43,7 +44,26 @@ final DateFormat _date = DateFormat('EEE, MMM d, y');
 /// both always show the same data. Also remembers (per farmer, on the phone)
 /// the newest order the farmer has seen, to tell which orders are new.
 class FarmerOrdersController extends ChangeNotifier {
-  FarmerOrdersController({FarmerService? service}) : _service = service ?? FarmerService();
+  FarmerOrdersController({FarmerService? service}) : _service = service ?? FarmerService() {
+    // Old orders carry only the buyer's id: their names come from the chats.
+    FarmerMessagesController.instance.addListener(_onChatsChanged);
+    _onChatsChanged();
+  }
+
+  /// Buyer names by user id, from the farmer's chats.
+  Map<String, String> _chatNames = const {};
+
+  void _onChatsChanged() {
+    final names = <String, String>{
+      for (final c in FarmerMessagesController.instance.conversations)
+        if (c.participant.userId != null && c.participant.name.trim().isNotEmpty)
+          c.participant.userId!: c.participant.name.trim(),
+    };
+    if (mapEquals(names, _chatNames)) return;
+    _chatNames = names;
+    _setOrders(_legacy, _v3);
+    _notify();
+  }
 
   static const int pageSize = 50;
 
@@ -118,7 +138,10 @@ class FarmerOrdersController extends ChangeNotifier {
 
   FarmerOrderModel _named(FarmerOrderModel order) {
     final typed = order.cropId == null ? null : _typedCrops[order.cropId];
-    return typed == null ? order : order.withCropName(typed.type, typed.name);
+    var named = typed == null ? order : order.withCropName(typed.type, typed.name);
+    final chatName = named.buyerId == null ? null : _chatNames[named.buyerId];
+    if (named.buyerDisplayName == null && chatName != null) named = named.withBuyerName(chatName);
+    return named;
   }
 
   /// Orders name a crop the farmer typed in by its type ("Other"). Shows the
@@ -370,6 +393,7 @@ class FarmerOrdersController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    FarmerMessagesController.instance.removeListener(_onChatsChanged);
     super.dispose();
   }
 }
@@ -1263,15 +1287,17 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.grey.shade300),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.info_outline, color: Colors.grey, size: 20),
-                      SizedBox(width: 10),
+                      const Icon(Icons.info_outline, color: Colors.grey, size: 20),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: TrText(
-                          'Orders are reserved directly by buyers. There is no manual accept/reject step: '
-                          'this screen is view only.',
-                          style: TextStyle(fontSize: 12, color: Colors.black87, height: 1.3),
+                          order.isV3
+                              ? 'Answer new orders with Accept or Decline on the order card. The buyer pays when they receive the produce.'
+                              : 'This order was placed the old way, before Accept and Decline. Its stock is already held for the buyer, '
+                                  'so there is nothing to answer.',
+                          style: const TextStyle(fontSize: 12, color: Colors.black87, height: 1.3),
                         ),
                       ),
                     ],

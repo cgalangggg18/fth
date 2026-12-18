@@ -311,8 +311,7 @@ class FarmerOrderModel {
   /// knows the real name ("Dragon fruit").
   FarmerOrderModel withCropName(String typeName, String name) {
     final type = typeName.trim().toLowerCase();
-    return FarmerOrderModel(
-      orderId: orderId,
+    return _copy(
       items: List.unmodifiable([
         for (final item in items)
           item.cropName?.trim().toLowerCase() == type
@@ -325,10 +324,21 @@ class FarmerOrderModel {
                 )
               : item,
       ]),
+    );
+  }
+
+  /// A copy that shows [name] as the buyer. Old orders send only the
+  /// buyer's id; the name comes from the farmer's chats.
+  FarmerOrderModel withBuyerName(String name) => _copy(buyerName: name);
+
+  FarmerOrderModel _copy({List<FarmerOrderItem>? items, String? buyerName}) {
+    return FarmerOrderModel(
+      orderId: orderId,
+      items: items ?? this.items,
       cropId: cropId,
       farmName: farmName,
       buyerId: buyerId,
-      buyerName: buyerName,
+      buyerName: buyerName ?? this.buyerName,
       businessName: businessName,
       quantityKg: quantityKg,
       totalPayment: totalPayment,
