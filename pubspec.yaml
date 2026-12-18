@@ -45,6 +45,8 @@ dependencies:
   # Downloadable order summaries (PDF).
   pdf: ^3.11.0
   printing: ^5.14.0
+  # Opens Google Maps directions for logistics drivers.
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:
@@ -105,5 +107,3 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
-dependency_overrides:
-  archive: ^4.4.0

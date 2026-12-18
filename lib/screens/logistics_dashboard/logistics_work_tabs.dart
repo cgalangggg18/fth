@@ -3,6 +3,7 @@ import '../../services/auth_service.dart';
 import '../../services/logistics_service.dart';
 import 'logistics_common.dart';
 import '../../localization/app_phrases.dart';
+import 'logistics_navigation.dart';
 
 // Deliveries tab: orders whose buyers chose this company. Orders waiting for
 // a trip can be ticked and put on one vehicle as a planned trip.
@@ -324,6 +325,22 @@ class _DeliveryCard extends StatelessWidget {
                 muted: d.destination == null,
               ),
               const SizedBox(height: 4),
+              if (!d.isDelivered)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    _NavigateButton(
+                      label: 'Go to farm',
+                      icon: Icons.agriculture_outlined,
+                      stops: [if (d.pickup != null) LogisticsNavigation.place(d.pickup!)],
+                    ),
+                    _NavigateButton(
+                      label: 'Go to buyer',
+                      icon: Icons.storefront_outlined,
+                      stops: [if (d.destination != null) LogisticsNavigation.place(d.destination!)],
+                    ),
+                  ],
+                ),
               Row(
                 children: [
                   TextButton.icon(
@@ -718,6 +735,23 @@ class _TripCard extends StatelessWidget {
                 ),
               );
             }),
+          if (trip.isActive) ...[
+            const SizedBox(height: 12),
+            Builder(builder: (context) {
+              final deliveries = [
+                for (final id in trip.orderIds) ?data.deliveryById(id),
+              ];
+              return SizedBox(
+                width: double.infinity,
+                child: _NavigateButton(
+                  label: 'Navigate trip: farms, then buyers',
+                  icon: Icons.navigation_rounded,
+                  stops: LogisticsNavigation.tripStops(deliveries),
+                  wide: true,
+                ),
+              );
+            }),
+          ],
           if (onAdvance != null) ...[
             const SizedBox(height: 12),
             SizedBox(
@@ -742,6 +776,43 @@ class _TripCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Opens Google Maps with directions through [stops]. Greyed out when there
+/// is no address to go to.
+class _NavigateButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final List<String> stops;
+
+  /// Full-width outlined button (trips) instead of a small text button.
+  final bool wide;
+
+  const _NavigateButton({required this.label, required this.icon, required this.stops, this.wide = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final onPressed = stops.isEmpty ? null : () => LogisticsNavigation.open(context, stops);
+    if (wide) {
+      return OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon),
+        label: TrText(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: LogisticsColors.dark,
+          side: const BorderSide(color: LogisticsColors.primary),
+          minimumSize: const Size(48, 46),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      );
+    }
+    return TextButton.icon(
+      onPressed: onPressed,
+      icon: const Icon(Icons.navigation_outlined, size: 18),
+      label: TrText(label),
+      style: TextButton.styleFrom(foregroundColor: LogisticsColors.primary),
     );
   }
 }

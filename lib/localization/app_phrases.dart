@@ -878,6 +878,11 @@ const Map<String, Map<String, String>> appPhrases = {
     "No orders on the way right now.": "Walang order na papunta ngayon.",
     "No orders match your search.": "Walang order na tugma sa hinanap ninyo.",
     "Search crop, farmer or order #": "Hanapin ang pananim, magsasaka o order #",
+    "Go to farm": "Pumunta sa bukid",
+    "Go to buyer": "Pumunta sa mamimili",
+    "Navigate trip: farms, then buyers": "I-navigate ang biyahe: mga bukid, saka mga mamimili",
+    "There is no address to navigate to.": "Walang address na mapupuntahan.",
+    "Couldn't open Maps. Check that Google Maps or a browser is installed.": "Hindi mabuksan ang Maps. Tingnan kung may Google Maps o browser sa phone.",
   },
   'pam': {
     // Accept / Decline
@@ -1673,5 +1678,10 @@ const Map<String, Map<String, String>> appPhrases = {
     "No orders on the way right now.": "Alang order a papunta ngeni.",
     "No orders match your search.": "Alang order a tugma king pigaganap yu.",
     "Search crop, farmer or order #": "Ganapan ing tanaman, magtatanam o order #",
+    "Go to farm": "Munta king marangle",
+    "Go to buyer": "Munta king manaliw",
+    "Navigate trip: farms, then buyers": "I-navigate ing biyahe: deng marangle, kaibat deng manaliw",
+    "There is no address to navigate to.": "Alang address a puntalan.",
+    "Couldn't open Maps. Check that Google Maps or a browser is installed.": "Ali mabuklat ing Maps. Lawen nung atin Google Maps o browser king phone.",
   },
 };
