@@ -870,6 +870,14 @@ const Map<String, Map<String, String>> appPhrases = {
     "No declined orders waiting for the buyer to cancel.": "Walang tinanggihang order na hinihintay kanselahin ng mamimili.",
     "No delivered orders yet.": "Wala pang naihatid na order.",
     "No cancelled orders.": "Walang kinanselang order.",
+    "Confirmed": "Kinumpirma",
+    "On the way": "Papunta na",
+    "No orders waiting for the farmer's answer.": "Walang order na naghihintay ng sagot ng magsasaka.",
+    "No confirmed orders waiting for delivery.": "Walang kinumpirmang order na naghihintay ng delivery.",
+    "No declined orders. If a farmer declines, cancel the order to get the stock released.": "Walang tinanggihang order. Kapag tinanggihan ng magsasaka, kanselahin ang order para maibalik ang stock.",
+    "No orders on the way right now.": "Walang order na papunta ngayon.",
+    "No orders match your search.": "Walang order na tugma sa hinanap ninyo.",
+    "Search crop, farmer or order #": "Hanapin ang pananim, magsasaka o order #",
   },
   'pam': {
     // Accept / Decline
@@ -1657,5 +1665,13 @@ const Map<String, Map<String, String>> appPhrases = {
     "No declined orders waiting for the buyer to cancel.": "Alang tinanggihan a order a panenayan dang ikansela ning manaliw.",
     "No delivered orders yet.": "Ala pang mehatid a order.",
     "No cancelled orders.": "Alang mekansela a order.",
+    "Confirmed": "Kinumpirma",
+    "On the way": "Papunta na",
+    "No orders waiting for the farmer's answer.": "Alang order a manenayang sagot ning magtatanam.",
+    "No confirmed orders waiting for delivery.": "Alang kinumpirmang order a manenayang delivery.",
+    "No declined orders. If a farmer declines, cancel the order to get the stock released.": "Alang tinanggihan a order. Nung tanggian ning magtatanam, ikansela me ing order ban mibalik ing stock.",
+    "No orders on the way right now.": "Alang order a papunta ngeni.",
+    "No orders match your search.": "Alang order a tugma king pigaganap yu.",
+    "Search crop, farmer or order #": "Ganapan ing tanaman, magtatanam o order #",
   },
 };

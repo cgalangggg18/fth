@@ -21,28 +21,61 @@ import '../../localization/app_phrases.dart';
 import '../../services/order_decisions.dart';
 import 'buyer_messages.dart' show BuyerMessagesController;
 
-/// Which orders the Orders tab shows.
+/// Which orders the Orders tab shows. Apart from All, every order is in
+/// exactly one tab. Confirmed and Declined are the farmer's answers sent by
+/// chat (the server has no accept/decline yet).
 enum _OrderFilter {
-  all('All'),
-  active('Active'),
-  delivered('Delivered'),
-  cancelled('Cancelled');
+  all('All', 'No orders here.'),
+  placed('Waiting', 'No orders waiting for the farmer\'s answer.'),
+  confirmed('Confirmed', 'No confirmed orders waiting for delivery.'),
+  declined('Declined', 'No declined orders. If a farmer declines, cancel the order to get the stock released.'),
+  onTheWay('On the way', 'No orders on the way right now.'),
+  delivered('Delivered', 'No delivered orders yet.'),
+  cancelled('Cancelled', 'No cancelled orders.');
 
-  const _OrderFilter(this.label);
+  const _OrderFilter(this.label, this.emptyText);
   final String label;
+  final String emptyText;
 
-  bool matches(BuyerOrder order) {
-    switch (this) {
-      case _OrderFilter.all:
-        return true;
-      case _OrderFilter.active:
-        return !orderIsFinished(order);
-      case _OrderFilter.delivered:
-        return orderDelivered(order);
-      case _OrderFilter.cancelled:
-        return orderStopped(order);
+  bool matches(BuyerOrder order) => this == _OrderFilter.all || this == of(order);
+
+  /// The one tab (other than All) that [order] belongs to.
+  static _OrderFilter of(BuyerOrder order) {
+    if (orderStopped(order)) return _OrderFilter.cancelled;
+    if (orderDelivered(order)) return _OrderFilter.delivered;
+    if (orderOnTheWay(order)) return _OrderFilter.onTheWay;
+    switch (BuyerOrderDecisions.instance.forOrder(order.id)?.decision) {
+      case OrderDecision.declined:
+        return _OrderFilter.declined;
+      case OrderDecision.accepted:
+        return _OrderFilter.confirmed;
+      case null:
+        return _OrderFilter.placed;
     }
   }
+}
+
+/// True when [order] mentions every word of [query]: crop, farmer, farm,
+/// order number or delivery company. Case is ignored.
+bool _orderMatchesSearch(BuyerOrder order, String query) {
+  final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+  if (words.isEmpty) return true;
+  final listing = knownListingForOrder(order);
+  final names = buyerOrderNames(order);
+  final text = [
+    orderDisplayName(order),
+    names.title,
+    names.description,
+    order.title,
+    order.cropTypeName,
+    order.listingTitle,
+    order.farmerName ?? listing?.farmerName,
+    order.farmName ?? listing?.farmName,
+    order.displayCode,
+    '#${order.id ?? ''}',
+    order.deliveryCompany,
+  ].whereType<String>().join(' ').toLowerCase();
+  return words.every(text.contains);
 }
 
 /// The buyer's real orders from the business order API.
@@ -71,6 +104,14 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   }
 
   _OrderFilter _filter = _OrderFilter.all;
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -113,9 +154,11 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         onRefresh: provider.refresh,
         // Order cards take crop and farmer names from the listings, so they
         // update when the listings are reloaded too.
-        child: ValueListenableBuilder<int>(
-          valueListenable: CropService.marketplaceFeedVersion,
-          builder: (context, _, _) => _buildBody(provider),
+        // The farmers' answers move orders between Waiting, Confirmed and
+        // Declined, so the tabs listen to them too.
+        child: ListenableBuilder(
+          listenable: Listenable.merge([CropService.marketplaceFeedVersion, BuyerOrderDecisions.instance]),
+          builder: (context, _) => _buildBody(provider),
         ),
       ),
     );
@@ -146,7 +189,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
       );
     }
 
-    final shown = orders.where(_filter.matches).toList();
+    final shown = orders.where((o) => _filter.matches(o) && _orderMatchesSearch(o, _query)).toList();
     _scanFarmerAnswers(orders);
 
     return ListView(
@@ -174,6 +217,10 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           ),
         _buildFilterChips(orders),
         const SizedBox(height: 8),
+        if (orders.length > 1) ...[
+          _buildSearchBox(),
+          const SizedBox(height: 10),
+        ],
         if (shown.isEmpty)
           _buildNothingInFilter()
         else
@@ -196,7 +243,11 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         children: [
           for (final f in _OrderFilter.values) ...[
             ChoiceChip(
-              label: TrText('${f.label} (${orders.where(f.matches).length})', maxLines: 1),
+              // A dot on Declined: those orders need the buyer to cancel.
+              avatar: f == _OrderFilter.declined && _filter != f && orders.any(f.matches)
+                  ? Icon(Icons.circle, size: 10, color: Colors.red.shade600)
+                  : null,
+              label: Text('${context.tr(f.label)} (${orders.where(f.matches).length})', maxLines: 1),
               selected: _filter == f,
               onSelected: (_) => setState(() => _filter = f),
               selectedColor: BuyerColors.orange,
@@ -216,6 +267,41 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     );
   }
 
+  /// Search by crop, farmer, farm, order number or delivery company.
+  Widget _buildSearchBox() {
+    return TextField(
+      controller: _search,
+      onChanged: (value) => setState(() => _query = value.trim()),
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: context.tr('Search crop, farmer or order #'),
+        prefixIcon: const Icon(Icons.search, color: BuyerColors.orange),
+        suffixIcon: _query.isEmpty
+            ? null
+            : IconButton(
+                tooltip: context.tr('Clear search'),
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() {
+                  _search.clear();
+                  _query = '';
+                }),
+              ),
+        isDense: true,
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: Colors.grey.shade300),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: BuyerColors.orange, width: 1.5),
+        ),
+      ),
+    );
+  }
+
   /// Shown when there are orders, but none of the chosen kind.
   Widget _buildNothingInFilter() {
     return Padding(
@@ -225,13 +311,17 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           Icon(Icons.shopping_bag_outlined, size: 56, color: Colors.grey[350]),
           const SizedBox(height: 12),
           TrText(
-            'No ${_filter.label.toLowerCase()} orders',
+            _query.isEmpty ? _filter.emptyText : 'No orders match your search.',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
           ),
           const SizedBox(height: 8),
           TextButton(
-            onPressed: () => setState(() => _filter = _OrderFilter.all),
+            onPressed: () => setState(() {
+              _filter = _OrderFilter.all;
+              _search.clear();
+              _query = '';
+            }),
             child: const TrText('Show all orders', style: TextStyle(color: Colors.orange)),
           ),
         ],
