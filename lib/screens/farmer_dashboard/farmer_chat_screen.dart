@@ -88,6 +88,14 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
     return (id == null || id.isEmpty) ? null : id;
   }
 
+  /// The farmer's name as buyers see it in the auto-reply.
+  String get _myName {
+    final user = AuthService.currentUserData ?? const <String, dynamic>{};
+    final full = (user['full_name'] ?? user['name'] ?? '').toString().trim();
+    if (full.isNotEmpty) return full;
+    return '${user['first_name'] ?? ''} ${user['last_name'] ?? ''}'.trim();
+  }
+
   @override
   Widget build(BuildContext context) {
     final conversation = _conversation;
@@ -99,6 +107,9 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
         palette: farmerChatPalette,
         inbox: _inbox,
         otherWord: 'buyer',
+        // Shows the auto-replies the buyer saw while the farmer was away.
+        showSentAutoReplies: true,
+        farmerName: _myName,
         emptyHint: context.trf(
           'No messages yet with {name}. Send a message to start the conversation.',
           {'name': conversation.participant.name},

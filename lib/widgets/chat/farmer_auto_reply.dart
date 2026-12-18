@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../models/conversation_models.dart';
 
 /// Contextual auto-replies a bulk buyer sees when the farmer seems offline.
 ///
@@ -60,6 +61,46 @@ class FarmerAutoReply {
     final name = farmerName.trim().isEmpty ? 'the farmer' : farmerName.trim();
     return 'Magandang araw! Thank you for messaging $name\'s farm. I am currently away from my phone or out in '
         'the field, but I have received your inquiry and will reply as soon as I\'m back online.';
+  }
+
+  /// Label on the farmer's side for a reply the buyer saw.
+  static const String farmerSideLabel = 'Auto-reply the buyer saw while you were offline';
+
+  /// Messages the buyer's app sends by itself (the order summary from the
+  /// cart and the cancel reason). The buyer gets no auto-reply for these.
+  static bool isAutomaticBuyerMessage(String body) {
+    final text = body.trimLeft();
+    return text.startsWith('Hi! I just placed an order on AniHatid') || text.startsWith('I cancelled order ');
+  }
+
+  /// The auto-replies the buyer saw in this chat, worked out again on the
+  /// farmer's phone (the replies are never stored on the server). It uses
+  /// the buyer's rule: a buyer message sent when the farmer had not written
+  /// for [offlineAfter] gets one reply, and then no more until the farmer
+  /// writes again. [messages] are oldest first; [isFarmer] tells which ones
+  /// the farmer sent.
+  static List<({int afterMessageId, String text})> farmerSideReplies({
+    required List<ChatMessage> messages,
+    required bool Function(ChatMessage message) isFarmer,
+    required String farmerName,
+  }) {
+    final replies = <({int afterMessageId, String text})>[];
+    DateTime? lastFarmerAt;
+    var answered = false;
+    for (final m in messages) {
+      if (isFarmer(m)) {
+        lastFarmerAt = m.createdAt ?? lastFarmerAt;
+        answered = false;
+        continue;
+      }
+      if (answered || isAutomaticBuyerMessage(m.body)) continue;
+      if (m.body.trim().isEmpty && m.imageIds.isEmpty) continue;
+      final at = m.createdAt;
+      if (lastFarmerAt != null && at != null && at.difference(lastFarmerAt) < offlineAfter) continue;
+      replies.add((afterMessageId: m.id, text: textFor(farmerName, m.body)));
+      answered = true;
+    }
+    return replies;
   }
 
   /// Forget the per-session cooldown (on logout). Saved replies stay on the

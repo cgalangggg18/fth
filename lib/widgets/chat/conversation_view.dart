@@ -51,6 +51,12 @@ class ConversationView extends StatefulWidget {
   /// Not sent to the server.
   final bool farmerAutoReply;
 
+  /// On the farmer's side: shows, under each buyer message that got an
+  /// auto-reply on the buyer's phone, the same reply as the farmer's own
+  /// labelled note. [farmerName] is the name used in the reply.
+  final bool showSentAutoReplies;
+  final String farmerName;
+
   const ConversationView({
     super.key,
     required this.service,
@@ -64,6 +70,8 @@ class ConversationView extends StatefulWidget {
     this.otherWord = 'user',
     this.pollEvery = const Duration(seconds: 5),
     this.farmerAutoReply = false,
+    this.showSentAutoReplies = false,
+    this.farmerName = '',
   });
 
   @override
@@ -86,7 +94,10 @@ class _Outgoing {
 class _AutoReplyNote {
   final int afterMessageId;
   final String text;
-  const _AutoReplyNote(this.afterMessageId, this.text);
+
+  /// True on the farmer's side: the farmer's own reply, on the right.
+  final bool mine;
+  const _AutoReplyNote(this.afterMessageId, this.text, {this.mine = false});
 }
 
 class _DayLine {
@@ -726,6 +737,16 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   List<Object> _entries() {
     final entries = <Object>[];
     DateTime? lastDay;
+    final notes = widget.showSentAutoReplies
+        ? [
+            for (final r in FarmerAutoReply.farmerSideReplies(
+              messages: _messages,
+              isFarmer: _isMine,
+              farmerName: widget.farmerName,
+            ))
+              _AutoReplyNote(r.afterMessageId, r.text, mine: true),
+          ]
+        : _autoReplies;
     for (final message in _messages) {
       final at = message.createdAt;
       if (at != null && (lastDay == null || !isSameChatDay(lastDay, at))) {
@@ -733,7 +754,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         lastDay = at;
       }
       entries.add(message);
-      for (final note in _autoReplies) {
+      for (final note in notes) {
         if (note.afterMessageId == message.id) entries.add(note);
       }
     }
@@ -749,7 +770,16 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     if (entry is _DayLine) return ChatDaySeparator(day: entry.day);
     if (entry is ChatMessage) return _buildMessage(entry);
     if (entry is _Outgoing) return _buildOutgoing(entry);
-    if (entry is _AutoReplyNote) return _AutoReplyBubble(text: entry.text);
+    if (entry is _AutoReplyNote) {
+      return entry.mine
+          ? _AutoReplyBubble(
+              text: entry.text,
+              mine: true,
+              color: _palette.accent,
+              label: FarmerAutoReply.farmerSideLabel,
+            )
+          : _AutoReplyBubble(text: entry.text);
+    }
     return const SizedBox.shrink();
   }
 
@@ -1183,36 +1213,47 @@ class _ReportDialogState extends State<_ReportDialog> {
 /// clearly an automatic note and not a message the farmer typed.
 class _AutoReplyBubble extends StatelessWidget {
   final String text;
-  const _AutoReplyBubble({required this.text});
+
+  /// The farmer's side: on the right, in the farmer's colour.
+  final bool mine;
+  final Color color;
+  final String label;
+
+  const _AutoReplyBubble({
+    required this.text,
+    this.mine = false,
+    this.color = _orange,
+    this.label = FarmerAutoReply.label,
+  });
 
   static const Color _orange = Color(0xFFF57C00);
 
   @override
   Widget build(BuildContext context) {
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: const Color(0xFFFFF5E6),
+            color: mine ? color.withValues(alpha: 0.08) : const Color(0xFFFFF5E6),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: _orange.withValues(alpha: 0.4)),
+            border: Border.all(color: color.withValues(alpha: 0.4)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.schedule_send, size: 14, color: _orange),
-                  SizedBox(width: 4),
+                  Icon(Icons.schedule_send, size: 14, color: color),
+                  const SizedBox(width: 4),
                   Flexible(
                     child: TrText(
-                      FarmerAutoReply.label,
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: _orange),
+                      label,
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: color),
                     ),
                   ),
                 ],

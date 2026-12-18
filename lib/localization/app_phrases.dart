@@ -859,6 +859,7 @@ const Map<String, Map<String, String>> appPhrases = {
     "File size exceeds the maximum allowed size of 10 MB.": "Lampas ang laki ng file sa pinakamataas na 10 MB.",
     "Could not open the camera. Try \"Choose from Gallery\" or \"Upload File\" instead.": "Hindi mabuksan ang camera. Subukan ang \"Choose from Gallery\" o \"Upload File\" sa halip.",
     "Could not open the selected file. Please try again.": "Hindi mabuksan ang napiling file. Subukan ulit.",
+    "Auto-reply the buyer saw while you were offline": "Auto-reply na nakita ng mamimili habang offline kayo",
   },
   'pam': {
     // Accept / Decline
@@ -1635,5 +1636,6 @@ const Map<String, Map<String, String>> appPhrases = {
     "File size exceeds the maximum allowed size of 10 MB.": "Lagpas ing kaluagan ning file king pekamatas a 10 MB.",
     "Could not open the camera. Try \"Choose from Gallery\" or \"Upload File\" instead.": "Ali mabuklat ing camera. Subukan ing \"Choose from Gallery\" o \"Upload File\" kesa kaniti.",
     "Could not open the selected file. Please try again.": "Ali mabuklat ing mepiling file. Subukan pasibayu.",
+    "Auto-reply the buyer saw while you were offline": "Auto-reply a akit ning manaliw kabang offline ka",
   },
 };
