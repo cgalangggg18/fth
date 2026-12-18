@@ -3,6 +3,7 @@ import '../../services/farm_service.dart';
 import '../../utils/number_input.dart';
 import 'form_back_guard.dart';
 import '../../localization/app_phrases.dart';
+import '../../services/region3_address_service.dart';
 
 Future<bool> showFarmFormSheet({
   required BuildContext context,
@@ -251,8 +252,8 @@ Future<bool> showFarmFormSheet({
                         child: TextField(
                           controller: gpsCtrl,
                           decoration: InputDecoration(
-                            labelText: sheetContext.tr('GPS / Region Note'),
-                            hintText: sheetContext.tr('e.g. Central Luzon'),
+                            labelText: sheetContext.tr('Map pin'),
+                            hintText: sheetContext.tr('Filled in from the barangay'),
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
                           ),
@@ -308,6 +309,44 @@ Future<bool> showFarmFormSheet({
                                 isSaving = true;
                                 errorMessage = null;
                               });
+
+                              // Delivery fees are worked out from the farm's
+                              // map pin, so every saved farm gets one: the
+                              // barangay's own pin (the same list as sign-up).
+                              if (!looksLikeMapPin(gpsCtrl.text)) {
+                                String? pin;
+                                var listLoaded = true;
+                                try {
+                                  final catalogue = await Region3AddressService.load();
+                                  pin = catalogue.pinForNames(
+                                    province: provinceCtrl.text,
+                                    city: cityCtrl.text,
+                                    barangay: barangayCtrl.text,
+                                  );
+                                } catch (_) {
+                                  listLoaded = false;
+                                }
+                                if (!sheetContext.mounted) return;
+                                if (pin != null) {
+                                  gpsCtrl.text = pin;
+                                } else if (listLoaded) {
+                                  setModalState(() {
+                                    isSaving = false;
+                                    errorMessage = sheetContext.trf(
+                                      'Barangay "{barangay}" wasn\'t found in {city}, {province}. Check the spelling of the barangay, '
+                                      'town and province, so the farm gets a map pin and deliveries can be priced.',
+                                      {
+                                        'barangay': barangayCtrl.text.trim(),
+                                        'city': cityCtrl.text.trim(),
+                                        'province': provinceCtrl.text.trim(),
+                                      },
+                                    );
+                                  });
+                                  return;
+                                }
+                                // The list couldn't load (no connection): save
+                                // anyway; the pin is added on the next save.
+                              }
 
                               final newAddress = FarmAddress(
                                 streetAddress: streetCtrl.text.trim(),

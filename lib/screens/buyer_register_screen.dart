@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../widgets/region3_address_form.dart';
 import '../localization/app_localizations.dart';
 import '../services/api_constants.dart';
 import '../services/region3_address_service.dart';
@@ -49,8 +50,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   // pass its address check. No map pin is needed.
   final _countryController = TextEditingController(text: 'Philippines');
   final _regionController = TextEditingController(text: 'Region III (Central Luzon)');
-  final _home = _AddressForm();
-  final _business = _AddressForm(); // used when it differs from the home address
+  final _home = Region3AddressForm();
+  final _business = Region3AddressForm(); // used when it differs from the home address
   bool _sameAsPersonalAddress = true;
   Region3Catalogue? _catalogue;
   bool _loadingCatalogue = true;
@@ -133,7 +134,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     _loadCatalogue();
   }
 
-  void _chooseCity(_AddressForm form, Region3City city) {
+  void _chooseCity(Region3AddressForm form, Region3City city) {
     setState(() => form.chooseCity(city, _catalogue?.postalCodeFor(city)));
   }
 
@@ -243,7 +244,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     final String fullName = middleName.isNotEmpty ? '$firstName $middleName $lastName' : '$firstName $lastName';
 
     // Exactly the fields the backend's address check reads. gps_coordinates
-    // is a point inside the chosen barangay (see _AddressForm.pin), so the
+    // is a point inside the chosen barangay (see Region3AddressForm.pin), so the
     // backend's "Confirm pin" rule passes without a map.
     final Map<String, String>? personalAddressObj = _home.toPayload();
     final Map<String, String>? businessAddressObj =
@@ -539,10 +540,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                     onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                   ),
                 ),
-                PasswordStrengthIndicator(
-                  password: _passwordController.text,
-                  email: _emailController.text,
-                ),
+                PasswordStrengthIndicator(password: _passwordController.text),
                 const SizedBox(height: 16),
                 _buildTextField(
                   l10n.translate('re_enter_password_caps'),
@@ -729,10 +727,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               }
 
               if (controller == _passwordController) {
-                final pwdError = PasswordValidator.validatePasswordString(
-                  value,
-                  email: _emailController.text,
-                );
+                final pwdError = PasswordValidator.validatePasswordString(value);
                 return pwdError;
               }
 
@@ -755,7 +750,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   /// Province, city/municipality and barangay pickers plus street and postal
   /// code for one address. The pickers only offer the backend's Region III
   /// names, so the backend's check accepts them.
-  List<Widget> _buildAddressFields(_AddressForm form, AppLocalizations l10n, {required String labelPrefix}) {
+  List<Widget> _buildAddressFields(Region3AddressForm form, AppLocalizations l10n, {required String labelPrefix}) {
     final provinces = _catalogue?.provinces ?? const <Region3Province>[];
     final cities = form.province?.cities ?? const <Region3City>[];
     final barangays = form.city?.barangays ?? const <Region3Place>[];
@@ -986,80 +981,5 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
         ),
       ],
     );
-  }
-}
-
-/// One address on step 3: the chosen Region III names plus street and ZIP.
-class _AddressForm {
-  Region3Province? province;
-  Region3City? city;
-  Region3Place? barangay;
-
-  /// A point inside the chosen barangay, sent as gps_coordinates. It comes
-  /// from assets/data/region3_pins.json, where every point was checked
-  /// against the backend's own boundaries. It's the barangay, not the house.
-  String? pin;
-
-  /// True when the backend knows the city's postal code. It is filled in and
-  /// can't be edited then, since the backend would reject any other code.
-  bool postalLocked = false;
-
-  final provinceText = TextEditingController();
-  final cityText = TextEditingController();
-  final barangayText = TextEditingController();
-  final street = TextEditingController();
-  final postal = TextEditingController();
-
-  void chooseProvince(Region3Province value) {
-    if (identical(value, province)) return;
-    province = value;
-    provinceText.text = value.name;
-    city = null;
-    cityText.clear();
-    barangay = null;
-    barangayText.clear();
-    pin = null;
-    postal.clear();
-    postalLocked = false;
-  }
-
-  void chooseCity(Region3City value, String? knownPostalCode) {
-    if (identical(value, city)) return;
-    city = value;
-    cityText.text = value.name;
-    barangay = null;
-    barangayText.clear();
-    pin = null;
-    postalLocked = knownPostalCode != null;
-    postal.text = knownPostalCode ?? '';
-  }
-
-  void chooseBarangay(Region3Place value, String? pinInside) {
-    barangay = value;
-    barangayText.text = value.name;
-    pin = pinInside;
-  }
-
-  /// The backend's address fields, or null until all three names are picked.
-  Map<String, String>? toPayload() {
-    final p = province, c = city, b = barangay;
-    if (p == null || c == null || b == null) return null;
-    return {
-      'street_address': street.text.trim(),
-      'barangay': b.name,
-      'municipality_city': c.name,
-      'province': p.name,
-      'postal_code': postal.text.trim(),
-      'country': 'Philippines',
-      'gps_coordinates': ?pin,
-    };
-  }
-
-  void dispose() {
-    provinceText.dispose();
-    cityText.dispose();
-    barangayText.dispose();
-    street.dispose();
-    postal.dispose();
   }
 }

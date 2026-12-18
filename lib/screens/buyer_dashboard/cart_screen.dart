@@ -1,20 +1,17 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../models/buyer_order.dart';
 import '../../models/cart_item.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/order_provider.dart';
 import '../../services/buyer_order_service.dart';
 import '../../services/conversation_service.dart';
 import '../../services/crop_service.dart' show CropService, MarketplaceException;
-import '../../services/listing_management_service.dart' show apiDate;
 import '../../utils/delivery_estimate.dart';
 import 'add_to_cart_sheet.dart';
 import 'buyer_session.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
-import 'order_tracking_screen.dart' show DeliveryCompanyNames;
 import '../../localization/app_phrases.dart';
 
 /// Cart and checkout. Each cart line is sent as its own order to
@@ -45,27 +42,9 @@ class _LineResult {
   });
 }
 
-/// Why [item] cannot be ordered right now (missing harvest date, sold out,
-/// or a delivery date outside the harvest/estimated window), or null when ok.
-String? _lineValidationMessage(CartItem item) {
-  final unavailable = CartProvider.unavailableReason(item.crop);
-  if (unavailable != null) return unavailable;
-
-  final date = item.deliveryDate;
-  if (date == null || !isOutsideDeliveryWindow(item.crop, date)) return null;
-  final earliest = BuyerFormat.date(earliestDeliveryDate(item.crop));
-  final latest = BuyerFormat.date(latestDeliveryDate(item.crop));
-  if (isTooEarlyForDelivery(item.crop, date)) {
-    if (date.isBefore(serverToday())) {
-      return 'The delivery date ${BuyerFormat.date(date)} has passed. '
-          'Pick between $earliest and $latest, or clear it.';
-    }
-    return 'The delivery date ${BuyerFormat.date(date)} is before the farmer\'s harvest. '
-        'Pick between $earliest and $latest, or clear it.';
-  }
-  return 'The delivery date ${BuyerFormat.date(date)} is outside the harvest estimated window. '
-      'Pick between $earliest and $latest, or clear it.';
-}
+/// Why [item] cannot be ordered right now (sold out, hidden, no listing
+/// number), or null when it can.
+String? _lineValidationMessage(CartItem item) => CartProvider.unavailableReason(item.crop);
 
 class _CartScreenState extends State<CartScreen> {
   final BuyerOrderService _service = BuyerOrderService.instance;
@@ -75,14 +54,6 @@ class _CartScreenState extends State<CartScreen> {
 
   /// Last server message per listing id for lines that were not placed.
   final Map<String, String> _lineErrors = {};
-
-  // Delivery companies (optional, loaded lazily).
-  List<BuyerDeliveryCompany>? _companies;
-  bool _companiesLoading = false;
-  String? _companiesError;
-  /// Every order is delivered by one of the logistics companies on the
-  /// platform, so one must be chosen before checkout.
-  int? _companyId;
 
   /// Order / packaging note per farmer group (key: [_farmerKey]). Sent to
   /// the farmer as a chat message with the order numbers, because the
@@ -139,69 +110,59 @@ class _CartScreenState extends State<CartScreen> {
     });
   }
 
-  /// Sends each farmer group's note to that farmer by chat, naming the
-  /// orders just placed. Returns lines for the summary about failures.
+  /// Sends every farmer an automatic chat message about the orders just
+  /// placed with them: each order (number, crop, kg, delivery date), the
+  /// delivery company, and the buyer's order note when they wrote one.
+  /// Returns lines for the summary about problems.
+  ///
+  /// The farmer also sees the orders in their Orders tab; this message is so
+  /// they can reply in the same chat. A failed message never undoes an order.
   Future<List<String>> _sendNotes(Map<String, List<String>> placedByFarmer, Map<String, String> farmerIds) async {
     final problems = <String>[];
     for (final entry in placedByFarmer.entries) {
       final note = _notes[entry.key];
+      final hasNote = note != null && note.isNotEmpty;
       final farmerId = farmerIds[entry.key];
-      if (note == null || note.isEmpty) continue;
       if (farmerId == null) {
-        problems.add('Your note could not be sent: this farmer can\'t receive messages.');
+        // Unverified farmers can't receive messages; mention it only when
+        // the buyer wrote a note that is now not delivered.
+        if (hasNote) problems.add('Your note could not be sent: this farmer can\'t receive messages.');
         continue;
       }
+      final lines = entry.value.where((r) => r.isNotEmpty).toList();
+      final body = StringBuffer(lines.length == 1
+          ? 'Hi! I just placed an order on AniHatid:'
+          : 'Hi! I just placed ${lines.length} orders on AniHatid:');
+      for (final line in lines) {
+        body.write('\n• $line');
+      }
+      if (hasNote) body.write('\nNote: $note');
+      body.write('\nYou can see the details in your Orders tab.');
+      var text = body.toString();
+      if (text.length > ConversationService.maxBodyLength) text = text.substring(0, ConversationService.maxBodyLength);
       try {
         final conversation = await ConversationService.buyer.startConversation(farmerId);
-        final refs = entry.value.where((r) => r.isNotEmpty).join(', ');
-        await ConversationService.buyer.sendMessage(
-          conversation.id,
-          body: refs.isEmpty ? 'Order note: $note' : 'Order note for $refs: $note',
-        );
+        await ConversationService.buyer.sendMessage(conversation.id, body: text);
         _notes.remove(entry.key);
       } on ConversationException catch (e) {
-        problems.add('Your note to the farmer was not sent: ${e.message}');
+        problems.add(hasNote
+            ? 'Your note to the farmer was not sent: ${e.message}'
+            : 'The farmer was not sent a chat message about this order (${e.message}). They still see it in their Orders.');
+      } catch (_) {
+        if (hasNote) problems.add('Your note to the farmer was not sent.');
       }
     }
     return problems;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (Provider.of<CartProvider>(context, listen: false).itemCount > 0) _loadCompanies();
-    });
-  }
-
-  Future<void> _loadCompanies() async {
-    if (_companiesLoading) return;
-    setState(() {
-      _companiesLoading = true;
-      _companiesError = null;
-    });
-    final result = await _service.fetchDeliveryCompanies();
-    // The Orders tab shows these names: orders only carry the company's id.
-    if (result.success) DeliveryCompanyNames.remember(result.data ?? const []);
-    if (!mounted) return;
-    setState(() {
-      _companiesLoading = false;
-      if (result.success) {
-        _companies = result.data ?? const [];
-        if (_companyId != null && !_companies!.any((c) => c.id == _companyId)) _companyId = null;
-      } else {
-        _companies = null;
-        _companyId = null;
-        _companiesError = result.message;
-      }
-    });
   }
 
   // ---------------------------------------------------------------------------
   // Checkout
   // ---------------------------------------------------------------------------
 
+  /// Checkout (v3): prices every line with the server's quote (produce at
+  /// the offered price plus the Delivery Fee), shows the totals for a final
+  /// yes, then sends each line to its farmer as a proposed Order. Nothing is
+  /// held until the farmer accepts, and the buyer pays on receipt.
   Future<void> _placeOrders() async {
     if (_placing) return;
     FocusScope.of(context).unfocus();
@@ -210,15 +171,7 @@ class _CartScreenState extends State<CartScreen> {
     final lines = cart.lines;
     if (lines.isEmpty) return;
     if (!_deliveryDatesStillValid(lines)) return;
-    if (_companyId == null) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(
-          content: TrText('Choose a delivery company first.'),
-        ));
-      return;
-    }
-    // Which farmer each placed order belongs to, for the order notes.
+
     final placedByFarmer = <String, List<String>>{};
     final farmerIds = <String, String>{
       for (final item in lines)
@@ -230,96 +183,122 @@ class _CartScreenState extends State<CartScreen> {
       _lineErrors.clear();
     });
 
-    final results = <_LineResult>[];
+    // 1. Price every line.
+    final quoted = <({CartItem item, int listingId, V3Quote quote})>[];
     String? sessionMessage;
-
     for (var i = 0; i < lines.length; i++) {
       final item = lines[i];
-      final listingId = item.listingId;
-      final name = item.crop.buyerDisplayName;
-      final kg = item.quantityKg;
-      if (cart.itemFor(listingId) == null) continue;
-
-      setState(() => _progressText = 'Placing ${i + 1} of ${lines.length}...');
-
-      final numericId = int.tryParse(listingId);
+      setState(() => _progressText = context.trf('Checking prices {n} of {total}...', {'n': i + 1, 'total': lines.length}));
+      final numericId = int.tryParse(item.listingId);
       if (numericId == null) {
-        const msg = 'This listing has no valid listing number, so it cannot be ordered.';
-        _lineErrors[listingId] = msg;
-        results.add(_LineResult(name: name, kg: kg, placed: false, message: msg));
+        _lineErrors[item.listingId] = 'This listing has no valid listing number, so it cannot be ordered.';
         continue;
       }
-
-      final key = cart.ensureIdempotencyKey(listingId);
-      final date = item.deliveryDate == null ? null : apiDate(item.deliveryDate!);
-
-      var res = await _service.createOrder(
+      final result = await _service.quote(
         listingId: numericId,
-        quantityKg: kg,
-        deliveryDate: date,
-        deliveryCompanyId: _companyId,
-        idempotencyKey: key,
+        quantityKg: item.quantityKg,
+        agreedPricePerKg: item.pricePerKg,
       );
       if (!mounted) return;
-
-      if (res.outcome == OrderCreateOutcome.repeatConfirmationRequired) {
-        final placeAnyway = await _confirmRepeat(item, res);
-        if (!mounted) return;
-        if (!placeAnyway) {
-          const msg = 'Not placed: you chose not to repeat this order. It is still in your cart.';
-          _lineErrors[listingId] = msg;
-          results.add(_LineResult(name: name, kg: kg, placed: false, message: msg));
-          continue;
+      if (result.success && result.data != null) {
+        quoted.add((item: item, listingId: numericId, quote: result.data!));
+      } else {
+        _lineErrors[item.listingId] = result.message;
+        if (result.authExpired) {
+          sessionMessage = result.message;
+          break;
         }
-        setState(() => _progressText = 'Placing ${i + 1} of ${lines.length} (confirmed)...');
-        // Same idempotency key, now with confirm_repeat.
-        res = await _service.createOrder(
-          listingId: numericId,
-          quantityKg: kg,
-          deliveryDate: date,
-          deliveryCompanyId: _companyId,
-          idempotencyKey: key,
-          confirmRepeat: true,
-        );
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _placing = false;
+      _progressText = null;
+    });
+    if (sessionMessage != null) {
+      await BuyerSession.showSessionExpired(context, message: sessionMessage);
+      return;
+    }
+    if (quoted.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: TrText('Nothing could be priced. See the messages in red on each item.')));
+      return;
+    }
+
+    // 2. The buyer sees every fee before anything is sent.
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ReviewOrdersDialog(lines: quoted, skipped: lines.length - quoted.length),
+    );
+    if (go != true || !mounted) return;
+
+    // 3. Send each priced line as a proposed Order.
+    setState(() => _placing = true);
+    final results = <_LineResult>[];
+    for (var i = 0; i < quoted.length; i++) {
+      final (:item, :listingId, :quote) = quoted[i];
+      final name = item.crop.buyerDisplayName;
+      final kg = item.quantityKg;
+      if (cart.itemFor(item.listingId) == null) continue;
+      setState(() => _progressText = context.trf('Sending {n} of {total}...', {'n': i + 1, 'total': quoted.length}));
+
+      Future<OrderCreateResult> send() => _service.proposeOrder(
+            listingId: listingId,
+            quantityKg: kg,
+            agreedPricePerKg: item.pricePerKg,
+            idempotencyKey: cart.ensureIdempotencyKey(item.listingId),
+          );
+      var res = await send();
+      if (!mounted) return;
+      if (res.outcome == OrderCreateOutcome.keyConflict) {
+        // The kg or price changed since an earlier try: a new key is safe.
+        cart.resetIdempotencyKey(item.listingId);
+        res = await send();
         if (!mounted) return;
       }
 
       if (res.isSuccess) {
         final code = res.order?.displayCode;
         final ref = (code == null || code == 'Order') ? '' : ' (Order $code)';
-        placedByFarmer
-            .putIfAbsent(_farmerKey(item), () => [])
-            .add((code == null || code == 'Order') ? '' : 'Order $code');
+        if (res.outcome != OrderCreateOutcome.replayed) {
+          final orderRef = (code == null || code == 'Order') ? 'New order' : 'Order $code';
+          placedByFarmer.putIfAbsent(_farmerKey(item), () => []).add(
+                '$orderRef – $name, ${BuyerFormat.kg(kg)} at ${BuyerFormat.peso(item.pricePerKg)}/kg',
+              );
+        }
         results.add(_LineResult(
           name: name,
           kg: kg,
           placed: true,
-          message: res.outcome == OrderCreateOutcome.replayed ? 'Already placed earlier$ref.' : 'Placed$ref.',
-          delivery: estimateForCrop(item.crop, chosenDate: item.deliveryDate)?.label,
+          message: res.outcome == OrderCreateOutcome.replayed
+              ? 'Already sent earlier$ref.'
+              : 'Sent to the farmer$ref. Waiting for them to accept.',
+          delivery: quote.deliveryFee != null && quote.deliveryFee! > 0
+              ? context.trf('Delivery fee {fee}', {'fee': BuyerFormat.peso(quote.deliveryFee!)})
+              : null,
         ));
-        // Buying the last kg takes the listing out of the feed; the Orders
-        // tab still needs its name and harvest date.
         SeenListings.remember([item.crop]);
-        cart.removeItem(listingId);
+        cart.removeItem(item.listingId);
         continue;
       }
 
-      _lineErrors[listingId] = res.message;
+      _lineErrors[item.listingId] = res.message;
       results.add(_LineResult(name: name, kg: kg, placed: false, message: res.message));
-
       if (res.outcome == OrderCreateOutcome.authExpired) {
         sessionMessage = res.message;
-        for (final rest in lines.skip(i + 1)) {
+        for (final rest in quoted.skip(i + 1)) {
           results.add(_LineResult(
-            name: rest.crop.buyerDisplayName,
-            kg: rest.quantityKg,
+            name: rest.item.crop.buyerDisplayName,
+            kg: rest.item.quantityKg,
             placed: false,
             message: 'Not sent: please log in again first.',
           ));
         }
         break;
       }
-      if (res.isDefiniteRejection) cart.resetIdempotencyKey(listingId);
+      if (res.isDefiniteRejection) cart.resetIdempotencyKey(item.listingId);
     }
 
     if (!mounted) return;
@@ -336,12 +315,7 @@ class _CartScreenState extends State<CartScreen> {
         results.add(_LineResult(name: 'Order note', kg: 0, placed: false, message: problem));
       }
     }
-    if (placedCount > 0) {
-      // The Orders tab shows the new orders, and every listing screen the
-      // stock that is left now.
-      unawaited(orders.refresh());
-      unawaited(reloadFeedAfterStockChange());
-    }
+    if (placedCount > 0) unawaited(orders.refresh());
 
     await _showSummary(results, remaining: cart.itemCount);
     if (!mounted) return;
@@ -350,43 +324,60 @@ class _CartScreenState extends State<CartScreen> {
     }
   }
 
-  Future<bool> _confirmRepeat(CartItem item, OrderCreateResult res) async {
-    final ids = res.existingOrderIds.map((id) => id.startsWith('#') ? id : '#$id').join(', ');
-    final answer = await showDialog<bool>(
+  /// Asks for the price per kg the buyer offers for [item] (the Agreed
+  /// Price the farmer accepts or declines).
+  Future<void> _editOffer(CartItem item) async {
+    final cart = Provider.of<CartProvider>(context, listen: false);
+    final controller = TextEditingController(text: item.pricePerKg.toStringAsFixed(2));
+    final result = await showDialog<double?>(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const TrText('Order this again?'),
+      builder: (dialogContext) => AlertDialog(
+        title: const TrText('Your price per kg'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TrText(
-              '${item.crop.buyerDisplayName} • ${BuyerFormat.kg(item.quantityKg)}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
+            Text(
+              context.trf('The farmer\'s price is {price}/kg. Offer a different price and the farmer can accept or decline it.', {
+                'price': BuyerFormat.peso(item.crop.price),
+              }),
+              style: TextStyle(fontSize: 13, color: Colors.grey[700]),
             ),
-            const SizedBox(height: 8),
-            TrText(res.message),
-            if (ids.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              TrText('Existing order${res.existingOrderIds.length == 1 ? '' : 's'}: $ids',
-                  style: TextStyle(color: Colors.grey[700], fontSize: 13)),
-            ],
-            const SizedBox(height: 8),
-            const TrText('Do you want to place another order anyway?'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                prefixText: '₱ ',
+                suffixText: '/kg',
+                isDense: true,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Skip this item')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, -1.0),
+            child: const TrText('Use the farmer\'s price'),
+          ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange[700], foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const TrText('Place anyway'),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
+            onPressed: () {
+              final value = double.tryParse(controller.text.trim().replaceAll(',', ''));
+              if (value == null || value < 0) return;
+              Navigator.pop(dialogContext, value);
+            },
+            child: const TrText('Save'),
           ),
         ],
       ),
     );
-    return answer == true;
+    controller.dispose();
+    if (result == null || !mounted) return;
+    cart.setOfferPrice(item.listingId, result < 0 || result == item.crop.price ? null : result);
+    if (_lineErrors.containsKey(item.listingId)) setState(() => _lineErrors.remove(item.listingId));
   }
 
   Future<void> _showSummary(List<_LineResult> results, {required int remaining}) async {
@@ -441,7 +432,7 @@ class _CartScreenState extends State<CartScreen> {
                             ),
                             if (r.placed && r.delivery != null)
                               TrText(
-                                'Estimated delivery: ${r.delivery}',
+                                r.delivery!,
                                 style: const TextStyle(fontSize: 13, color: Colors.black87, fontWeight: FontWeight.w600),
                               ),
                           ],
@@ -480,40 +471,7 @@ class _CartScreenState extends State<CartScreen> {
     }
   }
 
-  Future<void> _pickDate(CartItem item, DateTime? suggestion) async {
-    if (!item.crop.hasHarvestDate) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(
-          content: TrText(
-            'The farmer hasn\'t set a harvest date yet, so a delivery date can\'t be picked. '
-            'You can still order; the farmer will confirm the schedule.',
-          ),
-        ));
-      return;
-    }
-    // Only dates inside the harvest/estimated delivery window can be picked.
-    final first = earliestDeliveryDate(item.crop);
-    final last = latestDeliveryDate(item.crop);
-    // showDatePicker asserts if initialDate is outside first..last.
-    var initial = item.deliveryDate ?? suggestion ?? first;
-    if (initial.isBefore(first)) initial = first;
-    if (initial.isAfter(last)) initial = last;
-    final cart = Provider.of<CartProvider>(context, listen: false);
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: first,
-      lastDate: last,
-      // Short, so it fits the picker's one-line header.
-      helpText: 'Delivery ${BuyerFormat.shortDate(first)} – ${BuyerFormat.shortDate(last)}',
-    );
-    if (picked == null || !mounted) return;
-    _setDeliveryDate(cart, item.listingId, picked);
-  }
-
-  /// Pull to refresh: the latest price and stock of every cart line, and
-  /// the delivery companies again if they didn't load.
+  /// Pull to refresh: the latest price and stock of every cart line.
   Future<void> _refreshCart() async {
     if (_placing) return;
     final cart = Provider.of<CartProvider>(context, listen: false);
@@ -532,7 +490,6 @@ class _CartScreenState extends State<CartScreen> {
           content: TrText(e is MarketplaceException ? e.message : 'Couldn\'t check the latest prices. Please try again.'),
         ));
     }
-    if (mounted && (_companies == null || _companiesError != null)) await _loadCompanies();
   }
 
   /// Removes a line and offers "Undo" for a few seconds, so one wrong tap
@@ -555,12 +512,6 @@ class _CartScreenState extends State<CartScreen> {
           onPressed: () => cart.restoreItem(removed, index: index),
         ),
       ));
-  }
-
-  /// Saves the line's delivery date and drops its old date error.
-  void _setDeliveryDate(CartProvider cart, String listingId, DateTime? date) {
-    cart.setDeliveryDate(listingId, date);
-    if (_lineErrors.containsKey(listingId)) setState(() => _lineErrors.remove(listingId));
   }
 
   /// Checks every cart line before sending anything: crops without a harvest
@@ -660,11 +611,10 @@ class _CartScreenState extends State<CartScreen> {
                                   }
                                 },
                                 onRemove: () => _removeLine(cart, item),
-                                onPickDate: (suggestion) => _pickDate(item, suggestion),
-                                onSetDate: (date) => _setDeliveryDate(cart, item.listingId, date),
+                                onEditOffer: () => _editOffer(item),
                               ),
                           ],
-                          _buildDeliveryCompanySection(),
+                          const _HowOrderingWorks(),
                         ],
                       ),
                     ),
@@ -672,94 +622,6 @@ class _CartScreenState extends State<CartScreen> {
                   _buildSummary(cart),
                 ],
               ),
-      ),
-    );
-  }
-
-  Widget _buildDeliveryCompanySection() {
-    Widget content;
-    if (_companiesLoading) {
-      content = Row(
-        children: [
-          const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.orange)),
-          const SizedBox(width: 12),
-          TrText('Loading delivery companies...', style: TextStyle(color: Colors.grey[700])),
-        ],
-      );
-    } else if (_companiesError != null) {
-      content = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TrText(
-            'Delivery companies could not be loaded ($_companiesError). '
-            'Tap Try again: a delivery company is needed to place the order.',
-            style: TextStyle(color: Colors.grey[700], fontSize: 12.5),
-          ),
-          TextButton.icon(
-            onPressed: _placing ? null : _loadCompanies,
-            icon: const Icon(Icons.refresh, size: 18, color: Colors.orange),
-            label: const TrText('Try again', style: TextStyle(color: Colors.orange)),
-          ),
-        ],
-      );
-    } else if (_companies == null) {
-      content = const SizedBox.shrink();
-    } else if (_companies!.isEmpty) {
-      content = TrText(
-        'No delivery companies are available right now, so the order can\'t be placed yet. Please try again later.',
-        style: TextStyle(color: Colors.grey[700], fontSize: 12.5),
-      );
-    } else {
-      content = DropdownButtonFormField<int?>(
-        initialValue: _companyId,
-        isExpanded: true,
-        decoration: InputDecoration(
-          isDense: true,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        ),
-        items: [
-          const DropdownMenuItem<int?>(value: null, child: TrText('Choose a delivery company')),
-          for (final c in _companies!)
-            DropdownMenuItem<int?>(
-              value: c.id,
-              child: TrText(
-                c.estimatedDays == null ? c.name : '${c.name} (${c.estimatedDays})',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-        onChanged: _placing ? null : (value) => setState(() => _companyId = value),
-      );
-    }
-
-    return Container(
-      margin: const EdgeInsets.only(top: 4),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.local_shipping_outlined, color: Colors.orange, size: 20),
-              SizedBox(width: 8),
-              Expanded(child: TrText('Delivery', style: TextStyle(fontWeight: FontWeight.bold))),
-            ],
-          ),
-          const SizedBox(height: 10),
-          TrText(
-            'Delivered to your registered business address by the logistics company you choose. '
-            'The delivery company quotes its fee.',
-            style: TextStyle(color: Colors.grey[700], fontSize: 12.5),
-          ),
-          const SizedBox(height: 10),
-          content,
-        ],
       ),
     );
   }
@@ -838,7 +700,7 @@ class _CartScreenState extends State<CartScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const TrText('Estimated total', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                              const TrText('Produce total', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
                               TrText(
                                 '${cart.itemCount} ${cart.itemCount == 1 ? 'item' : 'items'} • ${BuyerFormat.kg(cart.totalKg)}',
                                 style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
@@ -860,7 +722,7 @@ class _CartScreenState extends State<CartScreen> {
                     _buildDeliverySummary(cart),
                     const SizedBox(height: 6),
                     TrText(
-                      'At the farmers\' listed prices. Each item is sent as its own order and the server confirms the final amount.',
+                      'At your offered prices, before delivery fees. You see every fee before anything is sent.',
                       style: TextStyle(color: Colors.grey[600], fontSize: 12),
                     ),
                   ],
@@ -899,7 +761,7 @@ class _CartScreenState extends State<CartScreen> {
                         ],
                       )
                     : TrText(
-                        cart.itemCount > 1 ? 'PLACE ${cart.itemCount} ORDERS' : 'PLACE ORDER',
+                        cart.itemCount > 1 ? 'REVIEW ${cart.itemCount} ORDERS' : 'REVIEW ORDER',
                         style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 15),
                       ),
               ),
@@ -912,15 +774,14 @@ class _CartScreenState extends State<CartScreen> {
 }
 
 /// One cart line: photo, farmer, kg editor capped at stock, subtotal,
-/// optional delivery date and the last checkout error.
+/// the price the buyer offers and the last checkout error.
 class _CartLineTile extends StatefulWidget {
   final CartItem item;
   final bool enabled;
   final String? errorMessage;
   final ValueChanged<double> onQuantity;
   final VoidCallback onRemove;
-  final ValueChanged<DateTime?> onPickDate;
-  final ValueChanged<DateTime?> onSetDate;
+  final VoidCallback onEditOffer;
 
   const _CartLineTile({
     super.key,
@@ -929,8 +790,7 @@ class _CartLineTile extends StatefulWidget {
     required this.errorMessage,
     required this.onQuantity,
     required this.onRemove,
-    required this.onPickDate,
-    required this.onSetDate,
+    required this.onEditOffer,
   });
 
   @override
@@ -1001,11 +861,8 @@ class _CartLineTileState extends State<_CartLineTile> {
     final crop = item.crop;
     final max = CartProvider.maxKgFor(crop);
     final seller = [crop.farmerName, crop.farmName].whereType<String>().toSet().join(' • ');
-    final harvest = harvestStartOf(crop);
     final earliest = earliestDeliveryDate(crop);
     final latest = latestDeliveryDate(crop);
-    // A harvest still to come is offered as a one-tap delivery date.
-    final DateTime? suggestion = (harvest != null && harvest.isAfter(serverToday())) ? harvest : null;
     final String windowLabel = '${BuyerFormat.shortDate(earliest)} – ${BuyerFormat.shortDate(latest)}';
     // Why earlier/later days can't be picked.
     final String harvestText;
@@ -1023,12 +880,6 @@ class _CartLineTileState extends State<_CartLineTile> {
       harvestText = 'Harvest: $range · delivery $windowLabel';
     }
     final noHarvestInfo = !crop.hasHarvestDate;
-    final estimate = estimateForCrop(crop, chosenDate: item.deliveryDate);
-    // A picked date outside the window (shown before checkout too when no
-    // checkout error or unavailable reason already shows).
-    final dateWarning = (widget.errorMessage == null && CartProvider.unavailableReason(crop) == null)
-        ? _lineValidationMessage(item)
-        : null;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1140,47 +991,33 @@ class _CartLineTileState extends State<_CartLineTile> {
             ),
           ),
           const Divider(height: 20),
+          // The price the buyer offers (v3 Agreed Price).
           Row(
             children: [
-              Icon(Icons.event_outlined, size: 18, color: Colors.grey[700]),
+              Icon(Icons.sell_outlined, size: 18, color: Colors.grey[700]),
               const SizedBox(width: 6),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TrText(
-                      item.deliveryDate == null
-                          ? 'Delivery date: Not set (optional)'
-                          : 'Delivery date: ${BuyerFormat.date(item.deliveryDate!)}',
-                      style: TextStyle(fontSize: 13, color: Colors.grey[800]),
-                    ),
-                    // With no date picked, when it should arrive anyway.
-                    if (item.deliveryDate == null)
-                      TrText(
-                        estimate == null
-                            ? 'Estimated delivery: after the harvest (no date yet)'
-                            : 'Estimated delivery: ${estimate.label}',
-                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                      ),
-                  ],
+                child: Text(
+                  item.hasOwnOffer
+                      ? context.trf('Your price: {price}/kg (farmer\'s price {listed})', {
+                          'price': BuyerFormat.peso(item.pricePerKg),
+                          'listed': BuyerFormat.peso(crop.price),
+                        })
+                      : context.trf('Price: {price}/kg (the farmer\'s price)', {'price': BuyerFormat.peso(item.pricePerKg)}),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: item.hasOwnOffer ? Colors.orange.shade900 : Colors.grey[800],
+                    fontWeight: item.hasOwnOffer ? FontWeight.w600 : FontWeight.normal,
+                  ),
                 ),
               ),
               TextButton(
-                onPressed: (widget.enabled && crop.hasHarvestDate) ? () => widget.onPickDate(suggestion) : null,
-                child: TrText(
-                  item.deliveryDate == null ? 'Set' : 'Change',
-                  style: TextStyle(color: crop.hasHarvestDate ? Colors.orange : Colors.grey),
-                ),
+                onPressed: widget.enabled ? widget.onEditOffer : null,
+                child: const TrText('Offer a price', style: TextStyle(color: Colors.orange)),
               ),
-              if (item.deliveryDate != null)
-                IconButton(
-                  tooltip: 'Clear date',
-                  icon: const Icon(Icons.close, size: 20),
-                  onPressed: widget.enabled ? () => widget.onSetDate(null) : null,
-                ),
             ],
           ),
-          // Why earlier days can't be picked: the farmer's harvest date.
+          // When it can be picked up: the farmer's harvest date.
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Row(
@@ -1201,45 +1038,6 @@ class _CartLineTileState extends State<_CartLineTile> {
               ],
             ),
           ),
-          if (item.deliveryDate == null && suggestion != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                // A button, not a chip: its label wraps with large text, so
-                // the date is never cut off.
-                child: OutlinedButton.icon(
-                  onPressed: widget.enabled ? () => widget.onSetDate(suggestion) : null,
-                  icon: const Icon(Icons.agriculture, size: 16),
-                  label: TrText(
-                    'Use harvest day: ${BuyerFormat.date(suggestion)}',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: BuyerColors.cream,
-                    foregroundColor: SaleStatusBadge.preOrderText,
-                    side: const BorderSide(color: BuyerColors.creamBorder),
-                    minimumSize: const Size(0, 48),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
-              ),
-            ),
-          if (dateWarning != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.warning_amber_rounded, size: 18, color: Colors.red[700]),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: TrText(dateWarning, style: TextStyle(color: Colors.red[800], fontSize: 12.5)),
-                  ),
-                ],
-              ),
-            ),
           if (widget.errorMessage != null)
             Container(
               width: double.infinity,
@@ -1342,6 +1140,136 @@ class _FarmerGroupHeader extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// How v3 ordering works, under the cart lines.
+class _HowOrderingWorks extends StatelessWidget {
+  const _HowOrderingWorks();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget step(IconData icon, String text) => Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 18, color: Colors.orange),
+              const SizedBox(width: 8),
+              Expanded(child: TrText(text, style: TextStyle(fontSize: 12.5, color: Colors.grey[800]))),
+            ],
+          ),
+        );
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.info_outline, color: Colors.orange, size: 20),
+              SizedBox(width: 8),
+              Expanded(child: TrText('How ordering works', style: TextStyle(fontWeight: FontWeight.bold))),
+            ],
+          ),
+          step(Icons.send_outlined, 'Each item goes to its farmer as a request at your price. Nothing is held yet.'),
+          step(Icons.event_available_outlined, 'The farmer accepts and sets the pickup date, or declines.'),
+          step(Icons.local_shipping_outlined, 'It is delivered to your business address. The delivery fee depends on the distance.'),
+          step(Icons.payments_outlined, 'You pay with GCash only when the produce reaches you.'),
+        ],
+      ),
+    );
+  }
+}
+
+/// The last step of checkout: every line's produce total, delivery fee and
+/// distance, and the grand total. Pops true to send.
+class _ReviewOrdersDialog extends StatelessWidget {
+  final List<({CartItem item, int listingId, V3Quote quote})> lines;
+
+  /// Cart lines that couldn't be priced (left in the cart, marked in red).
+  final int skipped;
+
+  const _ReviewOrdersDialog({required this.lines, required this.skipped});
+
+  @override
+  Widget build(BuildContext context) {
+    double total = 0;
+    var anyDistance = false;
+    for (final l in lines) {
+      total += l.quote.total ?? (l.item.subtotal + (l.quote.deliveryFee ?? 0));
+      if (l.quote.distanceKm != null) anyDistance = true;
+    }
+    return AlertDialog(
+      title: const TrText('Send these orders?'),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final l in lines) ...[
+            Text(
+              '${l.item.crop.buyerDisplayName} • ${BuyerFormat.kg(l.item.quantityKg)}',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            Text(
+              [
+                '${BuyerFormat.peso(l.quote.agreedPricePerKg ?? l.item.pricePerKg)}/kg = '
+                    '${BuyerFormat.peso(l.quote.produceTotal ?? l.item.subtotal)}',
+                if (l.quote.deliveryFee != null)
+                  context.trf('Delivery {fee}', {'fee': BuyerFormat.peso(l.quote.deliveryFee!)}) +
+                      (l.quote.distanceKm != null ? ' (${l.quote.distanceKm!.toStringAsFixed(1)} km)' : ''),
+              ].join(' • '),
+              style: TextStyle(fontSize: 12.5, color: Colors.grey[800]),
+            ),
+            const SizedBox(height: 10),
+          ],
+          const Divider(height: 8),
+          Row(
+            children: [
+              const Expanded(child: TrText('Total when it arrives', style: TextStyle(fontWeight: FontWeight.bold))),
+              Text(
+                BuyerFormat.peso(total),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.orange),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const TrText(
+            'Nothing is charged now. Each farmer accepts or declines, and you pay with GCash when the produce reaches you.',
+            style: TextStyle(fontSize: 12.5),
+          ),
+          if (skipped > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              context.trf('{count} item(s) could not be priced and stay in your cart.', {'count': skipped}),
+              style: TextStyle(fontSize: 12.5, color: Colors.red[700]),
+            ),
+          ],
+          if (anyDistance) ...[
+            const SizedBox(height: 8),
+            Text(
+              context.tr('Distances: © OpenStreetMap contributors'),
+              style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const TrText('Not yet')),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
+          onPressed: () => Navigator.pop(context, true),
+          child: TrText(lines.length == 1 ? 'Send order' : 'Send orders'),
+        ),
+      ],
     );
   }
 }

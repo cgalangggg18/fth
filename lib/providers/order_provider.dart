@@ -113,7 +113,14 @@ class OrderProvider with ChangeNotifier {
     _cancelling.add(id);
     notifyListeners();
 
-    final result = await _service.cancelOrder(id);
+    // v3 Orders are withdrawn; old orders are cancelled.
+    final result = order.isV3
+        ? await _service.withdrawOrder(id).then(
+              (r) => (success: r.success, authExpired: r.authExpired, message: r.message),
+            )
+        : await _service.cancelOrder(id).then(
+              (r) => (success: r.success, authExpired: r.authExpired, message: r.message),
+            );
     if (generation != _generation) {
       return (success: result.success, authExpired: result.authExpired, message: result.message);
     }

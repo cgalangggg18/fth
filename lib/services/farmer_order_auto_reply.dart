@@ -162,8 +162,8 @@ class FarmerOrderAutoReply extends ChangeNotifier {
     final what = [?crop, ?kg].join(', ');
     final ref = o.orderId.isEmpty ? 'order' : 'order #${o.orderId}';
     final detail = what.isEmpty ? '' : ' ($what)';
-    return 'Salamat po sa inyong $ref$detail! Natanggap ko na po ito, at kukumpirmahin ko rito sa lalong madaling panahon.\n\n'
-        'Thank you for your $ref$detail! I have received it and will confirm it here soon.\n\n'
+    return 'Salamat po sa inyong $ref$detail! Natanggap ko na po ito, at sasagutin ko ito sa app sa lalong madaling panahon.\n\n'
+        'Thank you for your $ref$detail! I have received it and will accept or decline it in the app soon.\n\n'
         '(Automatic reply)';
   }
 

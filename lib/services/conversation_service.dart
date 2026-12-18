@@ -49,7 +49,7 @@ class ConversationService {
   static final ConversationService farmer = ConversationService._('/api/farmers');
 
   /// Chat for the logged-in logistics manager (with farmers and buyers).
-  static final ConversationService logistics = ConversationService._('/api/logistics');
+  static final ConversationService logistics = ConversationService._('/api/movers');
 
   /// `/api/businesses`, `/api/farmers` or `/api/logistics`.
   final String basePath;

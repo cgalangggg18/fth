@@ -33,6 +33,14 @@ class NotificationPalette {
     light: Color(0xFFE8F5E9),
     background: Color(0xFFF9FBF9),
   );
+
+  /// The logistics dashboard's blue theme.
+  static const NotificationPalette logistics = NotificationPalette(
+    accent: Color(0xFF03A9F4),
+    dark: Color(0xFF0277BD),
+    light: Color(0xFFE1F5FE),
+    background: Color(0xFFF5FAFD),
+  );
 }
 
 /// In-app alerts of one role: farmer alerts from real listings, orders and
@@ -65,10 +73,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   NotificationPalette get _palette => widget.palette;
   bool get _isBuyer => _service.role == NotificationService.roleBuyer;
+  bool get _isMover => _service.role == NotificationService.roleMover;
 
   Future<void> _refresh() async {
-    final handler = _service.refreshHandler;
-    if (handler == null || _isRefreshing) return;
+    final Future<void> Function() handler = _service.refreshHandler ?? _service.syncServer;
+    if (_isRefreshing) return;
     setState(() => _isRefreshing = true);
     try {
       await handler();
@@ -139,7 +148,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         builder: (context, _) {
           final items = _service.notifications;
           final errors = _service.sourceErrors;
-          final canRefresh = _service.refreshHandler != null;
+          const canRefresh = true;
 
           final list = ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -156,7 +165,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             ],
           );
 
-          if (!canRefresh) return list;
           return RefreshIndicator(color: _palette.dark, onRefresh: _refresh, child: list);
         },
       ),
@@ -228,6 +236,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   String _emptyHint(bool checked) {
+    if (_isMover) {
+      return checked
+          ? 'Chosen, withdrawn and completed deliveries, payouts and messages will show up here.'
+          : 'Notifications appear once they have loaded.';
+    }
     if (_isBuyer) {
       return checked
           ? 'Order confirmations, delivery trips, deliveries and cancellations will show up here.'
@@ -241,6 +254,28 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   ({IconData icon, Color color}) _styleFor(NotificationModel n) {
+    // Inbox items from the server: by their kind.
+    final kind = n.kind;
+    if (kind != null && kind.isNotEmpty) {
+      if (kind.endsWith('cancelled') || kind.endsWith('declined') || kind.endsWith('withdrawn') ||
+          kind.endsWith('lapsed') || kind.endsWith('unpaid') || kind.endsWith('rejected') || kind == 'order.payment_overdue') {
+        return (icon: Icons.cancel_rounded, color: Colors.red.shade600);
+      }
+      if (kind == 'order.completed' || kind == 'payout.sent' || kind.endsWith('approved') || kind == 'account.verified') {
+        return (icon: Icons.check_circle_rounded, color: const Color(0xFF2E7D32));
+      }
+      if (kind.startsWith('order.payment') || kind.startsWith('payout')) {
+        return (icon: Icons.payments_rounded, color: Colors.orange.shade800);
+      }
+      if (kind.startsWith('delivery.') || kind.startsWith('trip.') || kind == 'order.picked_up') {
+        return (icon: Icons.local_shipping_rounded, color: Colors.blue.shade700);
+      }
+      if (kind == 'order.problem' || kind == 'order.problem_settled' || kind == 'preorder.short') {
+        return (icon: Icons.report_problem_rounded, color: Colors.amber.shade800);
+      }
+      if (kind == 'message.received') return (icon: Icons.chat_bubble_rounded, color: _palette.dark);
+      if (kind.startsWith('order.')) return (icon: Icons.shopping_bag_rounded, color: Colors.orange.shade800);
+    }
     // Order updates: the id ends with the status they report.
     if (n.type == AlertType.order) {
       if (n.id.endsWith(':cancelled')) return (icon: Icons.cancel_rounded, color: Colors.red.shade600);

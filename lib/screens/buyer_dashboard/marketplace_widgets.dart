@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/stable_network_image.dart';
 import 'package:intl/intl.dart';
 import '../../services/crop_service.dart';
 import '../../utils/crop_icons.dart';
@@ -72,8 +73,8 @@ class FarmerAvatar extends StatelessWidget {
       child: ClipOval(
         child: (url == null || url.isEmpty)
             ? fallback
-            : Image.network(
-                url,
+            : Image(
+                image: StableNetworkImage(url),
                 fit: BoxFit.cover,
                 width: size,
                 height: size,
@@ -239,8 +240,8 @@ class CropPhoto extends StatelessWidget {
     final url = crop.photoUrl;
     if (url == null) return fallback;
 
-    return Image.network(
-      url,
+    return Image(
+      image: StableNetworkImage(url),
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,

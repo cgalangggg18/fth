@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'logistics_signup/logistics_register_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../localization/app_localizations.dart';
@@ -153,7 +154,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
       SnackBar(content: Text(l10n.translate('login_success'))),
     );
 
-    // Logistics managers have their own dashboard (/api/logistics/...).
+    // Logistics managers have their own dashboard (/api/movers/...).
     if (asLogistics) {
       unawaited(userProvider.rememberLogin(UserRole.logistics, identifier));
       userProvider.setRole(UserRole.logistics);
@@ -587,17 +588,10 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                                     MaterialPageRoute(builder: (context) => const AccountDetailsScreen()),
                                   );
                                 } else if (userProvider.selectedRole == UserRole.logistics) {
-                                  // The server's logistics sign-up needs 7 documents as links,
-                                  // and it has no upload for logistics yet, so the app can't
-                                  // send them. The sign-up screens stay in the code
-                                  // (LogisticsAccountDetailsScreen) for when it does.
-                                  _showMessageDialog(
-                                    title: 'Logistics sign-up',
-                                    message: 'Logistics accounts are set up by the AniHatid team for now, because '
-                                        'your LTFRB franchise, vehicle photo, driver\'s license, national ID, OR, CR '
-                                        'and NBI clearance must be checked first.\n\n'
-                                        'Please contact the AniHatid team to register your company. Once your account is '
-                                        'approved, log in here with your username and password.',
+                                  // v2 sign-up: the 7 documents are uploaded first.
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (context) => const LogisticsRegisterScreen()),
                                   );
                                 } else if (userProvider.selectedRole == UserRole.bulkBuyer) {
                                   Navigator.push(

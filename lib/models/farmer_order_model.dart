@@ -1,3 +1,4 @@
+import 'order_history.dart';
 // A buyer order as the farmer sees it (GET /api/farmers/orders/).
 //
 // The order JSON has not been verified against the live backend yet (no
@@ -189,6 +190,9 @@ class FarmerOrderModel {
   final int? buyerStrikes;
   final int? buyerCompletedOrders;
 
+  /// Every status change, oldest first (v3 only).
+  final List<OrderHistoryStep> history;
+
   const FarmerOrderModel({
     required this.orderId,
     this.items = const [],
@@ -223,6 +227,7 @@ class FarmerOrderModel {
     this.moverUserId,
     this.buyerStrikes,
     this.buyerCompletedOrders,
+    this.history = const [],
   });
 
   bool get isV3 => version == 3;
@@ -366,6 +371,7 @@ class FarmerOrderModel {
       moverUserId: moverUserId,
       buyerStrikes: buyerStrikes,
       buyerCompletedOrders: buyerCompletedOrders,
+      history: history,
     );
   }
 
@@ -580,6 +586,7 @@ class FarmerOrderModel {
       declineReason: _str(json['decline_reason']),
       listingTitle: _str(json['listing_title']),
       hasArrivalPhoto: json['has_arrival_photo'] == true,
+      history: OrderHistoryStep.listFrom(json['history']),
       payBy: _date(json['pay_by']),
       moverName: mover is Map ? _str(mover['name']) : null,
       moverUserId: mover is Map ? _idStr(mover['user_id']) : null,

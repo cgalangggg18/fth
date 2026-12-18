@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -9,6 +10,8 @@ import 'farmer_orders_tab.dart';
 import 'form_back_guard.dart';
 import 'sales_report_screen.dart';
 import '../../localization/app_phrases.dart';
+import '../../services/payout_service.dart';
+import '../payouts_screen.dart';
 
 // Compact Home sections of the farmer dashboard. Everything shown here is
 // computed from the farmer's real listings, orders and crop calendars.
@@ -742,4 +745,118 @@ class _RestockDialogState extends State<_RestockDialog> {
       child: dialog,
     );
   }
+}
+
+
+/// Home: money paid out and on its way to the farmer's GCash number
+/// (GET /api/farmers/payouts/), or a reminder to add the number. Opens the
+/// Payouts screen. Hidden while loading and when it can't be loaded.
+/// Loads again whenever [refreshCount] changes (pull to refresh).
+class PayoutsSummaryCard extends StatefulWidget {
+  final int refreshCount;
+
+  const PayoutsSummaryCard({super.key, this.refreshCount = 0});
+
+  @override
+  State<PayoutsSummaryCard> createState() => _PayoutsSummaryCardState();
+}
+
+class _PayoutsSummaryCardState extends State<PayoutsSummaryCard> {
+  static const Color _green = Color(0xFF2E7D32);
+  static final NumberFormat _peso = NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 2);
+
+  PayoutSummary? _summary;
+  bool? _hasNumber;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(PayoutsSummaryCard old) {
+    super.didUpdateWidget(old);
+    if (old.refreshCount != widget.refreshCount) _load();
+  }
+
+  Future<void> _load() async {
+    final (p, n) = await (PayoutService.farmer.fetchPayouts(), PayoutService.farmer.fetchNumber()).wait;
+    if (!mounted) return;
+    setState(() {
+      if (p.success) _summary = p.data;
+      if (n.success) _hasNumber = n.data?.gcashNumber != null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = _summary;
+    if (summary == null) return const SizedBox.shrink();
+    final noNumber = _hasNumber == false;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const PayoutsScreen(role: PayoutRole.farmer, accent: _green, light: Color(0xFFE8F5E9)),
+              ),
+            );
+            if (mounted) _load();
+          },
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: noNumber ? Colors.orange.shade300 : Colors.grey.shade200),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.account_balance_wallet_outlined, color: _green),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: TrText('Payouts', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    ),
+                    Icon(Icons.chevron_right, color: Colors.grey.shade500),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: _amount('Paid out', summary.paidOutTotal, _green)),
+                    Expanded(child: _amount('On the way', summary.upcomingTotal, Colors.blue.shade700)),
+                  ],
+                ),
+                if (noNumber) ...[
+                  const SizedBox(height: 10),
+                  TrText(
+                    "Add your GCash number so buyers' payments can reach you.",
+                    style: TextStyle(fontSize: 12.5, color: Colors.orange.shade900, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _amount(String label, double value, Color color) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TrText(label, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          const SizedBox(height: 2),
+          Text(_peso.format(value), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color)),
+        ],
+      );
 }

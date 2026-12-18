@@ -84,6 +84,15 @@ class CropData {
   /// Crop calendar id of a marketplace listing (buyer orders point at it).
   String? calendarId;
 
+  // --- v3 feed (/api/businesses/v3/listings/) ---------------------------------
+
+  /// The crop has no stock yet but takes Preorders, collected during the
+  /// harvest. [availableKg] is then the Preorder kg still open.
+  bool isPreorder = false;
+
+  /// The farmer carries delivered orders themselves (no Mover).
+  bool farmerDelivers = false;
+
   CropData({
     required this.id,
     this.cropId,
@@ -895,7 +904,18 @@ class CropService {
     ]);
     crop.hasAvailableKg = stock != null;
     crop.availableKg = (stock == null || stock < 0) ? 0 : stock;
+    // A Preorder listing has no stock yet: what can be ordered is the
+    // Preorder room (80% of the expected harvest, less accepted Preorders).
+    crop.isPreorder = item['is_preorder'] == true;
+    crop.farmerDelivers = item['farmer_delivers'] == true;
+    if (crop.isPreorder) {
+      final room = _firstDouble(item, const ['preorder_available_kg']);
+      crop.hasAvailableKg = room != null;
+      crop.availableKg = (room == null || room < 0) ? 0 : room;
+    }
     crop.stockQuantity = crop.availableKg.floor();
+    // Where the produce is collected (barangay, town, province), no street.
+    crop.farmLocation = publicPlace(item['farm_area']) ?? crop.farmLocation;
 
     // Calendar: the farmer-side calendar uses planting_start / harvesting_*.
     // Exact dates are checked before expected_harvest_month so a month string

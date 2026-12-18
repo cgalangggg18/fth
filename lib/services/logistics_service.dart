@@ -4,21 +4,28 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'api_constants.dart';
 import 'auth_service.dart';
+import 'dart:io';
+import '../utils/photo_privacy.dart';
 import 'buyer_order_service.dart' show BuyerOrderService;
 
-// The logistics manager's work, from the backend's /api/logistics/ routes
-// (logistics/operations.py):
+// The logistics company's work, from the backend's /api/movers/ routes (a
+// logistics company is a "Mover" on the server):
 //
-//   GET    deliveries/          orders whose buyer chose this company
-//   GET    trips/               this company's trips
-//   POST   trips/               {vehicle_id, order_ids, eta?} -> planned trip
-//   PATCH  trips/<id>/          {trip_status: 2} start, {trip_status: 3} complete
-//   GET    vehicles/            this company's vehicles
-//   POST   vehicles/            add a vehicle
-//   PATCH  vehicles/<id>/       change a vehicle (not while on a trip)
-//   DELETE vehicles/<id>/       remove a vehicle (not while on a trip)
+//   v3 (Orders proposed by buyers and accepted by farmers):
+//   GET    open-deliveries/                 deliveries nobody chose yet
+//   POST   open-deliveries/<id>/choose/     take one (it is then ours)
+//   GET    v3/deliveries/                   our chosen deliveries
+//   POST   v3/trips/                        {driver_id, vehicle_id, order_ids, eta?}
+//   POST   v3/deliveries/<id>/picked-up/    left the farm (must be on a trip)
+//   POST   v3/deliveries/<id>/photo-slot/ + arrived/   reached the buyer (photo)
+//   POST   v3/deliveries/<id>/release/      give it back (before pickup)
+//   A v3 trip moves by itself: in transit at the first pickup, completed
+//   when every delivery on it has arrived.
 //
-// Completing a trip marks every order on it delivered for the buyer.
+//   Old orders (buyers chose a company):
+//   GET    deliveries/, POST trips/ (now needs driver_id), PATCH trips/<id>/
+//
+//   Both: GET trips/, vehicles/ and drivers/ (add, change, remove).
 
 double? _asDouble(dynamic v) {
   if (v is num) return v.toDouble();
@@ -87,6 +94,14 @@ class LogisticsDelivery {
   final LogisticsAddress? destination;
   final double? quantityKg;
 
+  // --- v3 Deliveries (chosen by this company) ---------------------------------
+
+  /// A v3 Delivery this company chose (else an old, assigned order).
+  final bool isV3;
+  final String? cropName;
+  final double? deliveryFee;
+  final double? distanceKm;
+
   const LogisticsDelivery({
     required this.orderId,
     required this.status,
@@ -97,28 +112,60 @@ class LogisticsDelivery {
     this.pickup,
     this.destination,
     this.quantityKg,
+    this.isV3 = false,
+    this.cropName,
+    this.deliveryFee,
+    this.distanceKm,
   });
 
-  bool get isDelivered => status == 'delivered';
+  /// Delivered: an old order marked delivered, or a v3 Delivery that arrived
+  /// (the buyer is then asked to pay).
+  bool get isDelivered => status == 'delivered' || status == 'arrived';
 
   /// Waiting to be put on a trip.
-  bool get isWaiting => !isDelivered && tripId == null;
+  bool get isWaiting => !isDelivered && tripId == null && status != 'picked_up';
+
+  /// v3: on a trip, not picked up yet.
+  bool get canMarkPickedUp => isV3 && status == 'accepted' && tripId != null;
+
+  /// v3: picked up, not arrived yet.
+  bool get canMarkArrived => isV3 && status == 'picked_up';
+
+  /// v3: can still be given back (not picked up).
+  bool get canRelease => isV3 && status == 'accepted';
+
+  /// v3: giving it back now records a Strike: less than 24 hours before the
+  /// start of its pickup date, i.e. from midnight (Philippine time) at the
+  /// start of the day before.
+  bool releaseGivesStrike({DateTime? now}) {
+    final day = deliveryDate;
+    if (day == null) return false;
+    final cutoff = DateTime.utc(day.year, day.month, day.day - 1).subtract(const Duration(hours: 8));
+    return !(now ?? DateTime.now()).toUtc().isBefore(cutoff);
+  }
 
   static LogisticsDelivery? tryParse(dynamic json) {
     if (json is! Map) return null;
     final id = _asInt(json['order_id']);
     if (id == null) return null;
-    final date = _asText(json['delivery_date']);
+    // A chosen v3 Delivery has delivery_id and an Order status; an old
+    // order has reservation_status.
+    final v3 = json.containsKey('delivery_id') || json.containsKey('chosen_at');
+    final date = _asText(json['delivery_date']) ?? _asText(json['pickup_date']);
     return LogisticsDelivery(
       orderId: id,
       tripId: _asInt(json['trip_id']),
       deliveryDate: date == null ? null : DateTime.tryParse(date),
-      status: (_asText(json['reservation_status']) ?? 'reserved').toLowerCase(),
+      status: (_asText(v3 ? json['status'] : json['reservation_status']) ?? (v3 ? 'accepted' : 'reserved')).toLowerCase(),
       buyerId: _asText(json['buyer_id']),
       farmerId: _asText(json['farmer_id']),
       pickup: LogisticsAddress.tryParse(json['pickup_address']),
-      destination: LogisticsAddress.tryParse(json['destination_address']),
-      quantityKg: _asDouble(json['quantity_kg']),
+      destination: LogisticsAddress.tryParse(json['destination_address'] ?? json['dropoff_address']),
+      quantityKg: _asDouble(json['quantity_kg'] ?? json['weight_kg']),
+      isV3: v3,
+      cropName: _asText(json['crop_name']),
+      deliveryFee: _asDouble(json['delivery_fee']),
+      distanceKm: _asDouble(json['distance_km']),
     );
   }
 }
@@ -148,6 +195,13 @@ class LogisticsTrip {
   /// In drop-off order.
   final List<int> orderIds;
 
+  /// The Driver carrying it (null on trips made before Drivers existed).
+  final int? driverId;
+  final String? driverName;
+
+  /// `v3`: it follows its Deliveries (no Start / Complete buttons).
+  final String flow;
+
   const LogisticsTrip({
     required this.tripId,
     required this.status,
@@ -155,7 +209,12 @@ class LogisticsTrip {
     this.vehicleId,
     this.eta,
     this.weightUtilizationPct,
+    this.driverId,
+    this.driverName,
+    this.flow = 'v1',
   });
+
+  bool get isV3 => flow == 'v3';
 
   bool get isActive => status == TripStatus.planned || status == TripStatus.inTransit;
 
@@ -171,6 +230,9 @@ class LogisticsTrip {
       status: _asInt(json['trip_status']) ?? 0,
       eta: eta == null ? null : DateTime.tryParse(eta)?.toLocal(),
       weightUtilizationPct: _asDouble(json['weight_utilization_pct']),
+      driverId: _asInt(json['driver_id']),
+      driverName: _asText(json['driver_name']),
+      flow: _asText(json['flow']) ?? 'v1',
       orderIds: [
         if (orders is List)
           for (final o in orders)
@@ -219,6 +281,142 @@ class LogisticsVehicle {
   }
 }
 
+/// A Driver the company keeps on record (not an account). A Driver with a
+/// Vehicle carries a trip.
+class LogisticsDriver {
+  final int id;
+  final String fullName;
+  final String phoneNumber;
+  final String licenceNumber;
+  final DateTime? licenceExpiry;
+
+  const LogisticsDriver({
+    required this.id,
+    required this.fullName,
+    required this.phoneNumber,
+    required this.licenceNumber,
+    this.licenceExpiry,
+  });
+
+  static LogisticsDriver? tryParse(dynamic json) {
+    if (json is! Map) return null;
+    final id = _asInt(json['driver_id']);
+    if (id == null) return null;
+    final expiry = _asText(json['licence_expiry']);
+    return LogisticsDriver(
+      id: id,
+      fullName: _asText(json['full_name']) ?? 'Driver',
+      phoneNumber: _asText(json['phone_number']) ?? '',
+      licenceNumber: _asText(json['licence_number']) ?? '',
+      licenceExpiry: expiry == null ? null : DateTime.tryParse(expiry),
+    );
+  }
+}
+
+/// A v3 Delivery no company has chosen yet. Only the areas are shown until
+/// it is chosen.
+class OpenDelivery {
+  final int orderId;
+  final DateTime? pickupDate;
+  final String? pickupArea;
+  final String? dropoffArea;
+  final String? cropName;
+  final double? weightKg;
+  final double? distanceKm;
+  final double? deliveryFee;
+  final String? routeAttribution;
+
+  /// The buyer's record (they pay on arrival): Strikes, completed orders.
+  final int? buyerStrikes;
+  final int? buyerCompletedOrders;
+
+  const OpenDelivery({
+    required this.orderId,
+    this.pickupDate,
+    this.pickupArea,
+    this.dropoffArea,
+    this.cropName,
+    this.weightKg,
+    this.distanceKm,
+    this.deliveryFee,
+    this.routeAttribution,
+    this.buyerStrikes,
+    this.buyerCompletedOrders,
+  });
+
+  static String? _area(dynamic json) {
+    if (json is! Map) return null;
+    final parts = [
+      if (_asText(json['barangay']) != null) 'Brgy. ${_asText(json['barangay'])}',
+      ?_asText(json['municipality_city']),
+      ?_asText(json['province']),
+    ];
+    return parts.isEmpty ? null : parts.join(', ');
+  }
+
+  static OpenDelivery? tryParse(dynamic json) {
+    if (json is! Map) return null;
+    final id = _asInt(json['order_id']);
+    if (id == null) return null;
+    final date = _asText(json['pickup_date']);
+    final record = json['buyer_record'];
+    return OpenDelivery(
+      orderId: id,
+      pickupDate: date == null ? null : DateTime.tryParse(date),
+      pickupArea: _area(json['pickup_area']),
+      dropoffArea: _area(json['dropoff_area']),
+      cropName: _asText(json['crop_name']),
+      weightKg: _asDouble(json['weight_kg']),
+      distanceKm: _asDouble(json['distance_km']),
+      deliveryFee: _asDouble(json['delivery_fee']),
+      routeAttribution: _asText(json['route_attribution']),
+      buyerStrikes: record is Map ? _asInt(record['strikes']) : null,
+      buyerCompletedOrders: record is Map ? _asInt(record['completed_orders']) : null,
+    );
+  }
+}
+
+/// One Strike against the company: `late_release` (gave a delivery back
+/// less than 24 hours before pickup) or `no_show` (didn't come to the farm).
+class MoverStrike {
+  final int id;
+  final int? orderId;
+  final String reason;
+  final String reasonLabel;
+  final String? note;
+  final DateTime? createdAt;
+
+  const MoverStrike({
+    required this.id,
+    required this.reason,
+    required this.reasonLabel,
+    this.orderId,
+    this.note,
+    this.createdAt,
+  });
+
+  static MoverStrike? tryParse(dynamic json) {
+    if (json is! Map) return null;
+    final id = _asInt(json['strike_id']);
+    if (id == null) return null;
+    final reason = _asText(json['reason']) ?? '';
+    final created = _asText(json['created_at']);
+    return MoverStrike(
+      id: id,
+      orderId: _asInt(json['order_id']),
+      reason: reason,
+      reasonLabel: _asText(json['reason_label']) ??
+          switch (reason) {
+            'late_release' => 'Gave a delivery back less than 24 hours before pickup',
+            'no_show' => 'Did not show up at the Farm',
+            _ => 'Strike',
+          },
+      note: _asText(json['note']),
+      createdAt: created == null ? null : DateTime.tryParse(created)?.toLocal(),
+    );
+  }
+}
+
 /// The answer of one request: [data] when it worked, else [message].
 class LogisticsResult<T> {
   final T? data;
@@ -244,7 +442,7 @@ class LogisticsService {
   LogisticsService._();
   static final LogisticsService instance = LogisticsService._();
 
-  static const String _base = '/api/logistics';
+  static const String _base = '/api/movers';
 
   /// The free server can take up to a minute to wake up.
   static const Duration _timeout = Duration(seconds: 60);
@@ -325,6 +523,158 @@ class LogisticsService {
     return LogisticsResult.ok(_list(r.data, LogisticsDelivery.tryParse));
   }
 
+  /// The v3 Deliveries this company chose (Accepted, Picked Up, Arrived).
+  Future<LogisticsResult<List<LogisticsDelivery>>> fetchChosenDeliveries() async {
+    final r = await _send('GET', 'v3/deliveries/?limit=100', what: 'load your chosen deliveries');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    return LogisticsResult.ok(_list(r.data, LogisticsDelivery.tryParse));
+  }
+
+  /// v3 Deliveries no company has chosen yet, by pickup date.
+  Future<LogisticsResult<List<OpenDelivery>>> fetchOpenDeliveries() async {
+    final r = await _send('GET', 'open-deliveries/?limit=100', what: 'load the open deliveries');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    return LogisticsResult.ok(_list(r.data, OpenDelivery.tryParse));
+  }
+
+  /// Takes an Open Delivery for this company.
+  Future<LogisticsResult<LogisticsDelivery>> chooseDelivery(int orderId) async {
+    final r = await _send('POST', 'open-deliveries/$orderId/choose/', what: 'choose the delivery');
+    if (!r.success) {
+      final message = r.message.contains('already chosen')
+          ? 'Another company chose this delivery first. Pull down to see the ones still open.'
+          : (r.message.contains('not an Open Delivery')
+              ? 'This delivery is no longer open (the order changed). Pull down to refresh.'
+              : r.message);
+      return LogisticsResult.failed(message, authExpired: r.authExpired);
+    }
+    final d = LogisticsDelivery.tryParse(r.data);
+    return d == null ? const LogisticsResult.failed('The server did not send the delivery back.') : LogisticsResult.ok(d);
+  }
+
+  /// Gives a chosen Delivery back (before pickup). [strike] is true when it
+  /// was too late (less than 24 hours before the pickup date).
+  Future<LogisticsResult<({bool strike})>> releaseDelivery(int orderId) async {
+    final r = await _send('POST', 'v3/deliveries/$orderId/release/', what: 'give the delivery back');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    final data = r.data;
+    return LogisticsResult.ok((strike: data is Map && data['strike'] == true));
+  }
+
+  /// The produce left the farm. The delivery must be on a trip.
+  Future<LogisticsResult<LogisticsDelivery>> markPickedUp(int orderId) async {
+    final r = await _send('POST', 'v3/deliveries/$orderId/picked-up/', what: 'mark it picked up');
+    if (!r.success) {
+      final message = r.message.contains('on a Trip first') ? 'Put this delivery on a trip first.' : r.message;
+      return LogisticsResult.failed(message, authExpired: r.authExpired);
+    }
+    final d = LogisticsDelivery.tryParse(r.data);
+    return d == null ? const LogisticsResult.failed('The server did not send the delivery back.') : LogisticsResult.ok(d);
+  }
+
+  /// The produce reached the buyer. A photo is required: asks for an upload
+  /// slot, uploads [localPath], then marks it Arrived. The buyer is then
+  /// asked to pay.
+  Future<LogisticsResult<LogisticsDelivery>> markArrived(int orderId, String localPath) async {
+    try {
+      final file = File(localPath);
+      if (!file.existsSync()) return const LogisticsResult.failed('The photo file could not be found.');
+      final bytes = removePhotoLocation(await file.readAsBytes());
+      if (bytes.length > 5242880) return const LogisticsResult.failed('The photo must be 5 MB or smaller.');
+      final lower = localPath.toLowerCase();
+      final contentType = lower.endsWith('.png') ? 'image/png' : (lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+      final slot = await _send(
+        'POST',
+        'v3/deliveries/$orderId/photo-slot/',
+        body: {'content_type': contentType, 'size': bytes.length},
+        what: 'start the photo upload',
+      );
+      if (!slot.success) return LogisticsResult.failed(slot.message, authExpired: slot.authExpired);
+      final data = slot.data;
+      final uploadUrl = data is Map ? data['upload_url']?.toString() : null;
+      final token = data is Map ? data['upload_token']?.toString() : null;
+      if (uploadUrl == null || token == null) {
+        return const LogisticsResult.failed('The server did not give a place to upload the photo.');
+      }
+      final headers = <String, String>{'Content-Type': contentType};
+      if (data['upload_headers'] is Map) {
+        (data['upload_headers'] as Map).forEach((k, v) => headers[k.toString()] = v.toString());
+      }
+      final put = await http.put(Uri.parse(uploadUrl), headers: headers, body: bytes).timeout(_timeout);
+      if (put.statusCode != 200 && put.statusCode != 201) {
+        return const LogisticsResult.failed('The photo couldn\'t be uploaded. Please try again.');
+      }
+      final r = await _send('POST', 'v3/deliveries/$orderId/arrived/', body: {'photo': token}, what: 'mark it arrived');
+      if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+      final d = LogisticsDelivery.tryParse(r.data);
+      return d == null ? const LogisticsResult.failed('The server did not send the delivery back.') : LogisticsResult.ok(d);
+    } catch (e) {
+      debugPrint('[Logistics] arrival photo failed: ${e.runtimeType}');
+      return const LogisticsResult.failed('Couldn\'t send the photo. Check your connection and try again.');
+    }
+  }
+
+  /// GET v3/deliveries/{id}/photo/: a link (valid 5 minutes) to the photo
+  /// taken when the delivery arrived.
+  Future<LogisticsResult<String>> arrivalPhotoUrl(int orderId) async {
+    final r = await _send('GET', 'v3/deliveries/$orderId/photo/', what: 'load the arrival photo');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    final data = r.data;
+    if (data is Map && data['url'] is String) return LogisticsResult.ok(data['url'] as String);
+    return const LogisticsResult.failed('The server sent no photo link.');
+  }
+
+  /// GET strikes/: the company's own Strikes, newest first.
+  Future<LogisticsResult<List<MoverStrike>>> fetchStrikes() async {
+    final r = await _send('GET', 'strikes/', what: 'load your Strikes');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    final data = r.data;
+    final rows = data is Map ? data['strikes'] : data;
+    return LogisticsResult.ok(_list(rows, MoverStrike.tryParse));
+  }
+
+  Future<LogisticsResult<List<LogisticsDriver>>> fetchDrivers() async {
+    final r = await _send('GET', 'drivers/', what: 'load your drivers');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    return LogisticsResult.ok(_list(r.data, LogisticsDriver.tryParse));
+  }
+
+  /// Adds a Driver ([id] null) or changes one.
+  Future<LogisticsResult<LogisticsDriver>> saveDriver({
+    int? id,
+    required String fullName,
+    required String phoneNumber,
+    required String licenceNumber,
+    DateTime? licenceExpiry,
+  }) async {
+    final body = {
+      'full_name': fullName,
+      'phone_number': phoneNumber,
+      'licence_number': licenceNumber,
+      'licence_expiry': licenceExpiry == null
+          ? null
+          : '${licenceExpiry.year.toString().padLeft(4, '0')}-${licenceExpiry.month.toString().padLeft(2, '0')}-'
+              '${licenceExpiry.day.toString().padLeft(2, '0')}',
+    };
+    final r = id == null
+        ? await _send('POST', 'drivers/', body: body, what: 'add the driver')
+        : await _send('PATCH', 'drivers/$id/', body: body, what: 'save the driver');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired, fieldErrors: r.fieldErrors);
+    final driver = LogisticsDriver.tryParse(r.data);
+    return driver == null ? const LogisticsResult.failed('The server did not send the driver back.') : LogisticsResult.ok(driver);
+  }
+
+  Future<LogisticsResult<bool>> deleteDriver(int id) async {
+    final r = await _send('DELETE', 'drivers/$id/', what: 'remove the driver');
+    if (!r.success) {
+      final message = r.message.contains('active trip')
+          ? 'This driver is on a planned or ongoing trip. Remove them after the trip is completed.'
+          : r.message;
+      return LogisticsResult.failed(message, authExpired: r.authExpired);
+    }
+    return const LogisticsResult.ok(true);
+  }
+
   Future<LogisticsResult<List<LogisticsTrip>>> fetchTrips() async {
     final r = await _send('GET', 'trips/', what: 'load your trips');
     if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
@@ -337,16 +687,21 @@ class LogisticsService {
     return LogisticsResult.ok(_list(r.data, LogisticsVehicle.tryParse));
   }
 
-  /// Puts [orderIds] (in drop-off order) on [vehicleId] as a planned trip.
+  /// Puts [orderIds] (in drop-off order) on [vehicleId] with [driverId] as a
+  /// planned trip. [v3] trips carry chosen v3 Deliveries (POST v3/trips/);
+  /// old orders use POST trips/. The two can't share a trip.
   Future<LogisticsResult<LogisticsTrip>> createTrip({
+    required int driverId,
     required int vehicleId,
     required List<int> orderIds,
+    required bool v3,
     DateTime? eta,
   }) async {
     final r = await _send(
       'POST',
-      'trips/',
+      v3 ? 'v3/trips/' : 'trips/',
       body: {
+        'driver_id': driverId,
         'vehicle_id': vehicleId,
         'order_ids': orderIds,
         if (eta != null) 'eta': eta.toUtc().toIso8601String(),
@@ -424,7 +779,7 @@ class LogisticsService {
     return const LogisticsResult.ok(true);
   }
 
-  /// PATCH /api/logistics/me/: [changes] may hold first_name, middle_name,
+  /// PATCH /api/movers/me/: [changes] may hold first_name, middle_name,
   /// last_name, username and new_password. The saved profile is kept for
   /// the whole app (and on the phone, for the next start).
   Future<LogisticsResult<bool>> updateProfile(Map<String, dynamic> changes) async {
@@ -444,13 +799,16 @@ class LogisticsService {
 
   static String _friendlyTripError(LogisticsResult<dynamic> r) {
     final text = r.message;
+    if (text.contains('Driver has an active trip')) {
+      return 'This driver is already on a planned or ongoing trip. Choose another driver.';
+    }
     if (text.contains('active trip')) {
       return 'This vehicle already has a planned or ongoing trip. Choose another vehicle or finish that trip first.';
     }
-    if (text.contains('exceed vehicle weight capacity')) {
+    if (text.contains('exceed vehicle weight capacity') || text.contains('exceed the vehicle')) {
       return 'These orders are heavier than the vehicle can carry. Choose a bigger vehicle or fewer orders.';
     }
-    if (text.contains('not available to this company')) {
+    if (text.contains('not available to this company') || text.contains('not picked up or on a Trip')) {
       return 'Some of these orders can\'t go on a trip anymore (cancelled, already on a trip, or delivered). '
           'Pull down to refresh and try again.';
     }

@@ -589,6 +589,23 @@ class FarmerService {
     }
   }
 
+  /// GET v3/orders/{id}/photo/: a link (valid 5 minutes) to the photo taken
+  /// when the order arrived, whoever carried it.
+  Future<({String? url, String? error})> arrivalPhotoUrl(String orderId) async {
+    final url = Uri.parse('${ApiConstants.baseUrl}/api/farmers/v3/orders/$orderId/photo/');
+    try {
+      final response = await _send(() => http.get(url, headers: AuthService.authenticatedHeaders));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        if (decoded is Map && decoded['url'] is String) return (url: decoded['url'] as String, error: null);
+      }
+      return (url: null, error: ApiErrors.fromResponse(response, 'Couldn\'t load the arrival photo.'));
+    } catch (e) {
+      debugPrint('GET arrival photo failed: ${e.runtimeType}');
+      return (url: null, error: _connectionError(e));
+    }
+  }
+
   /// POST v3/orders/{id}/{action}/. Returns the updated Order, or the
   /// server's reason it was refused.
   Future<({FarmerOrderModel? order, String? error})> _v3Action(

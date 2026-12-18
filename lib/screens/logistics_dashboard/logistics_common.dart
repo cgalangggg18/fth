@@ -8,6 +8,8 @@ import '../../services/conversation_service.dart';
 import '../../services/logistics_service.dart';
 import '../../widgets/chat/chat_widgets.dart';
 import '../../widgets/chat/conversation_view.dart';
+import '../../widgets/notification_bell_button.dart';
+import '../../services/notification_service.dart';
 import '../language_selection_screen.dart';
 import '../../localization/app_phrases.dart';
 
@@ -41,6 +43,10 @@ final NumberFormat _kgFormat = NumberFormat('#,##0.##');
 
 String formatKg(double? kg) => kg == null ? '— kg' : '${_kgFormat.format(kg)} kg';
 
+final NumberFormat _pesoFormat = NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 2);
+
+String formatPeso(double amount) => _pesoFormat.format(amount);
+
 String formatDay(DateTime? day) => day == null ? 'No date set' : DateFormat('EEE, MMM d, y').format(day);
 
 String formatDateTime(DateTime? time) => time == null ? 'No ETA set' : DateFormat('MMM d, h:mm a').format(time);
@@ -52,11 +58,12 @@ String? logisticsAccountId() {
   return (text == null || text.isEmpty) ? null : text;
 }
 
-/// The company name from GET /api/logistics/me/ ("organization").
+/// The company name from GET /api/movers/me/ ("organization").
 String? logisticsCompanyName() {
   final org = AuthService.currentUserData?['organization'];
   if (org is Map) {
-    final name = org['business_name']?.toString().trim();
+    // mover_name is the v3 key; business_name the old one.
+    final name = (org['mover_name'] ?? org['business_name'])?.toString().trim();
     if (name != null && name.isNotEmpty) return name;
   }
   return null;
@@ -95,7 +102,11 @@ PreferredSizeWidget logisticsAppBar({required String title, String? subtitle, Li
         ],
       ],
     ),
-    actions: [...actions, const SizedBox(width: 8)],
+    actions: [
+      ...actions,
+      NotificationBellButton(service: NotificationService.mover, palette: NotificationPalette.logistics),
+      const SizedBox(width: 8),
+    ],
   );
 }
 
@@ -227,9 +238,15 @@ class LogisticsController extends ChangeNotifier {
 
   final LogisticsService _service = LogisticsService.instance;
 
+  /// This company's deliveries: v3 Deliveries it chose, and old orders whose
+  /// buyers chose it.
   List<LogisticsDelivery> deliveries = const [];
   List<LogisticsTrip> trips = const [];
   List<LogisticsVehicle> vehicles = const [];
+  List<LogisticsDriver> drivers = const [];
+
+  /// v3 Deliveries no company has chosen yet.
+  List<OpenDelivery> openDeliveries = const [];
 
   bool loading = false;
   bool hasLoaded = false;
@@ -253,16 +270,28 @@ class LogisticsController extends ChangeNotifier {
     final generation = _generation;
     loading = true;
     notifyListeners();
-    final (d, t, v) = await (
+    // The inbox loads alongside (its own errors show in its list).
+    unawaited(NotificationService.mover.syncServer());
+    final (d, c, o, t, v, dr) = await (
       _service.fetchDeliveries(),
+      _service.fetchChosenDeliveries(),
+      _service.fetchOpenDeliveries(),
       _service.fetchTrips(),
       _service.fetchVehicles(),
+      _service.fetchDrivers(),
     ).wait;
     if (generation != _generation) return;
-    if (d.success) deliveries = d.data!;
+    if (d.success || c.success) {
+      // Keep the half that failed as it was.
+      final old = d.success ? d.data! : deliveries.where((x) => !x.isV3).toList();
+      final chosen = c.success ? c.data! : deliveries.where((x) => x.isV3).toList();
+      deliveries = [...chosen, ...old];
+    }
+    if (o.success) openDeliveries = o.data!;
     if (t.success) trips = t.data!;
     if (v.success) vehicles = v.data!;
-    final failed = <LogisticsResult<Object?>>[d, t, v].where((r) => !r.success).toList();
+    if (dr.success) drivers = dr.data!;
+    final failed = <LogisticsResult<Object?>>[d, c, o, t, v, dr].where((r) => !r.success).toList();
     error = failed.isEmpty ? null : failed.first.message;
     if (failed.any((r) => r.authExpired)) AuthService.sessionExpired.value = true;
     loading = false;
@@ -276,6 +305,8 @@ class LogisticsController extends ChangeNotifier {
     deliveries = const [];
     trips = const [];
     vehicles = const [];
+    drivers = const [];
+    openDeliveries = const [];
     loading = false;
     hasLoaded = false;
     error = null;
@@ -296,6 +327,14 @@ class LogisticsController extends ChangeNotifier {
     return null;
   }
 
+  /// The planned or ongoing trip of [driverId], or null.
+  LogisticsTrip? activeTripOfDriver(int driverId) {
+    for (final t in trips) {
+      if (t.isActive && t.driverId == driverId) return t;
+    }
+    return null;
+  }
+
   /// The planned or ongoing trip of [vehicleId], or null.
   LogisticsTrip? activeTripOf(int vehicleId) {
     for (final t in trips) {
@@ -305,7 +344,8 @@ class LogisticsController extends ChangeNotifier {
   }
 
   List<LogisticsDelivery> get waiting => deliveries.where((d) => d.isWaiting).toList();
-  List<LogisticsDelivery> get onTrip => deliveries.where((d) => !d.isDelivered && d.tripId != null).toList();
+  List<LogisticsDelivery> get onTrip =>
+      deliveries.where((d) => !d.isDelivered && (d.tripId != null || d.status == 'picked_up')).toList();
   List<LogisticsDelivery> get delivered => deliveries.where((d) => d.isDelivered).toList();
 }
 
@@ -320,7 +360,7 @@ class LogisticsMessagesController extends ConversationInbox {
 String roleWord(ChatParticipant participant) => switch (participant.role) {
       'Farmer' => 'farmer',
       'Bulk_Buyer' => 'buyer',
-      'Logistics_Manager' => 'logistics',
+      'Logistics_Manager' || 'Mover_Manager' => 'logistics',
       _ => 'user',
     };
 
@@ -411,6 +451,7 @@ Future<void> logoutLogistics(BuildContext context) async {
   } finally {
     messenger?.clearSnackBars();
     LogisticsController.instance.reset();
+    NotificationService.mover.reset();
     LogisticsMessagesController.instance.reset();
     _loggingOut = false;
   }

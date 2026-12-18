@@ -7,7 +7,6 @@ import 'localization/app_localizations.dart';
 import 'providers/locale_provider.dart';
 import 'providers/user_provider.dart';
 import 'providers/farmer_registration_provider.dart';
-import 'providers/logistics_registration_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/order_provider.dart';
@@ -27,7 +26,6 @@ Future<void> main() async {
         ChangeNotifierProvider.value(value: localeProvider),
         ChangeNotifierProvider(create: (_) => UserProvider()),
         ChangeNotifierProvider(create: (_) => FarmerRegistrationProvider()),
-        ChangeNotifierProvider(create: (_) => LogisticsRegistrationProvider()),
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider(create: (_) => CartProvider()),
         ChangeNotifierProvider(create: (_) => OrderProvider()),

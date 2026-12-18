@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/stable_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -747,7 +748,7 @@ class _ListingThumbnail extends StatelessWidget {
                 height: 58,
                 child: url == null
                     ? fallback
-                    : Image.network(url, fit: BoxFit.cover, errorBuilder: (context, error, stack) => fallback),
+                    : Image(image: StableNetworkImage(url), fit: BoxFit.cover, errorBuilder: (context, error, stack) => fallback),
               ),
             ),
             if (busy)

@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../services/auth_service.dart';
 import '../../services/logistics_service.dart';
 import 'logistics_common.dart';
 import '../../localization/app_phrases.dart';
 import 'logistics_navigation.dart';
+import '../../widgets/arrival_photo_dialog.dart';
 
-// Deliveries tab: orders whose buyers chose this company. Orders waiting for
-// a trip can be ticked and put on one vehicle as a planned trip.
+// Deliveries tab: Open Deliveries (v3, accepted by the farmer, no company
+// yet) to choose, and this company's deliveries. Deliveries waiting for a
+// trip are ticked and put on one Carrier (a Driver with a vehicle). A chosen
+// v3 Delivery is marked Picked Up, then Arrived with a photo, or given back
+// before pickup.
 //
-// Trips tab: planned trips are started (in transit), and trips on the road
-// are completed, which marks every order on them delivered for the buyers.
+// Trips tab: a v3 trip moves by itself (in transit at the first pickup,
+// completed when every delivery has arrived). Old trips are started and
+// completed by hand.
 
 class LogisticsDeliveriesTab extends StatefulWidget {
   /// Opens the Vehicles tab (when there is no vehicle to plan a trip with).
@@ -39,9 +45,163 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
   }
 
   void _toggle(LogisticsDelivery d) {
+    if (!_selected.contains(d.orderId) && _selected.isNotEmpty) {
+      final first = _data.deliveryById(_selected.first);
+      if (first != null && first.isV3 != d.isV3) {
+        _snack('New (v3) deliveries and older orders go on separate trips.');
+        return;
+      }
+    }
     setState(() {
       if (!_selected.remove(d.orderId)) _selected.add(d.orderId);
     });
+  }
+
+  /// Order numbers with a request on its way.
+  final Set<int> _busy = {};
+
+  void _snack(String text, {bool error = false, Map<String, Object?> values = const {}}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: TrText(text, values: values),
+        backgroundColor: error ? Colors.red.shade700 : null,
+      ));
+  }
+
+  /// Runs [request] for order [orderId], then reloads everything. [done]
+  /// may use {id} for the order number.
+  Future<void> _run(int orderId, Future<LogisticsResult<Object?>> Function() request, String done) async {
+    if (_busy.contains(orderId)) return;
+    setState(() => _busy.add(orderId));
+    final result = await request();
+    if (!mounted) return;
+    setState(() => _busy.remove(orderId));
+    if (result.authExpired) AuthService.sessionExpired.value = true;
+    _snack(result.success ? done : result.message, error: !result.success, values: {'id': orderId});
+    await _data.refresh();
+  }
+
+  Future<void> _choose(OpenDelivery d) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: TrText('Carry order #{id}?', values: {'id': d.orderId}),
+        content: TrText(
+          'It becomes yours to carry: pick it up at the farm on the pickup date and bring it to the buyer. '
+          'You can give it back for free until the day before the pickup date.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Not now')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: LogisticsColors.dark, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const TrText('Choose it'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _run(
+      d.orderId,
+      () => LogisticsService.instance.chooseDelivery(d.orderId),
+      'Order #{id} is yours. Tick it under "Waiting for a trip" to plan the trip.',
+    );
+  }
+
+  Future<void> _release(LogisticsDelivery d) async {
+    final strike = d.releaseGivesStrike();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: TrText('Give back order #{id}?', values: {'id': d.orderId}),
+        content: TrText(
+          strike
+              ? 'It is less than 24 hours before the pickup date, so giving it back now adds a Strike to your company. '
+                  'Other companies can then choose it.'
+              : 'It goes back to the open deliveries for other companies. This is free until the day before the pickup date.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Keep it')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade600, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const TrText('Give it back'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _run(d.orderId, () => LogisticsService.instance.releaseDelivery(d.orderId), 'Order #{id} was given back.');
+  }
+
+  Future<void> _photo(LogisticsDelivery d) async {
+    setState(() => _busy.add(d.orderId));
+    final result = await LogisticsService.instance.arrivalPhotoUrl(d.orderId);
+    if (!mounted) return;
+    setState(() => _busy.remove(d.orderId));
+    final url = result.data;
+    if (!result.success || url == null) {
+      if (result.authExpired) AuthService.sessionExpired.value = true;
+      _snack(result.message, error: true);
+      return;
+    }
+    await showArrivalPhotoDialog(context, orderId: d.orderId, url: url, accent: LogisticsColors.dark);
+  }
+
+  Future<void> _pickedUp(LogisticsDelivery d) async {
+    await _run(
+      d.orderId,
+      () => LogisticsService.instance.markPickedUp(d.orderId),
+      'Order #{id} picked up. The buyer was told it is on its way.',
+    );
+  }
+
+  Future<void> _arrived(LogisticsDelivery d) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: TrText(
+                'Take a photo of the produce at the buyer\'s place. The buyer sees it, then pays in the app.',
+                style: TextStyle(fontSize: 13, color: Colors.black54),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined, color: LogisticsColors.dark),
+              title: const TrText('Take a photo'),
+              onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined, color: LogisticsColors.dark),
+              title: const TrText('Choose from gallery'),
+              onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    XFile? photo;
+    try {
+      photo = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 80);
+    } catch (_) {
+      if (mounted) _snack('Couldn\'t open the camera or photos. Check the app\'s permissions.', error: true);
+      return;
+    }
+    if (photo == null || !mounted) return;
+    final path = photo.path;
+    await _run(
+      d.orderId,
+      () => LogisticsService.instance.markArrived(d.orderId, path),
+      'Order #{id} arrived. The buyer was asked to pay.',
+    );
   }
 
   Future<void> _createTrip() async {
@@ -50,7 +210,12 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => _CreateTripSheet(orderIds: List.of(_selected), totalKg: _selectedKg(), onOpenVehicles: widget.onOpenVehicles),
+      builder: (_) => _CreateTripSheet(
+        orderIds: List.of(_selected),
+        totalKg: _selectedKg(),
+        v3: _data.deliveryById(_selected.first)?.isV3 ?? false,
+        onOpenVehicles: widget.onOpenVehicles,
+      ),
     );
     if (trip == null || !mounted) return;
     setState(_selected.clear);
@@ -59,8 +224,10 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: TrText('Trip #${trip.tripId} planned with ${trip.orderIds.length} '
-            'order${trip.orderIds.length == 1 ? '' : 's'}. Start it from Trips when you leave.'),
+        content: TrText(trip.isV3
+            ? 'Trip #${trip.tripId} planned. Mark each delivery Picked up at the farm; the trip then shows In transit.'
+            : 'Trip #${trip.tripId} planned with ${trip.orderIds.length} '
+                'order${trip.orderIds.length == 1 ? '' : 's'}. Start it from Trips when you leave.'),
         action: SnackBarAction(label: 'Trips', onPressed: widget.onOpenTrips),
       ));
   }
@@ -105,13 +272,18 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                   if (_data.error != null) _ErrorBanner(message: _data.error!, onRetry: _data.refresh),
                   _CountsRow(waiting: waiting.length, onTrip: onTrip.length, delivered: delivered.length),
                   const SizedBox(height: 16),
-                  if (_data.deliveries.isEmpty)
+                  if (_data.deliveries.isEmpty && _data.openDeliveries.isEmpty)
                     const EmptyState(
                       icon: Icons.inventory_2_outlined,
                       title: 'No deliveries yet',
-                      message: 'When a buyer chooses your company for an order, it shows up here. '
+                      message: 'When a farmer accepts an order, it shows up here as an open delivery for you to choose. '
                           'Pull down to check again.',
                     ),
+                  if (_data.openDeliveries.isNotEmpty) ...[
+                    const _SectionTitle('Open deliveries', hint: 'Accepted orders no company has chosen yet.'),
+                    for (final o in _data.openDeliveries)
+                      _OpenDeliveryCard(delivery: o, busy: _busy.contains(o.orderId), onChoose: () => _choose(o)),
+                  ],
                   if (waiting.isNotEmpty) ...[
                     const _SectionTitle('Waiting for a trip', hint: 'Tick the orders to put on one vehicle.'),
                     for (final d in waiting)
@@ -120,15 +292,29 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                         selected: _selected.contains(d.orderId),
                         stopNumber: _selected.contains(d.orderId) ? _selected.indexOf(d.orderId) + 1 : null,
                         onToggle: () => _toggle(d),
+                        busy: _busy.contains(d.orderId),
+                        onRelease: d.canRelease ? () => _release(d) : null,
                       ),
                   ],
                   if (onTrip.isNotEmpty) ...[
                     const _SectionTitle('On a trip'),
-                    for (final d in onTrip) _DeliveryCard(delivery: d),
+                    for (final d in onTrip)
+                      _DeliveryCard(
+                        delivery: d,
+                        busy: _busy.contains(d.orderId),
+                        onRelease: d.canRelease ? () => _release(d) : null,
+                        onPickedUp: d.canMarkPickedUp ? () => _pickedUp(d) : null,
+                        onArrived: d.canMarkArrived ? () => _arrived(d) : null,
+                      ),
                   ],
                   if (delivered.isNotEmpty) ...[
                     const _SectionTitle('Delivered'),
-                    for (final d in delivered.reversed.take(20)) _DeliveryCard(delivery: d),
+                    for (final d in delivered.reversed.take(20))
+                      _DeliveryCard(
+                        delivery: d,
+                        busy: _busy.contains(d.orderId),
+                        onPhoto: d.isV3 && d.status == 'arrived' ? () => _photo(d) : null,
+                      ),
                   ],
                 ],
               ],
@@ -261,16 +447,35 @@ class _DeliveryCard extends StatelessWidget {
   final int? stopNumber;
   final VoidCallback? onToggle;
 
-  const _DeliveryCard({required this.delivery, this.selected = false, this.stopNumber, this.onToggle});
+  /// v3 actions; null hides the button.
+  final bool busy;
+  final VoidCallback? onRelease;
+  final VoidCallback? onPickedUp;
+  final VoidCallback? onArrived;
+  final VoidCallback? onPhoto;
+
+  const _DeliveryCard({
+    required this.delivery,
+    this.selected = false,
+    this.stopNumber,
+    this.onToggle,
+    this.busy = false,
+    this.onRelease,
+    this.onPickedUp,
+    this.onArrived,
+    this.onPhoto,
+  });
 
   @override
   Widget build(BuildContext context) {
     final d = delivery;
     final (chip, chipColor, chipBg) = d.isDelivered
-        ? ('Delivered', const Color(0xFF2E7D32), const Color(0xFFE8F5E9))
-        : d.tripId != null
-            ? ('Trip #${d.tripId}', LogisticsColors.dark, LogisticsColors.light)
-            : ('Waiting', const Color(0xFFE65100), const Color(0xFFFFF3E0));
+        ? (d.status == 'arrived' ? 'Arrived' : 'Delivered', const Color(0xFF2E7D32), const Color(0xFFE8F5E9))
+        : d.status == 'picked_up'
+            ? ('Picked up', LogisticsColors.dark, LogisticsColors.light)
+            : d.tripId != null
+                ? ('Trip #${d.tripId}', LogisticsColors.dark, LogisticsColors.light)
+                : ('Waiting', const Color(0xFFE65100), const Color(0xFFFFF3E0));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -305,7 +510,11 @@ class _DeliveryCard extends StatelessWidget {
                   ],
                   Expanded(
                     child: TrText(
-                      'Order #${d.orderId} • ${formatKg(d.quantityKg)}',
+                      [
+                        'Order #${d.orderId}',
+                        ?d.cropName,
+                        formatKg(d.quantityKg),
+                      ].join(' • '),
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                     ),
                   ),
@@ -313,7 +522,20 @@ class _DeliveryCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              IconLine(icon: Icons.event_outlined, text: 'Deliver by ${formatDay(d.deliveryDate)}', muted: d.deliveryDate == null),
+              IconLine(
+                icon: Icons.event_outlined,
+                text: d.isV3 ? 'Pickup date: ${formatDay(d.deliveryDate)}' : 'Deliver by ${formatDay(d.deliveryDate)}',
+                muted: d.deliveryDate == null,
+              ),
+              if (d.deliveryFee != null)
+                IconLine(
+                  icon: Icons.payments_outlined,
+                  text: [
+                    'Delivery fee ${formatPeso(d.deliveryFee!)}',
+                    if (d.distanceKm != null) '${d.distanceKm!.toStringAsFixed(1)} km',
+                    if (d.distanceKm != null) '© OpenStreetMap contributors',
+                  ].join(' • '),
+                ),
               IconLine(
                 icon: Icons.agriculture_outlined,
                 text: 'Pickup: ${d.pickup?.oneLine ?? 'farm address missing'}',
@@ -341,7 +563,33 @@ class _DeliveryCard extends StatelessWidget {
                     ),
                   ],
                 ),
-              Row(
+              if (onPickedUp != null || onArrived != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: busy ? null : (onPickedUp ?? onArrived),
+                      icon: busy
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : Icon(onPickedUp != null ? Icons.inventory_2_outlined : Icons.photo_camera_outlined),
+                      label: TrText(
+                        onPickedUp != null ? 'Picked up at the farm' : 'Arrived at the buyer (photo)',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: onPickedUp != null ? LogisticsColors.dark : const Color(0xFF2E7D32),
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(48, 46),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                ),
+              // Wrap, not Row: with large text the buttons move to a second
+              // line instead of overflowing.
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   TextButton.icon(
                     onPressed: () => openLogisticsChat(context, d.farmerId, who: 'farmer'),
@@ -355,6 +603,19 @@ class _DeliveryCard extends StatelessWidget {
                     label: const TrText('Buyer'),
                     style: TextButton.styleFrom(foregroundColor: LogisticsColors.dark),
                   ),
+                  if (onPhoto != null)
+                    TextButton.icon(
+                      onPressed: busy ? null : onPhoto,
+                      icon: const Icon(Icons.photo_outlined, size: 18),
+                      label: const TrText('Photo'),
+                      style: TextButton.styleFrom(foregroundColor: LogisticsColors.dark),
+                    ),
+                  if (onRelease != null)
+                    TextButton(
+                      onPressed: busy ? null : onRelease,
+                      style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+                      child: const TrText('Give back'),
+                    ),
                 ],
               ),
             ],
@@ -365,14 +626,93 @@ class _DeliveryCard extends StatelessWidget {
   }
 }
 
+/// An Open Delivery: where from and to (areas only until chosen), crop,
+/// weight, pickup date, fee, and the buyer's record.
+class _OpenDeliveryCard extends StatelessWidget {
+  final OpenDelivery delivery;
+  final bool busy;
+  final VoidCallback onChoose;
+
+  const _OpenDeliveryCard({required this.delivery, required this.busy, required this.onChoose});
+
+  @override
+  Widget build(BuildContext context) {
+    final d = delivery;
+    final warn = (d.buyerStrikes ?? 0) > 0;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: LogisticsColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TrText(
+                  ['Order #${d.orderId}', ?d.cropName, formatKg(d.weightKg)].join(' • '),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+              ),
+              if (d.deliveryFee != null)
+                Text(
+                  formatPeso(d.deliveryFee!),
+                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: LogisticsColors.dark),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          IconLine(icon: Icons.event_outlined, text: 'Pickup date: ${formatDay(d.pickupDate)}', muted: d.pickupDate == null),
+          IconLine(icon: Icons.agriculture_outlined, text: 'From: ${d.pickupArea ?? 'area not set'}', muted: d.pickupArea == null),
+          IconLine(icon: Icons.storefront_outlined, text: 'To: ${d.dropoffArea ?? 'area not set'}', muted: d.dropoffArea == null),
+          if (d.distanceKm != null)
+            IconLine(
+              icon: Icons.route_outlined,
+              text: '${d.distanceKm!.toStringAsFixed(1)} km • ${d.routeAttribution ?? '© OpenStreetMap contributors'}',
+            ),
+          if (d.buyerStrikes != null || d.buyerCompletedOrders != null)
+            IconLine(
+              icon: warn ? Icons.warning_amber_rounded : Icons.person_outline,
+              text: 'Buyer record: ${d.buyerCompletedOrders ?? 0} completed orders • ${d.buyerStrikes ?? 0} strikes',
+            ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: busy ? null : onChoose,
+              icon: busy
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.add_task),
+              label: const TrText('Choose this delivery', style: TextStyle(fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: LogisticsColors.dark,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(48, 46),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // --- Create trip ------------------------------------------------------------
 
 class _CreateTripSheet extends StatefulWidget {
   final List<int> orderIds;
   final double totalKg;
+
+  /// The orders are chosen v3 Deliveries (else older orders).
+  final bool v3;
   final VoidCallback onOpenVehicles;
 
-  const _CreateTripSheet({required this.orderIds, required this.totalKg, required this.onOpenVehicles});
+  const _CreateTripSheet({required this.orderIds, required this.totalKg, required this.v3, required this.onOpenVehicles});
 
   @override
   State<_CreateTripSheet> createState() => _CreateTripSheetState();
@@ -381,6 +721,7 @@ class _CreateTripSheet extends StatefulWidget {
 class _CreateTripSheetState extends State<_CreateTripSheet> {
   final LogisticsController _data = LogisticsController.instance;
   int? _vehicleId;
+  int? _driverId;
   DateTime? _eta;
   bool _saving = false;
   String? _error;
@@ -411,6 +752,11 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
 
   Future<void> _create() async {
     final vehicleId = _vehicleId;
+    final driverId = _driverId;
+    if (driverId == null) {
+      setState(() => _error = 'Choose a driver.');
+      return;
+    }
     if (vehicleId == null) {
       setState(() => _error = 'Choose a vehicle.');
       return;
@@ -419,7 +765,13 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
       _saving = true;
       _error = null;
     });
-    final result = await LogisticsService.instance.createTrip(vehicleId: vehicleId, orderIds: widget.orderIds, eta: _eta);
+    final result = await LogisticsService.instance.createTrip(
+      driverId: driverId,
+      vehicleId: vehicleId,
+      orderIds: widget.orderIds,
+      v3: widget.v3,
+      eta: _eta,
+    );
     if (!mounted) return;
     if (result.success) {
       Navigator.pop(context, result.data);
@@ -462,6 +814,51 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                 style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
               ),
               const SizedBox(height: 16),
+              const TrText('Driver', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              if (_data.drivers.isEmpty)
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    widget.onOpenVehicles();
+                  },
+                  icon: const Icon(Icons.person_add_alt),
+                  label: const TrText('Add a driver first (Vehicles tab)'),
+                  style: OutlinedButton.styleFrom(foregroundColor: LogisticsColors.dark),
+                )
+              else
+                for (final dr in _data.drivers)
+                  Builder(builder: (context) {
+                    final busyTrip = _data.activeTripOfDriver(dr.id);
+                    final picked = _driverId == dr.id;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Material(
+                        color: picked ? LogisticsColors.light : Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(color: picked ? LogisticsColors.primary : Colors.grey.shade300),
+                        ),
+                        child: ListTile(
+                          enabled: busyTrip == null && !_saving,
+                          onTap: () => setState(() {
+                            _driverId = dr.id;
+                            _error = null;
+                          }),
+                          leading: Icon(
+                            picked ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                            color: busyTrip != null ? Colors.grey.shade300 : LogisticsColors.dark,
+                          ),
+                          title: Text(dr.fullName),
+                          subtitle: TrText(
+                            busyTrip != null ? 'On trip #${busyTrip.tripId}' : 'Licence ${dr.licenceNumber}',
+                            style: TextStyle(color: busyTrip != null ? Colors.red.shade400 : Colors.grey.shade700),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+              const SizedBox(height: 8),
               const TrText('Vehicle', style: TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
               if (vehicles.isEmpty)
@@ -528,7 +925,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
               ],
               const SizedBox(height: 16),
               ElevatedButton(
-                onPressed: _saving || vehicles.isEmpty ? null : _create,
+                onPressed: _saving || vehicles.isEmpty || _data.drivers.isEmpty ? null : _create,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: LogisticsColors.dark,
                   foregroundColor: Colors.white,
@@ -642,7 +1039,9 @@ class _LogisticsTripsTabState extends State<LogisticsTripsTab> {
                   ),
                 if (active.isNotEmpty) ...[
                   const _SectionTitle('Active'),
-                  for (final t in active) _TripCard(trip: t, busy: _busyTripId == t.tripId, onAdvance: () => _advance(t)),
+                  for (final t in active)
+                    // A v3 trip follows its deliveries: no Start / Complete.
+                    _TripCard(trip: t, busy: _busyTripId == t.tripId, onAdvance: t.isV3 ? null : () => _advance(t)),
                 ],
                 if (done.isNotEmpty) ...[
                   const _SectionTitle('Completed'),
@@ -703,6 +1102,7 @@ class _TripCard extends StatelessWidget {
             icon: Icons.local_shipping_outlined,
             text: vehicle == null ? 'Vehicle #${trip.vehicleId ?? '—'}' : '${vehicle.model} • ${vehicle.plateNumber}',
           ),
+          if (trip.driverName != null) IconLine(icon: Icons.badge_outlined, text: 'Driver: ${trip.driverName}'),
           IconLine(icon: Icons.schedule, text: 'ETA: ${formatDateTime(trip.eta)}', muted: trip.eta == null),
           IconLine(
             icon: Icons.scale_outlined,
@@ -752,6 +1152,15 @@ class _TripCard extends StatelessWidget {
               );
             }),
           ],
+          if (trip.isV3 && trip.isActive)
+            const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: TrText(
+                'This trip moves by itself: In transit after the first pickup, Completed when every delivery has arrived. '
+                'Mark each delivery in the Deliveries tab.',
+                style: TextStyle(fontSize: 12.5, color: Colors.black54),
+              ),
+            ),
           if (onAdvance != null) ...[
             const SizedBox(height: 12),
             SizedBox(

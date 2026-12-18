@@ -6,7 +6,10 @@ import '../../services/logistics_service.dart';
 import '../../widgets/chat/chat_widgets.dart';
 import 'logistics_common.dart';
 import 'logistics_work_tabs.dart';
+import 'logistics_strikes_screen.dart';
 import '../settings_screen.dart';
+import '../payouts_screen.dart';
+import '../../services/payout_service.dart' show PayoutRole;
 import '../../utils/password_validator.dart';
 import '../../widgets/help_sheet.dart';
 import '../../widgets/password_strength_indicator.dart';
@@ -14,7 +17,7 @@ import '../../localization/app_phrases.dart';
 
 /// Home of a logged-in logistics manager: Deliveries, Trips, Vehicles,
 /// Messages and Profile, in the logistics light blue. Everything comes from
-/// the backend's /api/logistics/ routes; nothing is made up on the phone.
+/// the backend's /api/movers/ routes; nothing is made up on the phone.
 class LogisticsDashboardScreen extends StatefulWidget {
   const LogisticsDashboardScreen({super.key});
 
@@ -197,6 +200,21 @@ class _VehiclesTab extends StatelessWidget {
     await LogisticsController.instance.refresh();
   }
 
+  Future<void> _editDriver(BuildContext context, [LogisticsDriver? driver]) async {
+    final saved = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => _DriverSheet(driver: driver),
+    );
+    if (saved == null || !context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: TrText(saved)));
+    await LogisticsController.instance.refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = LogisticsController.instance;
@@ -204,7 +222,7 @@ class _VehiclesTab extends StatelessWidget {
       listenable: data,
       builder: (context, _) => Scaffold(
         backgroundColor: LogisticsColors.background,
-        appBar: logisticsAppBar(title: 'Vehicles', subtitle: 'Your trucks and their capacity'),
+        appBar: logisticsAppBar(title: 'Vehicles', subtitle: 'Your trucks and drivers'),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _edit(context),
           backgroundColor: LogisticsColors.dark,
@@ -257,6 +275,265 @@ class _VehiclesTab extends StatelessWidget {
                     ),
                   );
                 }),
+              // Drivers: every trip needs one (a Driver with a vehicle).
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 12, 0, 8),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: TrText(
+                        'DRIVERS',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.8, color: Colors.black54),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _editDriver(context),
+                      icon: const Icon(Icons.person_add_alt, size: 18),
+                      label: const TrText('Add driver'),
+                      style: TextButton.styleFrom(foregroundColor: LogisticsColors.dark),
+                    ),
+                  ],
+                ),
+              ),
+              if (data.hasLoaded && data.drivers.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(left: 4, bottom: 8),
+                  child: TrText(
+                    'No drivers yet. Every trip needs a driver: add the people who drive your trucks.',
+                    style: TextStyle(fontSize: 13, color: Colors.black54),
+                  ),
+                ),
+              for (final dr in data.drivers)
+                Builder(builder: (context) {
+                  final trip = data.activeTripOfDriver(dr.id);
+                  return Card(
+                    elevation: 0,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(color: Colors.grey.shade200),
+                    ),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
+                      onTap: () => _editDriver(context, dr),
+                      leading: const CircleAvatar(
+                        backgroundColor: LogisticsColors.light,
+                        child: Icon(Icons.badge_outlined, color: LogisticsColors.dark),
+                      ),
+                      title: Text(dr.fullName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: TrText(
+                        [
+                          'Licence ${dr.licenceNumber}',
+                          if (dr.licenceExpiry != null) 'expires ${formatDay(dr.licenceExpiry)}',
+                          trip == null ? 'Available' : 'On trip #${trip.tripId}',
+                        ].join(' • '),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Add or change a Driver: name, phone, licence number and expiry.
+class _DriverSheet extends StatefulWidget {
+  final LogisticsDriver? driver;
+  const _DriverSheet({this.driver});
+
+  @override
+  State<_DriverSheet> createState() => _DriverSheetState();
+}
+
+class _DriverSheetState extends State<_DriverSheet> {
+  late final TextEditingController _name = TextEditingController(text: widget.driver?.fullName ?? '');
+  late final TextEditingController _phone = TextEditingController(text: widget.driver?.phoneNumber ?? '');
+  late final TextEditingController _licence = TextEditingController(text: widget.driver?.licenceNumber ?? '');
+  late DateTime? _expiry = widget.driver?.licenceExpiry;
+  bool _saving = false;
+  String? _error;
+  Map<String, String> _fieldErrors = const {};
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _licence.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickExpiry() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _expiry ?? now,
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 15),
+    );
+    if (picked != null && mounted) setState(() => _expiry = picked);
+  }
+
+  Future<void> _save() async {
+    final errors = <String, String>{
+      if (_name.text.trim().isEmpty) 'full_name': 'Enter the driver\'s name.',
+      if (_phone.text.trim().isEmpty) 'phone_number': 'Enter the driver\'s phone number.',
+      if (_licence.text.trim().isEmpty) 'licence_number': 'Enter the licence number.',
+    };
+    if (errors.isNotEmpty) {
+      setState(() => _fieldErrors = errors);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+      _fieldErrors = const {};
+    });
+    final result = await LogisticsService.instance.saveDriver(
+      id: widget.driver?.id,
+      fullName: _name.text.trim(),
+      phoneNumber: _phone.text.trim(),
+      licenceNumber: _licence.text.trim(),
+      licenceExpiry: _expiry,
+    );
+    if (!mounted) return;
+    if (result.success) {
+      Navigator.pop(context, widget.driver == null ? 'Driver added.' : 'Driver saved.');
+      return;
+    }
+    if (result.authExpired) AuthService.sessionExpired.value = true;
+    setState(() {
+      _saving = false;
+      _error = result.fieldErrors.isEmpty ? result.message : null;
+      _fieldErrors = result.fieldErrors;
+    });
+  }
+
+  Future<void> _delete() async {
+    final driver = widget.driver;
+    if (driver == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: TrText('Remove ${driver.fullName}?'),
+        content: const TrText('They will no longer be offered when you plan a trip.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Keep')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade600, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const TrText('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _saving = true);
+    final result = await LogisticsService.instance.deleteDriver(driver.id);
+    if (!mounted) return;
+    if (result.success) {
+      Navigator.pop(context, 'Driver removed.');
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _error = result.message;
+    });
+  }
+
+  InputDecoration _field(String label, String key, {IconData? icon}) => InputDecoration(
+        labelText: context.tr(label),
+        errorText: _fieldErrors[key] == null ? null : context.tr(_fieldErrors[key]!),
+        prefixIcon: icon == null ? null : Icon(icon),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TrText(
+                      widget.driver == null ? 'Add driver' : 'Edit driver',
+                      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Close'),
+                    icon: const Icon(Icons.close),
+                    onPressed: _saving ? null : () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const TrText(
+                'Drivers are kept on your company\'s record. They don\'t log in; you plan their trips here.',
+                style: TextStyle(fontSize: 13, color: Colors.black54),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _name,
+                textCapitalization: TextCapitalization.words,
+                decoration: _field('Full name', 'full_name', icon: Icons.person_outline),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                decoration: _field('Phone number', 'phone_number', icon: Icons.phone_outlined),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _licence,
+                textCapitalization: TextCapitalization.characters,
+                decoration: _field('Driver\'s licence number', 'licence_number', icon: Icons.badge_outlined),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _saving ? null : _pickExpiry,
+                icon: const Icon(Icons.event_outlined),
+                label: TrText(
+                  _expiry == null ? 'Licence expiry (optional)' : 'Licence expires ${formatDay(_expiry)}',
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: LogisticsColors.dark,
+                  minimumSize: const Size(48, 48),
+                  alignment: Alignment.centerLeft,
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                TrText(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 13)),
+              ],
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: _saving ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: LogisticsColors.dark,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(48, 50),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: _saving
+                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                    : const TrText('Save driver', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              if (widget.driver != null)
+                TextButton(
+                  onPressed: _saving ? null : _delete,
+                  style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+                  child: const TrText('Remove driver'),
+                ),
             ],
           ),
         ),
@@ -570,7 +847,7 @@ class _ProfileTabState extends State<_ProfileTab> {
   @override
   void initState() {
     super.initState();
-    // The login answer has no profile details; GET /api/logistics/me/ does.
+    // The login answer has no profile details; GET /api/movers/me/ does.
     WidgetsBinding.instance.addPostFrameCallback((_) => _reloadProfile());
   }
 
@@ -736,6 +1013,28 @@ class _ProfileTabState extends State<_ProfileTab> {
                     onTap: () => _openSheet(const _ChangePasswordSheet(), 'Your password was changed.'),
                   ),
                   _MenuRow(
+                    icon: Icons.flag_outlined,
+                    title: 'Strikes',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const LogisticsStrikesScreen()),
+                    ),
+                  ),
+                  _MenuRow(
+                    icon: Icons.account_balance_wallet_outlined,
+                    title: 'Payouts & GCash number',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const PayoutsScreen(
+                          role: PayoutRole.mover,
+                          accent: LogisticsColors.dark,
+                          light: LogisticsColors.light,
+                        ),
+                      ),
+                    ),
+                  ),
+                  _MenuRow(
                     icon: Icons.text_fields,
                     title: 'Language & font size',
                     onTap: () => Navigator.push(
@@ -870,7 +1169,7 @@ class _MenuCard extends StatelessWidget {
   }
 }
 
-// --- Edit profile and password (PATCH /api/logistics/me/) --------------------
+// --- Edit profile and password (PATCH /api/movers/me/) --------------------
 
 InputDecoration _field(String label, {String? error, Widget? suffix}) => InputDecoration(
       labelText: label,

@@ -110,10 +110,8 @@ HarvestTiming? harvestTimingOf(ListingCalendar calendar, {int horizonDays = 60, 
       : null;
 }
 
-/// In-app alerts for one role, derived from real data.
-///
-/// The backend has no notifications route and creates no notifications on
-/// order events, so everything is worked out on the phone:
+/// In-app alerts for one role: the server's inbox (GET {role}/notifications/,
+/// loaded with every order refresh) plus alerts worked out on the phone:
 /// - the farmer dashboard pushes listings and crop calendars in here (see
 ///   the `alertsFrom...` builders);
 /// - both dashboards pass their latest order list to [trackFarmerOrders] or
@@ -123,16 +121,21 @@ HarvestTiming? harvestTimingOf(ListingCalendar calendar, {int horizonDays = 60, 
 /// Which alerts were read is stored on the phone per account as well.
 /// Nothing here is invented: with no data there are no alerts.
 ///
-/// There is one service per role, [instance] for farmers and [buyer] for
-/// bulk buyers, so the two never mix.
+/// Once the server inbox loads, the phone's own order updates are hidden,
+/// because the inbox already tells about every order event.
+///
+/// There is one service per role, [instance] for farmers, [buyer] for bulk
+/// buyers and [mover] for logistics, so they never mix.
 class NotificationService extends ChangeNotifier {
   NotificationService._(this.role);
 
   static const String roleFarmer = 'farmer';
   static const String roleBuyer = 'buyer';
+  static const String roleMover = 'mover';
 
   static final NotificationService _farmer = NotificationService._(roleFarmer);
   static final NotificationService _buyer = NotificationService._(roleBuyer);
+  static final NotificationService _mover = NotificationService._(roleMover);
 
   /// The farmer service.
   factory NotificationService() => _farmer;
@@ -143,12 +146,18 @@ class NotificationService extends ChangeNotifier {
   /// Bulk buyer alerts.
   static NotificationService get buyer => _buyer;
 
+  /// Logistics (Mover Manager) alerts: the server inbox only.
+  static NotificationService get mover => _mover;
+
   /// [roleFarmer] or [roleBuyer]. Part of every key stored on the phone.
   final String role;
 
   static const String sourceListings = 'listings';
   static const String sourceOrders = 'orders';
   static const String sourceHarvests = 'harvests';
+
+  /// The server's inbox (GET {role}/notifications/).
+  static const String sourceServer = 'server';
 
   /// Visible listings with less than this many kg left get a low-stock alert.
   static const double lowStockThresholdKg = 50;
@@ -194,9 +203,9 @@ class NotificationService extends ChangeNotifier {
 
   /// All alerts, unread first, then newest first.
   List<NotificationModel> get notifications {
-    final all = <NotificationModel>[for (final list in _bySource.values) ...list];
+    final all = _visible.toList();
     for (final n in all) {
-      n.isRead = _readSet.contains(n.id);
+      n.isRead = _isRead(n);
     }
     all.sort((a, b) {
       if (a.isRead != b.isRead) return a.isRead ? 1 : -1;
@@ -213,13 +222,108 @@ class NotificationService extends ChangeNotifier {
   /// 0 until the stored read state is loaded, so the badge never flickers.
   int get unreadCount {
     if (!_readLoaded) return 0;
-    var count = 0;
-    for (final list in _bySource.values) {
-      for (final n in list) {
-        if (!_readSet.contains(n.id)) count++;
+    return _visible.where((n) => !_isRead(n)).length;
+  }
+
+  /// Once the server inbox loads, it tells about every order event, so the
+  /// order updates worked out on the phone are hidden (they would repeat
+  /// it). Harvest and stock alerts stay.
+  Iterable<NotificationModel> get _visible sync* {
+    for (final e in _bySource.entries) {
+      for (final n in e.value) {
+        if (_serverActive && e.key == sourceOrders && n.type == AlertType.order) continue;
+        yield n;
       }
     }
-    return count;
+  }
+
+  bool _isRead(NotificationModel n) => _readSet.contains(n.id) || _serverRead.contains(n.id);
+
+  // --- The server inbox --------------------------------------------------
+
+  /// True once GET {role}/notifications/ answered for this account.
+  bool _serverActive = false;
+
+  /// Inbox ids the server says are read.
+  final Set<String> _serverRead = {};
+
+  /// Inbox ids already seen, so only new ones make a SnackBar.
+  final Set<String> _knownServerIds = {};
+
+  Future<List<NotificationModel>>? _serverInFlight;
+
+  String get _serverBase => switch (role) {
+        roleBuyer => '${ApiConstants.baseUrl}/api/businesses/notifications/',
+        roleMover => '${ApiConstants.baseUrl}/api/movers/notifications/',
+        _ => '${ApiConstants.baseUrl}/api/farmers/notifications/',
+      };
+
+  /// Loads the server inbox (newest 100). Returns the unread items that are
+  /// new since the last load (none on the first load, so logging in doesn't
+  /// pop up old news). Calls that overlap share one request.
+  Future<List<NotificationModel>> syncServer() => _serverInFlight ??= _syncServer().whenComplete(() => _serverInFlight = null);
+
+  Future<List<NotificationModel>> _syncServer() async {
+    if (!AuthService.isAuthenticated) return const [];
+    final session = _session;
+    try {
+      final response = await AuthService.sendAuthorized(
+        () => http
+            .get(Uri.parse('$_serverBase?limit=100&offset=0'), headers: AuthService.authenticatedHeaders)
+            .timeout(const Duration(seconds: 20)),
+      );
+      if (session != _session) return const [];
+      if (response.statusCode != 200) {
+        if (response.statusCode == 401) return const [];
+        setSourceError(sourceServer, 'Couldn\'t load your notifications.');
+        return const [];
+      }
+      final decoded = jsonDecode(response.body);
+      final rows = decoded is List ? decoded : (decoded is Map && decoded['results'] is List ? decoded['results'] as List : const []);
+      final items = rows.map(NotificationModel.fromServer).whereType<NotificationModel>().toList();
+      final firstLoad = !_serverActive;
+      final fresh = [
+        for (final n in items)
+          if (!firstLoad && !n.isRead && !_knownServerIds.contains(n.id) && !_readSet.contains(n.id)) n,
+      ];
+      _knownServerIds.addAll(items.map((n) => n.id));
+      _serverRead
+        ..clear()
+        ..addAll([for (final n in items) if (n.isRead) n.id]);
+      _serverActive = true;
+      if (!_readLoaded && _userId == null) {
+        // The mover service has no phone alerts to load first.
+        _readLoaded = true;
+      }
+      replaceAlerts(sourceServer, items);
+      return fresh;
+    } catch (e) {
+      debugPrint('Couldn\'t load the notifications inbox: $e');
+      if (session == _session) setSourceError(sourceServer, 'Couldn\'t reach the server for notifications.');
+      return const [];
+    }
+  }
+
+  /// Tells the server which inbox items were read; failures are only logged
+  /// (the item stays read on the phone).
+  Future<void> _postServerRead(List<NotificationModel> items, {bool all = false}) async {
+    if (items.isEmpty || !AuthService.isAuthenticated) return;
+    try {
+      if (all || items.length > 5) {
+        await AuthService.sendAuthorized(
+          () => http.post(Uri.parse('${_serverBase}read-all/'), headers: AuthService.authenticatedHeaders),
+        );
+      } else {
+        for (final n in items) {
+          await AuthService.sendAuthorized(
+            () => http.post(Uri.parse('$_serverBase${n.serverId}/read/'), headers: AuthService.authenticatedHeaders),
+          );
+        }
+      }
+      _serverRead.addAll(items.map((n) => n.id));
+    } catch (e) {
+      debugPrint('Couldn\'t mark notifications read on the server: $e');
+    }
   }
 
   /// True once at least one data source was pushed in.
@@ -338,7 +442,7 @@ class NotificationService extends ChangeNotifier {
 
   Future<void> markAsRead(String id) => _markRead([id]);
 
-  Future<void> markAllAsRead() => _markRead([for (final list in _bySource.values) ...list.map((n) => n.id)]);
+  Future<void> markAllAsRead() => _markRead([for (final n in _visible) n.id]);
 
   Future<void> markReadWhere(bool Function(NotificationModel alert) test) => _markRead([
         for (final list in _bySource.values) ...list.where(test).map((n) => n.id),
@@ -346,7 +450,12 @@ class NotificationService extends ChangeNotifier {
 
   Future<void> _markRead(Iterable<String> ids) async {
     var changed = false;
-    for (final id in ids) {
+    final idList = ids.toList();
+    final server = <NotificationModel>[
+      for (final n in _bySource[sourceServer] ?? const <NotificationModel>[])
+        if (idList.contains(n.id) && !_serverRead.contains(n.id) && !_readSet.contains(n.id)) n,
+    ];
+    for (final id in idList) {
       if (_readSet.add(id)) {
         _readIds.add(id);
         changed = true;
@@ -354,7 +463,13 @@ class NotificationService extends ChangeNotifier {
     }
     if (!changed) return;
     notifyListeners();
-    await _saveRead();
+    final unreadServer = (_bySource[sourceServer] ?? const <NotificationModel>[])
+        .where((n) => !_serverRead.contains(n.id))
+        .length;
+    await Future.wait([
+      _saveRead(),
+      _postServerRead(server, all: server.isNotEmpty && server.length == unreadServer),
+    ]);
   }
 
   Future<void> _saveRead() async {
@@ -389,6 +504,10 @@ class NotificationService extends ChangeNotifier {
     _userId = null;
     _readLoaded = false;
     refreshHandler = null;
+    _serverActive = false;
+    _serverRead.clear();
+    _knownServerIds.clear();
+    _serverInFlight = null;
     notifyListeners();
   }
 
@@ -458,11 +577,17 @@ class NotificationService extends ChangeNotifier {
 
   /// Runs one comparison at a time, so two quick refreshes can't both
   /// report the same change.
+  ///
+  /// The server inbox is loaded with every comparison. Once it works, the
+  /// new inbox items are returned instead of the phone's order updates.
   Future<List<NotificationModel>> _trackOrders(String? userId, List<_TrackedOrder> orders) {
     final session = _session;
     final run = _trackQueue.then((_) => _compareOrders(session, userId, orders));
     _trackQueue = run.then((_) {}, onError: (_) {});
-    return run;
+    return run.then((phone) async {
+      final server = await syncServer();
+      return _serverActive ? server : phone;
+    });
   }
 
   Future<List<NotificationModel>> _compareOrders(int session, String? userId, List<_TrackedOrder> orders) async {
@@ -683,32 +808,6 @@ class NotificationService extends ChangeNotifier {
     return alerts;
   }
 
-  /// Register an FCM device token with the backend: POST /api/devices/.
-  /// Not called anywhere: Firebase isn't set up in this app and the backend
-  /// (fth-web-v2) has no /api/devices/ route yet.
-  static Future<bool> registerDeviceToken(String fcmToken) async {
-    if (fcmToken.isEmpty) return false;
-
-    try {
-      final url = Uri.parse('${ApiConstants.baseUrl}/api/devices/');
-      final payload = {
-        'fcm_token': fcmToken,
-        'registration_id': fcmToken,
-        'device_type': 'android',
-        'type': 'android',
-      };
-
-      final response = await AuthService.sendAuthorized(
-        () => http.post(url, headers: AuthService.authenticatedHeaders, body: jsonEncode(payload)),
-      ).timeout(const Duration(seconds: 10));
-
-      debugPrint('POST /api/devices/ Status Code: ${response.statusCode}');
-      return response.statusCode == 200 || response.statusCode == 201;
-    } catch (e) {
-      debugPrint('Device registration failed: $e');
-      return false;
-    }
-  }
 }
 
 /// One order as [NotificationService] compares it: its id, a short status

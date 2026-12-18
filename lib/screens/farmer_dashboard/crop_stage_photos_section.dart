@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../../utils/stable_network_image.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../models/buyer_marketplace_models.dart';
@@ -347,8 +348,8 @@ class _StagePhotoImage extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = this.url;
     if (url == null) return _placeholder(Icons.image_not_supported_outlined, 'No image');
-    return Image.network(
-      url,
+    return Image(
+      image: StableNetworkImage(url),
       fit: fit,
       loadingBuilder: (context, child, progress) {
         if (progress == null) return child;

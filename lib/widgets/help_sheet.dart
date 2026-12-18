@@ -77,11 +77,12 @@ const Map<String, HelpTopic> helpTopics = {
   'logistics_dashboard': HelpTopic(
     title: 'Help for logistics',
     steps: [
-      'Deliveries shows the orders whose buyers chose your company. "Waiting" orders need a trip.',
-      'Tick the waiting orders to carry together, tap "Plan a trip", choose a vehicle and, if you like, an arrival time.',
-      'Trips: tap "Start trip" when you leave. Buyers can no longer cancel those orders.',
-      'After every drop-off is done, tap "Mark as delivered". The buyers then see their orders as Delivered.',
-      'Vehicles: add your trucks with their maximum load in kg. A trip can\'t be heavier than its truck.',
+      'Open deliveries are orders a farmer accepted that no company has taken yet. Tap "Choose this delivery" to carry one.',
+      'Tick the deliveries waiting for a trip, tap "Plan a trip", choose a driver and a vehicle and, if you like, an arrival time.',
+      'At the farm, tap "Picked up at the farm". At the buyer, tap "Arrived at the buyer" and take a photo; the buyer then pays in the app.',
+      'New trips move by themselves: In transit after the first pickup, Completed when every delivery has arrived.',
+      'You can give a delivery back for free until the day before its pickup date. Later than that adds a Strike to your company.',
+      'Vehicles: add your trucks with their maximum load in kg, and your drivers. Every trip needs a driver.',
       'Use the Farmer and Buyer buttons on a delivery to chat about pickup or drop-off.',
       'Pull the screen down to load the newest information.',
     ],

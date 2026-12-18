@@ -59,6 +59,7 @@ class ChatParticipant {
       case 'Bulk_Buyer':
         return 'Bulk buyer';
       case 'Logistics_Manager':
+      case 'Mover_Manager':
         return 'Logistics';
       default:
         return 'Unavailable';

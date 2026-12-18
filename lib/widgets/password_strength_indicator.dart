@@ -3,13 +3,14 @@ import '../utils/password_validator.dart';
 
 class PasswordStrengthIndicator extends StatelessWidget {
   final String password;
-  final String? email;
+
+  /// Only "Change password" passes the account's name; the name rule is
+  /// shown only then.
   final String? name;
 
   const PasswordStrengthIndicator({
     super.key,
     required this.password,
-    this.email,
     this.name,
   });
 
@@ -17,7 +18,7 @@ class PasswordStrengthIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     if (password.isEmpty) return const SizedBox.shrink();
 
-    final result = PasswordValidator.validate(password, email: email, name: name);
+    final result = PasswordValidator.validate(password, name: name);
     final strength = result.strength;
 
     Color strengthColor;
@@ -90,10 +91,8 @@ class PasswordStrengthIndicator extends StatelessWidget {
               _buildRuleItem('At least 1 number (0-9)', result.hasNumber),
               _buildRuleItem('At least 1 special character (!@#\$%...)', result.hasSpecialChar),
               _buildRuleItem('No spaces', result.hasNoSpaces),
-              _buildRuleItem(
-                (name != null && name!.trim().isNotEmpty) ? 'Does not contain email or name' : 'Does not contain your email',
-                result.doesNotContainEmailOrName,
-              ),
+              if (name != null && name!.trim().isNotEmpty)
+                _buildRuleItem('Does not contain your name', result.doesNotContainName),
             ],
           ),
         ),

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../localization/app_phrases.dart';
+import '../logistics_signup/logistics_reapply_screen.dart';
 import '../../localization/app_localizations.dart';
 import '../../services/auth_service.dart';
 import '../../services/registration_service.dart';
@@ -26,7 +29,7 @@ class BuyerMailboxVerificationScreen extends StatefulWidget {
   final bool fromLogin;
 
   /// A logistics manager's account: the code is checked by
-  /// /api/logistics/verify-code/ and the screen uses the logistics blue.
+  /// /api/movers/verify-code/ and the screen uses the logistics blue.
   final bool forLogistics;
 
   const BuyerMailboxVerificationScreen({
@@ -45,7 +48,40 @@ class BuyerMailboxVerificationScreen extends StatefulWidget {
 
 class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificationScreen> {
   final List<TextEditingController> _otpControllers = List.generate(8, (index) => TextEditingController());
-  final List<FocusNode> _focusNodes = List.generate(8, (index) => FocusNode());
+  // Each box handles Backspace on an empty box and the arrow keys itself,
+  // so the code can be typed and fixed with the keyboard alone.
+  late final List<FocusNode> _focusNodes =
+      List.generate(8, (index) => FocusNode(onKeyEvent: (node, event) => _onBoxKey(index, event)));
+
+  /// Moves to box [index] and selects its letter, so typing replaces it.
+  void _focusBox(int index) {
+    if (index < 0 || index > 7) return;
+    _focusNodes[index].requestFocus();
+    final c = _otpControllers[index];
+    c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length);
+  }
+
+  /// Backspace in an empty box clears the box before it and goes there;
+  /// Left and Right move between boxes.
+  KeyEventResult _onBoxKey(int index, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.backspace && _otpControllers[index].text.isEmpty && index > 0) {
+      _otpControllers[index - 1].clear();
+      _focusBox(index - 1);
+      setState(() => _errorMessage = null);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft && index > 0) {
+      _focusBox(index - 1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight && index < 7) {
+      _focusBox(index + 1);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
   final TextEditingController _phoneController = TextEditingController();
   bool _isLoading = false;
   String? _errorMessage;
@@ -335,6 +371,27 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
                       onSend: _sendNewCodeRequest,
                     ),
                   ],
+                  // A rejected logistics application sends its 7 documents again.
+                  if (widget.forLogistics) ...[
+                    const SizedBox(height: 4),
+                    TextButton(
+                      onPressed: _isLoading
+                          ? null
+                          : () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => LogisticsReapplyScreen(
+                                    username: widget.username,
+                                    password: widget.password,
+                                  ),
+                                ),
+                              ),
+                      child: TrText(
+                        'Application rejected? Send new documents',
+                        style: TextStyle(color: primaryOrange, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -371,7 +428,19 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
           hintText: "",
         ),
         onChanged: (value) {
-          if (value.length > 1) {
+          if (value.length == 2) {
+            // Typed into a box that already had a letter: keep the new one.
+            final at = _otpControllers[index].selection.baseOffset;
+            final typed = value[(at > 0 && at <= 2 ? at : 2) - 1].toUpperCase();
+            _otpControllers[index].value = TextEditingValue(
+              text: typed,
+              selection: const TextSelection.collapsed(offset: 1),
+            );
+            if (index < 7) _focusBox(index + 1);
+            setState(() => _errorMessage = null);
+            return;
+          }
+          if (value.length > 2) {
             _distributePastedCode(value);
             return;
           }
@@ -384,10 +453,10 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
               );
             }
             if (index < 7) {
-              _focusNodes[index + 1].requestFocus();
+              _focusBox(index + 1);
             }
           } else if (value.isEmpty && index > 0) {
-            _focusNodes[index - 1].requestFocus();
+            _focusBox(index - 1);
           }
           setState(() => _errorMessage = null);
         },

@@ -14,6 +14,8 @@ import '../../utils/delivery_estimate.dart' show DeliveryEstimate;
 import 'farmer_chat_screen.dart';
 import 'farmer_messages_screen.dart' show FarmerMessagesController;
 import '../../localization/app_phrases.dart';
+import '../../widgets/arrival_photo_dialog.dart';
+import '../../widgets/order_timeline.dart';
 import '../../services/farmer_order_auto_reply.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -52,6 +54,32 @@ class FarmerOrdersController extends ChangeNotifier {
 
   /// Buyer names by user id, from the farmer's chats.
   Map<String, String> _chatNames = const {};
+
+  /// Called when an order change moved stock on the server (the farmer
+  /// accepted, or an accepted order was withdrawn or cancelled), so the
+  /// crop cards can show the stock left. The dashboard reloads listings.
+  VoidCallback? onStockChanged;
+
+  /// Status of each v3 Order at the last load, to notice changes.
+  Map<String, String> _lastV3Status = const {};
+
+  /// Tells the dashboard to reload the stock.
+  void stockMayHaveChanged() => onStockChanged?.call();
+
+  /// Kg buyers have asked for on [cropId] that wait for the farmer's answer
+  /// (v3 Orders hold no stock until accepted).
+  double requestedKgFor(String? cropId) {
+    if (cropId == null) return 0;
+    var kg = 0.0;
+    for (final o in _v3) {
+      if (o.needsAnswer && o.cropId == cropId) kg += o.quantityKg ?? 0;
+    }
+    return kg;
+  }
+
+  /// Orders that ended (cancelled, declined, withdrawn, lapsed, unpaid).
+  /// The main list hides them; their own tabs still show them.
+  int get endedCount => _orders.where((o) => o.statusGroup == OrderStatusGroup.cancelled).length;
 
   void _onChatsChanged() {
     final names = <String, String>{
@@ -129,6 +157,7 @@ class FarmerOrdersController extends ChangeNotifier {
   /// so the list updates before the next reload.
   void replaceOrder(FarmerOrderModel updated) {
     if (!updated.isV3) return;
+    _lastV3Status = {..._lastV3Status, updated.orderId: updated.reservationStatus};
     _setOrders(_legacy, [
       for (final o in _v3) o.orderId == updated.orderId ? updated : o,
       if (!_v3.any((o) => o.orderId == updated.orderId)) updated,
@@ -209,6 +238,14 @@ class FarmerOrdersController extends ChangeNotifier {
     _isLoading = false;
     _isLoadingMore = false;
     _error = result.error ?? v3.error;
+    if (v3.error == null) {
+      // A v3 Order changing status (accepted on the web, withdrawn by the
+      // buyer…) moves stock on the server: reload it.
+      final statuses = {for (final o in v3.orders) o.orderId: o.reservationStatus};
+      final changed = _lastV3Status.isNotEmpty && !mapEquals(statuses, _lastV3Status);
+      _lastV3Status = statuses;
+      if (changed) stockMayHaveChanged();
+    }
     if (result.error == null || v3.error == null) {
       // Keep the half that failed as it was.
       _setOrders(
@@ -373,6 +410,7 @@ class FarmerOrdersController extends ChangeNotifier {
     _raw = const [];
     _legacy = const [];
     _v3 = const [];
+    _lastV3Status = const {};
     _orders = const [];
     _typedCrops = const {};
     _isLoading = false;
@@ -402,7 +440,7 @@ class FarmerOrdersController extends ChangeNotifier {
 /// tab. New and Declined are v3 Orders (the server's Accept / Decline); old
 /// orders that are still open count as Accepted (their stock is held).
 enum _OrderFilter {
-  all('All', 'No orders here.'),
+  all('All', 'No current orders.'),
   fresh('New', 'No new orders. You have answered every order.'),
   accepted('Accepted', 'No accepted orders yet.'),
   declined('Declined', 'No declined orders.'),
@@ -417,7 +455,8 @@ enum _OrderFilter {
     final group = o.statusGroup;
     switch (this) {
       case _OrderFilter.all:
-        return true;
+        // Ended orders have their own tabs; keep the main list tidy.
+        return group != OrderStatusGroup.cancelled;
       case _OrderFilter.fresh:
         return o.needsAnswer;
       case _OrderFilter.accepted:
@@ -657,6 +696,23 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
           )
         else
           ...visible.map(_buildOrderCard),
+        // Ended orders are kept out of All; say where they are.
+        if (_filter == _OrderFilter.all && _ctl.endedCount > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Center(
+              child: TextButton.icon(
+                onPressed: () => setState(() => _filter = _OrderFilter.cancelled),
+                icon: Icon(Icons.inventory_2_outlined, size: 18, color: Colors.grey.shade600),
+                label: TrText(
+                  '{count} ended orders (cancelled or declined) are hidden. See them in their tabs.',
+                  values: {'count': _ctl.endedCount},
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
+                ),
+              ),
+            ),
+          ),
         if (_ctl.hasMore)
           Center(
             child: _ctl.isLoadingMore
@@ -732,6 +788,8 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
       return;
     }
     if (result.order != null) _ctl.replaceOrder(result.order!);
+    // Accepting holds stock; show the stock left on the crop cards.
+    _ctl.stockMayHaveChanged();
     _snack(done);
   }
 
@@ -962,8 +1020,32 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
           ),
         if (order.v3Status == 'completed')
           note(Icons.verified, context.tr('Paid. Your payout goes to your GCash number.'), _darkGreen),
+        if (order.hasArrivalPhoto)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: busy ? null : () => _showArrivalPhoto(order),
+              icon: const Icon(Icons.photo_outlined, size: 18),
+              label: const TrText('See arrival photo'),
+              style: TextButton.styleFrom(foregroundColor: _darkGreen, padding: EdgeInsets.zero),
+            ),
+          ),
+        OrderTimeline(steps: order.history, accent: _darkGreen),
       ],
     );
+  }
+
+  Future<void> _showArrivalPhoto(FarmerOrderModel order) async {
+    final result = await FarmerService().arrivalPhotoUrl(order.orderId);
+    if (!mounted) return;
+    final url = result.url;
+    if (url == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: TrText(result.error ?? 'Couldn\'t load the arrival photo.'), backgroundColor: Colors.red.shade700));
+      return;
+    }
+    await showArrivalPhotoDialog(context, orderId: int.tryParse(order.orderId) ?? 0, url: url, accent: _darkGreen);
   }
 
   /// The buyer's record: they pay only on receipt, so this shows whether

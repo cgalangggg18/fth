@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/stable_network_image.dart';
 import 'package:intl/intl.dart';
 import '../../models/conversation_models.dart';
 import '../../services/conversation_service.dart';
@@ -214,8 +215,8 @@ class _ChatRemoteImageState extends State<ChatRemoteImage> {
         ),
       );
     }
-    return Image.network(
-      url,
+    return Image(
+      image: StableNetworkImage(url),
       fit: widget.fit,
       loadingBuilder: (context, child, progress) => progress == null
           ? child

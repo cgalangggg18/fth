@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../../utils/stable_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -102,6 +103,10 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   @override
   void initState() {
     super.initState();
+    // Accepting an order (or a buyer withdrawing one) changes the stock.
+    _orders.onStockChanged = () {
+      if (mounted) _loadListings();
+    };
     WidgetsBinding.instance.addObserver(this);
     FarmService.instance.addListener(_onFarmServiceChanged);
     _orders.addListener(_onOrdersChanged);
@@ -165,11 +170,16 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     await _refreshAll(full: true);
   }
 
+  /// Bumped by a full refresh so the Payouts card loads again.
+  int _payoutsRefresh = 0;
+
   /// The refresh cycle: listings + orders (+ profile and farms when [full]),
   /// then alerts are recomputed and crop calendars refreshed in the
   /// background. Calls made while one is running share it.
   Future<void> _refreshAll({bool full = false}) {
     if (_isLoggingOut) return Future.value();
+    // No setState: the listings load that follows rebuilds Home.
+    if (full) _payoutsRefresh++;
     return _refreshInFlight ??= _doRefresh(full).whenComplete(() => _refreshInFlight = null);
   }
 
@@ -882,6 +892,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
               onOpenOrders: () => _selectTab(_tabOrders),
               showsAllFarms: selectedFarm != null,
             ),
+            PayoutsSummaryCard(refreshCount: _payoutsRefresh),
             const SizedBox(height: 20),
             _buildShortcuts(),
             if (attention.isNotEmpty) ...[
@@ -1296,6 +1307,20 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                               color: item.isSoldOut ? Colors.red : Colors.black54,
                             ),
                           ),
+                          // Requests waiting for an answer: no stock is held
+                          // for them until the farmer accepts.
+                          ListenableBuilder(
+                            listenable: _orders,
+                            builder: (context, _) {
+                              final requested = _orders.requestedKgFor(item.cropId);
+                              if (requested <= 0) return const SizedBox.shrink();
+                              return TrText(
+                                '{kg} kg requested by buyers, waiting for your answer',
+                                values: {'kg': _kg.format(requested)},
+                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
+                              );
+                            },
+                          ),
                         ],
                       ),
                     ),
@@ -1386,7 +1411,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       decoration: BoxDecoration(color: crop.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
       clipBehavior: Clip.antiAlias,
       child: (item.imageUrl != null && item.imageUrl!.startsWith('http'))
-          ? Image.network(item.imageUrl!, fit: BoxFit.cover, errorBuilder: (_, _, _) => emoji)
+          ? Image(image: StableNetworkImage(item.imageUrl!), fit: BoxFit.cover, errorBuilder: (_, _, _) => emoji)
           : emoji,
     );
   }

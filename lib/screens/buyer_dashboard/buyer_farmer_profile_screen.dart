@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/stable_network_image.dart';
 import 'package:provider/provider.dart';
 import '../../models/buyer_farmer_profile.dart';
 import '../../providers/cart_provider.dart';
@@ -331,8 +332,8 @@ class _Header extends StatelessWidget {
                 width: double.infinity,
                 child: cover == null
                     ? const _CoverFallback()
-                    : Image.network(
-                        cover,
+                    : Image(
+                        image: StableNetworkImage(cover),
                         fit: BoxFit.cover,
                         errorBuilder: (context, error, stackTrace) => const _CoverFallback(),
                       ),

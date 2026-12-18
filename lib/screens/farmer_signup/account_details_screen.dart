@@ -162,15 +162,9 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                             tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                             onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                           ),
-                          validator: (value) => PasswordValidator.validatePasswordString(
-                            value,
-                            email: _emailController.text,
-                          ),
+                          validator: (value) => PasswordValidator.validatePasswordString(value),
                         ),
-                        PasswordStrengthIndicator(
-                          password: _passwordController.text,
-                          email: _emailController.text,
-                        ),
+                        PasswordStrengthIndicator(password: _passwordController.text),
                         const SizedBox(height: 16),
                         _buildTextField(
                           label: l10n.translate('re_enter_password_caps'),

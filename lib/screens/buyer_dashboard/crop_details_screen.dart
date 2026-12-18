@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/stable_network_image.dart';
 import 'package:provider/provider.dart';
 import '../../models/buyer_marketplace_models.dart' show StagePhoto;
 import '../../providers/cart_provider.dart';
@@ -807,8 +808,8 @@ class _GrowthPhotos extends StatelessWidget {
                       child: SizedBox(
                         width: 130,
                         height: 100,
-                        child: Image.network(
-                          p.photoUrl!,
+                        child: Image(
+                          image: StableNetworkImage(p.photoUrl!),
                           fit: BoxFit.cover,
                           loadingBuilder: (context, child, progress) =>
                               progress == null ? child : Container(color: Colors.grey[100]),
@@ -873,8 +874,8 @@ class _PhotoViewerState extends State<_PhotoViewer> {
               onPageChanged: (i) => setState(() => _index = i),
               itemBuilder: (context, i) => InteractiveViewer(
                 child: Center(
-                  child: Image.network(
-                    widget.photos[i].photoUrl!,
+                  child: Image(
+                    image: StableNetworkImage(widget.photos[i].photoUrl!),
                     fit: BoxFit.contain,
                     errorBuilder: (context, error, stackTrace) =>
                         const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 64),

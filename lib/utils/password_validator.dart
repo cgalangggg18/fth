@@ -7,7 +7,7 @@ class PasswordValidationResult {
   final bool hasNumber;
   final bool hasSpecialChar;
   final bool hasNoSpaces;
-  final bool doesNotContainEmailOrName;
+  final bool doesNotContainName;
 
   PasswordValidationResult({
     required this.hasMinLength,
@@ -16,7 +16,7 @@ class PasswordValidationResult {
     required this.hasNumber,
     required this.hasSpecialChar,
     required this.hasNoSpaces,
-    required this.doesNotContainEmailOrName,
+    required this.doesNotContainName,
   });
 
   bool get isValid =>
@@ -26,7 +26,7 @@ class PasswordValidationResult {
       hasNumber &&
       hasSpecialChar &&
       hasNoSpaces &&
-      doesNotContainEmailOrName;
+      doesNotContainName;
 
   int get metCriteriaCount {
     int count = 0;
@@ -36,7 +36,7 @@ class PasswordValidationResult {
     if (hasNumber) count++;
     if (hasSpecialChar) count++;
     if (hasNoSpaces) count++;
-    if (doesNotContainEmailOrName) count++;
+    if (doesNotContainName) count++;
     return count;
   }
 
@@ -49,13 +49,13 @@ class PasswordValidationResult {
 }
 
 class PasswordValidator {
-  // Sign-up (Farmer, Bulk Buyer, Logistics) does NOT pass `name`: passwords
-  // that contain or resemble the applicant's name are allowed there. Only the
-  // in-app "Change password" sheet passes it, because the server still checks
-  // name similarity when an existing account changes its password.
+  // There is no email rule: the server doesn't compare a new account's
+  // password with its email. Sign-up (Farmer, Bulk Buyer, Logistics) doesn't
+  // pass `name` either. Only the in-app "Change password" sheet passes it,
+  // because the server checks name similarity when an existing account
+  // changes its password. Without a name the rule always passes.
   static PasswordValidationResult validate(
     String password, {
-    String? email,
     String? name,
   }) {
     final bool hasMinLength = password.length >= 8;
@@ -65,22 +65,14 @@ class PasswordValidator {
     final bool hasSpecialChar = RegExp(r'[!@#$%^&*(),.?":{}|<>_\-+=\[\]\\/;\x27~`]').hasMatch(password);
     final bool hasNoSpaces = !password.contains(' ');
 
-    bool doesNotContainEmailOrName = true;
+    bool doesNotContainName = true;
     final lowerPassword = password.toLowerCase();
-
-    if (email != null && email.trim().isNotEmpty) {
-      final emailParts = email.toLowerCase().split('@');
-      final emailUser = emailParts.first.trim();
-      if (emailUser.length >= 3 && lowerPassword.contains(emailUser)) {
-        doesNotContainEmailOrName = false;
-      }
-    }
 
     if (name != null && name.trim().isNotEmpty) {
       final nameTokens = name.toLowerCase().split(RegExp(r'\s+'));
       for (final token in nameTokens) {
         if (token.length >= 3 && lowerPassword.contains(token)) {
-          doesNotContainEmailOrName = false;
+          doesNotContainName = false;
           break;
         }
       }
@@ -93,31 +85,26 @@ class PasswordValidator {
       hasNumber: hasNumber,
       hasSpecialChar: hasSpecialChar,
       hasNoSpaces: hasNoSpaces,
-      doesNotContainEmailOrName: doesNotContainEmailOrName,
+      doesNotContainName: doesNotContainName,
     );
   }
 
   static String? validatePasswordString(
     String? password, {
-    String? email,
     String? name,
   }) {
     if (password == null || password.isEmpty) {
       return 'Please enter a password.';
     }
 
-    final result = validate(password, email: email, name: name);
+    final result = validate(password, name: name);
     if (!result.hasMinLength) return 'Password must be at least 8 characters long.';
     if (!result.hasUppercase) return 'Password must contain at least one uppercase letter (A-Z).';
     if (!result.hasLowercase) return 'Password must contain at least one lowercase letter (a-z).';
     if (!result.hasNumber) return 'Password must contain at least one number (0-9).';
     if (!result.hasSpecialChar) return 'Password must contain at least one special character.';
     if (!result.hasNoSpaces) return 'Password must not contain spaces.';
-    if (!result.doesNotContainEmailOrName) {
-      return (name != null && name.trim().isNotEmpty)
-          ? 'Password must not contain your email or name.'
-          : 'Password must not contain your email.';
-    }
+    if (!result.doesNotContainName) return 'Password must not contain your name.';
 
     return null;
   }

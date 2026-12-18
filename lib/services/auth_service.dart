@@ -122,7 +122,7 @@ class AuthService {
   static bool isBusinessSession = false;
 
   /// True when the current session is a logistics manager login
-  /// (/api/logistics/...).
+  /// (/api/movers/...).
   static bool isLogisticsSession = false;
 
   /// JWT refresh token from the last login, used to renew the access token
@@ -131,7 +131,7 @@ class AuthService {
   static String? _refreshToken;
 
   static String get _rolePrefix =>
-      isLogisticsSession ? '/api/logistics' : (isBusinessSession ? '/api/businesses' : '/api/farmers');
+      isLogisticsSession ? '/api/movers' : (isBusinessSession ? '/api/businesses' : '/api/farmers');
 
   /// Becomes true when the server refuses to renew the session (the user
   /// must log in again). A dashboard can listen to it and show one
@@ -471,7 +471,7 @@ class AuthService {
   /// ([asBusiness]) against /api/businesses/login/, whose token is required
   /// for the buyer endpoints such as /api/businesses/listings/.
   ///
-  /// Logistics managers ([asLogistics]) log in at /api/logistics/login/.
+  /// Logistics managers ([asLogistics]) log in at /api/movers/login/.
   Future<LoginResult> login(
     String identifier,
     String password, {
@@ -721,7 +721,7 @@ class AuthService {
   /// Asks the AniHatid team for a new mailed code for a bulk buyer. The server
   /// needs the username and password and always answers 202.
   /// Asks the AniHatid team for a new mailed code for a logistics manager
-  /// (POST /api/logistics/code-requests/, username and password).
+  /// (POST /api/movers/code-requests/, username and password).
   Future<AccountActionResult> requestLogisticsCode({
     required String username,
     required String password,
@@ -864,7 +864,7 @@ class AuthService {
   // --------------------------------------------------------------------
 
   /// Fetches the logged-in logistics manager's profile from
-  /// GET /api/logistics/me/ (name, username, phone and their company under
+  /// GET /api/movers/me/ (name, username, phone and their company under
   /// "organization"). Failures are non-fatal: the login payload is kept.
   Future<Map<String, dynamic>?> fetchLogisticsProfile() async {
     try {
@@ -874,7 +874,7 @@ class AuthService {
           headers: authenticatedHeaders,
         ),
       ).timeout(profileTimeout);
-      debugPrint('GET /api/logistics/me/ Status Code: ${response.statusCode}');
+      debugPrint('GET /api/movers/me/ Status Code: ${response.statusCode}');
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
         if (decoded is Map<String, dynamic>) {

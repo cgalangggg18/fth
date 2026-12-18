@@ -1,5 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../../services/payout_service.dart' show PayoutRole;
+import '../payouts_screen.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../models/farmer_listing_model.dart';
@@ -1482,6 +1484,17 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
             icon: Icons.lock_outline,
             title: 'Change password',
             onTap: () => _changePassword(user),
+          ),
+          divider,
+          _buildRow(
+            icon: Icons.account_balance_wallet_outlined,
+            title: 'Payouts & GCash number',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const PayoutsScreen(role: PayoutRole.farmer, accent: _darkGreen, light: Color(0xFFE8F5E9)),
+              ),
+            ),
           ),
           divider,
           _buildRow(

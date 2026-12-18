@@ -44,7 +44,42 @@ class Region3Catalogue {
   String? postalCodeFor(Region3City city) => postalCodes[city.code];
 
   String? pinFor(Region3Place barangay) => pins[barangay.code];
+
+  /// The pin of the barangay named [barangay] in [city] and [province], as
+  /// a person typed them: case, punctuation, "Brgy.", "City of" and the
+  /// like are ignored. A blank [province] searches every province. Null
+  /// when no single barangay matches.
+  String? pinForNames({required String province, required String city, required String barangay}) {
+    final b = _plain(barangay), c = _plain(city), p = _plain(province);
+    if (b.isEmpty || c.isEmpty) return null;
+    final found = <String>{};
+    for (final prov in provinces) {
+      if (p.isNotEmpty && _plain(prov.name) != p) continue;
+      for (final town in prov.cities) {
+        if (_plain(town.name) != c) continue;
+        for (final brgy in town.barangays) {
+          if (_plain(brgy.name) != b) continue;
+          final pin = pins[brgy.code];
+          if (pin != null) found.add(pin);
+        }
+      }
+    }
+    return found.length == 1 ? found.first : null;
+  }
+
+  static final RegExp _noise = RegExp(r'\b(brgy|bgy|barangay|city of|city|municipality of|municipality|province of)\b');
+
+  /// "Brgy. Sto. Niño (Pob.)" -> "sto nino pob".
+  static String _plain(String s) {
+    var t = s.toLowerCase().replaceAll('ñ', 'n').replaceAll(RegExp(r'[^a-z0-9 ]'), ' ');
+    t = t.replaceAll(_noise, ' ');
+    return t.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(' ');
+  }
 }
+
+/// True when [text] is a "lat,lng" map pin the server can use.
+bool looksLikeMapPin(String text) =>
+    RegExp(r'^\s*-?\d{1,2}(\.\d+)?\s*,\s*-?\d{1,3}(\.\d+)?\s*$').hasMatch(text);
 
 /// Loads the Region III address list from the backend, once per app run.
 class Region3AddressService {

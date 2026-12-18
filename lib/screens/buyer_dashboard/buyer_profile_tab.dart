@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../providers/locale_provider.dart';
 import '../../providers/order_provider.dart';
+import 'buyer_strikes_screen.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/api_constants.dart';
 import '../../services/auth_service.dart';
@@ -252,6 +253,12 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
                 icon: Icons.block,
                 title: 'Blocked farmers',
                 onTap: () => _push(const BlockedFarmersScreen()),
+              ),
+              _MenuRow(
+                icon: Icons.flag_outlined,
+                title: 'Strikes',
+                subtitle: 'Your standing as a buyer',
+                onTap: () => _push(const BuyerStrikesScreen()),
               ),
             ]),
             const SizedBox(height: 22),
