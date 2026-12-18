@@ -694,6 +694,8 @@ Future<_SaveResult> _patchProfile(Map<String, dynamic> changes) async {
     if (response.statusCode == 200) {
       // The server sends the saved profile back; keep it for the whole app.
       final saved = Map<String, dynamic>.from(body)..remove('new_password');
+      // A new password comes back with a fresh token pair (the old ones stop working).
+      AuthService.keepNewTokens(saved);
       AuthService.currentUserData = {...?AuthService.currentUserData, ...saved};
       unawaited(AuthService.persistSession());
       return const _SaveResult(ok: true);

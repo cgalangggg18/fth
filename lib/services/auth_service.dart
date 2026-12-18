@@ -384,6 +384,20 @@ class AuthService {
     sessionExpired.value = false;
   }
 
+  /// Keeps the new tokens a password change answers with. The server cancels
+  /// every token issued before the change, so without this the next request
+  /// fails and the person is signed out. Removes the tokens from [body] so
+  /// they never end up in the saved profile. Returns true if it kept any.
+  static bool keepNewTokens(Map body) {
+    final access = body.remove('access')?.toString();
+    final refresh = body.remove('refresh')?.toString();
+    if (access == null || access.isEmpty) return false;
+    authenticatedHeaders['Authorization'] = 'Bearer $access';
+    if (refresh != null && refresh.isNotEmpty) _refreshToken = refresh;
+    unawaited(persistSession());
+    return true;
+  }
+
   /// Starts a farmer session from tokens the server just gave, e.g. after
   /// account recovery. The profile is not loaded.
   static void adoptSession({required String access, String? refresh}) {
@@ -810,7 +824,13 @@ class AuthService {
         ),
       ).timeout(loginTimeout);
       debugPrint('Set new password status: ${response.statusCode}');
-      if (response.statusCode == 200) return const AccountActionResult.ok();
+      if (response.statusCode == 200) {
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map) keepNewTokens(decoded);
+        } catch (_) {}
+        return const AccountActionResult.ok();
+      }
       if (response.statusCode == 401 || response.statusCode == 403) {
         return const AccountActionResult.failed(
           AuthFailure.forbidden,

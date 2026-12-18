@@ -253,19 +253,4 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
       ),
     );
   }
-
-  bool _isDriverDocsComplete(dynamic model) {
-    return model.driverLicenseUploaded && model.driverORUploaded && model.driverCRUploaded &&
-           model.governmentIDUploaded && model.nbiClearanceUploaded && model.driverPhotoUploaded &&
-           model.driverUtilityBillUploaded;
-  }
-
-  bool _isVehicleDocsComplete(dynamic model) {
-    return model.vehicleORUploaded && model.vehicleCRUploaded && model.vehiclePhotoUploaded;
-  }
-
-  bool _isCompanyDocsComplete(dynamic model) {
-    return model.businessPermitUploaded && model.birCertificateUploaded &&
-           model.dtiSecCertificateUploaded && model.companyUtilityBillUploaded;
-  }
 }

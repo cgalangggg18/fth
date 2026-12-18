@@ -100,93 +100,10 @@ class OrderDecisionMessages {
 
 // --- Farmer side -------------------------------------------------------------
 
-/// The farmer's answers to orders, remembered on the phone per account.
-class FarmerOrderDecisions extends ChangeNotifier {
-  FarmerOrderDecisions._();
-  static final FarmerOrderDecisions instance = FarmerOrderDecisions._();
-
-  static String _key(String userId) => 'farmer_order_decisions_v1_$userId';
-
-  String? _userId;
-  final Map<String, OrderDecisionInfo> _decided = {};
-  final Set<String> _sending = {};
-
-  OrderDecisionInfo? forOrder(String orderId) => _decided[orderId];
-  bool isSending(String orderId) => _sending.contains(orderId);
-
-  Future<void> attach(String? userId) async {
-    if (userId == _userId) return;
-    _userId = userId;
-    _decided.clear();
-    _sending.clear();
-    if (userId == null) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_key(userId));
-      if (raw != null && userId == _userId) {
-        final map = jsonDecode(raw);
-        if (map is Map) {
-          map.forEach((k, v) {
-            final info = OrderDecisionInfo.fromJson(v);
-            if (info != null) _decided[k.toString()] = info;
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('Couldn\'t read order decisions: $e');
-    }
-    notifyListeners();
-  }
-
-  void reset() {
-    _userId = null;
-    _decided.clear();
-    _sending.clear();
-  }
-
-  /// Sends the buyer the farmer's answer. Returns null when sent, else a
-  /// message for the farmer.
-  Future<String?> decide(FarmerOrderModel order, OrderDecision decision, {String reason = ''}) async {
-    final buyerId = order.buyerId?.trim();
-    final userId = _userId;
-    if (buyerId == null || buyerId.isEmpty) return 'This buyer can\'t receive messages, so they can\'t be told.';
-    if (userId == null || _sending.contains(order.orderId)) return null;
-    _sending.add(order.orderId);
-    notifyListeners();
-    try {
-      final chat = await ConversationService.farmer.startConversation(buyerId);
-      await ConversationService.farmer.sendMessage(
-        chat.id,
-        body: decision == OrderDecision.accepted
-            ? OrderDecisionMessages.accepted(order)
-            : OrderDecisionMessages.declined(order, reason),
-      );
-      _decided[order.orderId] = OrderDecisionInfo(
-        decision,
-        reason: reason.trim().isEmpty ? null : reason.trim(),
-        at: DateTime.now(),
-      );
-      await _save(userId);
-      return null;
-    } on ConversationException catch (e) {
-      return e.message;
-    } finally {
-      _sending.remove(order.orderId);
-      notifyListeners();
-    }
-  }
-
-  Future<void> _save(String userId) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_key(userId), jsonEncode({for (final e in _decided.entries) e.key: e.value.toJson()}));
-    } catch (e) {
-      debugPrint('Couldn\'t save order decisions: $e');
-    }
-  }
-}
-
-// --- Buyer side ----------------------------------------------------------------
+// The farmer's side (FarmerOrderDecisions) was removed: farmers now answer
+// v3 Orders on the server (/api/farmers/v3/orders/{id}/accept|decline/).
+// The buyer's side below still reads answers sent in chat before that, and
+// goes when the buyer app moves to v3 Orders.
 
 /// What farmers answered about this buyer's orders, read from their chats.
 class BuyerOrderDecisions extends ChangeNotifier {

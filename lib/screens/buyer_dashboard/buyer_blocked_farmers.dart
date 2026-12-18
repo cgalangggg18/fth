@@ -339,7 +339,7 @@ class _BlockedFarmersScreenState extends State<BlockedFarmersScreen> {
 }
 
 
-/// "Block <name>?" with an optional reason box (sent to the AniHatid team
+/// "Block (name)?" with an optional reason box (sent to the AniHatid team
 /// with the block). Pops the reason ('' for none), or null to cancel.
 class _BlockFarmerDialog extends StatefulWidget {
   final String name;

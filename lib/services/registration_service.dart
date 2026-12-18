@@ -560,7 +560,7 @@ class RegistrationService {
 
     for (final phone in phoneVariants) {
       final body = <String, dynamic>{
-        if (phone != null) 'phone_number': phone,
+        'phone_number': ?phone,
         'verification_code': inputCode,
       };
       if (isBusiness) {

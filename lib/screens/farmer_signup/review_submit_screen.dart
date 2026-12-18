@@ -140,7 +140,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
           onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
         ),
         title: Text(
-          l10n.translate('step_x_of_y').replaceAll('{current}', '4').replaceAll('{total}', '5') + ' . ' + l10n.translate('step_farmers'),
+          '${l10n.translate('step_x_of_y').replaceAll('{current}', '4').replaceAll('{total}', '5')} . ${l10n.translate('step_farmers')}',
           style: const TextStyle(color: Color(0xFF4CAF50), fontSize: 14, fontWeight: FontWeight.bold),
         ),
         actions: [

@@ -555,6 +555,137 @@ class FarmerService {
     }
   }
 
+  // --- v3 ORDERS (/api/farmers/v3/orders/) ---
+  // Buyers propose v3 Orders at an Agreed Price; the Farmer accepts (with a
+  // Pickup Date) or declines. Old v1/v2 orders above stay read-only.
+
+  /// Every v3 Order on the farmer's Listings, newest first. Follows the
+  /// server's pages up to [maxOrders].
+  Future<({List<FarmerOrderModel> orders, String? error})> fetchV3Orders({int maxOrders = 300}) async {
+    final orders = <FarmerOrderModel>[];
+    String? next = '${ApiConstants.baseUrl}/api/farmers/v3/orders/?limit=100';
+    try {
+      while (next != null && orders.length < maxOrders) {
+        final url = Uri.parse(next);
+        final response = await _send(() => http.get(url, headers: AuthService.authenticatedHeaders));
+        if (response.statusCode != 200) {
+          return (orders: orders, error: _loadError(response, 'your new orders.'));
+        }
+        final page = _page(jsonDecode(utf8.decode(response.bodyBytes)));
+        for (final row in page.rows) {
+          if (row is! Map) continue;
+          try {
+            orders.add(FarmerOrderModel.fromJson(Map<String, dynamic>.from(row)));
+          } catch (e) {
+            debugPrint('Skipped unreadable v3 order row: $e');
+          }
+        }
+        next = page.next != null && page.next!.startsWith('http') ? page.next : null;
+      }
+      return (orders: orders, error: null);
+    } catch (e) {
+      debugPrint('GET v3 orders failed: ${e.runtimeType}');
+      return (orders: orders, error: _connectionError(e));
+    }
+  }
+
+  /// POST v3/orders/{id}/{action}/. Returns the updated Order, or the
+  /// server's reason it was refused.
+  Future<({FarmerOrderModel? order, String? error})> _v3Action(
+    String orderId,
+    String action, {
+    Map<String, dynamic>? body,
+    required String failed,
+  }) async {
+    final url = Uri.parse('${ApiConstants.baseUrl}/api/farmers/v3/orders/$orderId/$action/');
+    try {
+      final response = await _send(
+        () => http.post(url, headers: AuthService.authenticatedHeaders, body: body == null ? null : jsonEncode(body)),
+      );
+      debugPrint('POST v3 order $action: ${response.statusCode}');
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        if (decoded is Map) {
+          return (order: FarmerOrderModel.fromJson(Map<String, dynamic>.from(decoded)), error: null);
+        }
+        return (order: null, error: null);
+      }
+      return (order: null, error: ApiErrors.fromResponse(response, failed));
+    } catch (e) {
+      debugPrint('POST v3 order $action failed: ${e.runtimeType}');
+      return (order: null, error: _connectionError(e));
+    }
+  }
+
+  /// Accepts a Proposed Order with its Pickup Date (today or later; for a
+  /// Preorder, inside the harvesting window). Stock is held from now on.
+  Future<({FarmerOrderModel? order, String? error})> acceptV3Order(String orderId, DateTime pickupDate) {
+    final day = '${pickupDate.year.toString().padLeft(4, '0')}-'
+        '${pickupDate.month.toString().padLeft(2, '0')}-${pickupDate.day.toString().padLeft(2, '0')}';
+    return _v3Action(orderId, 'accept', body: {'pickup_date': day}, failed: 'Couldn\'t accept the order.');
+  }
+
+  /// Declines a Proposed Order. The Buyer sees [reason].
+  Future<({FarmerOrderModel? order, String? error})> declineV3Order(String orderId, {String reason = ''}) {
+    return _v3Action(orderId, 'decline', body: {'reason': reason.trim()}, failed: 'Couldn\'t decline the order.');
+  }
+
+  /// Farmer delivers: the Farmer set off with the produce. Buyer Pickup: the
+  /// Buyer collected it, and is now asked to pay.
+  Future<({FarmerOrderModel? order, String? error})> markV3PickedUp(String orderId) {
+    return _v3Action(orderId, 'picked-up', failed: 'Couldn\'t mark the order as picked up.');
+  }
+
+  /// Farmer delivers: the produce reached the Buyer. A photo is required:
+  /// asks for an upload slot, uploads [localPath], then marks it Arrived.
+  /// The Buyer is then asked to pay.
+  Future<({FarmerOrderModel? order, String? error})> markV3Arrived(String orderId, String localPath) async {
+    try {
+      final file = File(localPath);
+      if (!file.existsSync()) return (order: null, error: 'The photo file could not be found.');
+      // The Buyer sees this photo, so the camera's GPS position is removed.
+      final bytes = removePhotoLocation(await file.readAsBytes());
+      if (bytes.length > 5242880) return (order: null, error: 'The photo must be 5 MB or smaller.');
+      final lower = localPath.toLowerCase();
+      final contentType = lower.endsWith('.png')
+          ? 'image/png'
+          : lower.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+
+      final slotUrl = Uri.parse('${ApiConstants.baseUrl}/api/farmers/v3/orders/$orderId/photo-slot/');
+      final slotResponse = await _send(
+        () => http.post(
+          slotUrl,
+          headers: AuthService.authenticatedHeaders,
+          body: jsonEncode({'content_type': contentType, 'size': bytes.length}),
+        ),
+      );
+      if (slotResponse.statusCode != 200) {
+        return (order: null, error: ApiErrors.fromResponse(slotResponse, 'Couldn\'t start the photo upload.'));
+      }
+      final slot = jsonDecode(slotResponse.body);
+      final uploadUrl = slot is Map ? slot['upload_url']?.toString() : null;
+      final token = slot is Map ? slot['upload_token']?.toString() : null;
+      if (uploadUrl == null || token == null) {
+        return (order: null, error: 'The server did not give a place to upload the photo.');
+      }
+      final headers = <String, String>{'Content-Type': contentType};
+      if (slot['upload_headers'] is Map) {
+        (slot['upload_headers'] as Map).forEach((k, v) => headers[k.toString()] = v.toString());
+      }
+      final put = await http.put(Uri.parse(uploadUrl), headers: headers, body: bytes).timeout(const Duration(seconds: 60));
+      if (put.statusCode != 200 && put.statusCode != 201) {
+        debugPrint('Arrival photo PUT failed: HTTP ${put.statusCode}');
+        return (order: null, error: 'The photo couldn\'t be uploaded. Please try again.');
+      }
+      return _v3Action(orderId, 'arrived', body: {'photo': token}, failed: 'Couldn\'t mark the order as arrived.');
+    } catch (e) {
+      debugPrint('Arrival photo failed: ${e.runtimeType}');
+      return (order: null, error: _connectionError(e));
+    }
+  }
+
   // --- IN-APP CHAT ---
   // Chat with buyers lives in ConversationService.farmer
   // (lib/services/conversation_service.dart), shared with bulk buyers. The

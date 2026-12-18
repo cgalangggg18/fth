@@ -53,7 +53,15 @@ Future<PasswordChangeResult> changeFarmerPassword({
           .timeout(const Duration(seconds: 70)),
     );
 
-    if (response.statusCode == 200) return const PasswordChangeResult(success: true);
+    if (response.statusCode == 200) {
+      // The change signs out every other device and answers with a fresh
+      // token pair for this one.
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) AuthService.keepNewTokens(decoded);
+      } catch (_) {}
+      return const PasswordChangeResult(success: true);
+    }
 
     Map<String, dynamic> body = const {};
     try {

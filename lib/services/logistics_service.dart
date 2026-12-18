@@ -434,6 +434,8 @@ class LogisticsService {
     }
     if (r.data is Map) {
       final saved = Map<String, dynamic>.from(r.data as Map)..remove('new_password');
+      // A new password comes back with a fresh token pair (the old ones stop working).
+      AuthService.keepNewTokens(saved);
       AuthService.currentUserData = {...?AuthService.currentUserData, ...saved};
       unawaited(AuthService.persistSession());
     }
