@@ -341,26 +341,45 @@ class FarmerOrdersController extends ChangeNotifier {
   }
 }
 
+/// The tabs above the order list. New, Accepted and Declined use the
+/// farmer's answers saved on this phone (the server has no accept/decline).
 enum _OrderFilter {
-  all('All'),
-  open('Open'),
-  delivered('Delivered'),
-  cancelled('Cancelled');
+  all('All', 'No orders here.'),
+  fresh('New', 'No new orders. Every open order has your answer.'),
+  accepted('Accepted', 'No accepted orders yet.'),
+  declined('Declined', 'No declined orders waiting for the buyer to cancel.'),
+  delivered('Delivered', 'No delivered orders yet.'),
+  cancelled('Cancelled', 'No cancelled orders.');
 
-  const _OrderFilter(this.label);
+  const _OrderFilter(this.label, this.emptyText);
   final String label;
+  final String emptyText;
 
   bool matches(FarmerOrderModel o) {
+    final group = o.statusGroup;
+    final decision = FarmerOrderDecisions.instance.forOrder(o.orderId)?.decision;
     switch (this) {
       case _OrderFilter.all:
         return true;
-      case _OrderFilter.open:
-        return o.statusGroup == OrderStatusGroup.open;
+      case _OrderFilter.fresh:
+        return group == OrderStatusGroup.open && decision == null && !_onATrip(o);
+      case _OrderFilter.accepted:
+        // A trip planned by the delivery company means the order goes ahead.
+        return group == OrderStatusGroup.open &&
+            (decision == OrderDecision.accepted || (decision == null && _onATrip(o)));
+      case _OrderFilter.declined:
+        return group == OrderStatusGroup.open && decision == OrderDecision.declined;
       case _OrderFilter.delivered:
-        return o.statusGroup == OrderStatusGroup.delivered;
+        return group == OrderStatusGroup.delivered;
       case _OrderFilter.cancelled:
-        return o.statusGroup == OrderStatusGroup.cancelled;
+        return group == OrderStatusGroup.cancelled;
     }
+  }
+
+  /// Already on a delivery trip (planned or on the road).
+  static bool _onATrip(FarmerOrderModel o) {
+    final delivery = (o.deliveryStatus ?? '').toLowerCase();
+    return delivery.isNotEmpty && delivery != 'awaiting_trip' && delivery != 'reserved';
   }
 }
 
@@ -421,7 +440,8 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
         ),
       ),
       body: AnimatedBuilder(
-        animation: _ctl,
+        // The farmer's answers move orders between New, Accepted and Declined.
+        animation: Listenable.merge([_ctl, FarmerOrderDecisions.instance]),
         builder: (context, _) {
           return Column(
             children: [
@@ -449,7 +469,10 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
         children: [
           for (final f in _OrderFilter.values) ...[
             ChoiceChip(
-              label: TrText('${f.label} (${_ctl.orders.where(f.matches).length})'),
+              avatar: f == _OrderFilter.fresh && _filter != f && _ctl.orders.any(f.matches)
+                  ? const Icon(Icons.circle, size: 10, color: Color(0xFFF57C00))
+                  : null,
+              label: Text('${context.tr(f.label)} (${_ctl.orders.where(f.matches).length})'),
               selected: _filter == f,
               onSelected: (_) => setState(() => _filter = f),
               selectedColor: _lightGreenBg,
@@ -568,7 +591,8 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                 Icon(Icons.filter_alt_off_outlined, color: Colors.grey.shade400, size: 40),
                 const SizedBox(height: 8),
                 TrText(
-                  'No ${_filter.label.toLowerCase()} orders.',
+                  _filter.emptyText,
+                  textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black54),
                 ),
                 TextButton(
