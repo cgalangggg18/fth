@@ -426,7 +426,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            context.trf('SALES IN {month}', {'month': r.month.label.toUpperCase()}),
+            context.trf('SALES IN {month}', {'month': r.month.label}).toUpperCase(),
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 0.8),
           ),
           const SizedBox(height: 4),

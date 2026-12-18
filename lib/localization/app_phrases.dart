@@ -23,7 +23,12 @@ extension PhraseTranslationWithValues on BuildContext {
   /// Like [tr], for sentences with values in them. Write the English with
   /// {name} placeholders, e.g. `context.trf('Save {count} expenses',
   /// {'count': 3})`. The translation keeps the same placeholders.
-  String trf(String english, Map<String, Object?> values) => fillPhrase(tr(english), values);
+  String trf(String english, Map<String, Object?> values) {
+    final code = AppLocalizations.of(this)?.locale.languageCode ?? 'en';
+    final filled = fillPhrase(translatePhrase(english, code), values);
+    // Values are often dates or counts ("December 2026", "3 orders").
+    return translateDatesAndCounts(filled, code);
+  }
 }
 
 /// [text] with every {name} placeholder replaced by its value.
@@ -33,10 +38,108 @@ String fillPhrase(String text, Map<String, Object?> values) {
   return out;
 }
 
-/// [english] in [languageCode], or [english] when there is no translation.
+/// [english] in [languageCode]. Text with no translation of its own keeps
+/// its English, except that month and day names in dates ("Dec 18, 2026")
+/// and counts ("3 orders") are still translated.
 String translatePhrase(String english, String languageCode) {
   if (languageCode == 'en') return english;
-  return appPhrases[languageCode]?[english] ?? english;
+  final exact = appPhrases[languageCode]?[english];
+  if (exact != null) return exact;
+  return translateDatesAndCounts(english, languageCode);
+}
+
+// --- Dates and counts --------------------------------------------------------
+//
+// Dates are formatted in English by DateFormat ('MMM d, yyyy', 'EEEE'...),
+// and counts are built in code ('3 orders'). Rather than change every one
+// of them, the English month and day names and counted words are swapped
+// for the chosen language when the text is shown.
+
+const Map<String, Map<String, String>> _dateWords = {
+  'fil': {
+    'January': 'Enero', 'February': 'Pebrero', 'March': 'Marso', 'April': 'Abril',
+    'May': 'Mayo', 'June': 'Hunyo', 'July': 'Hulyo', 'August': 'Agosto',
+    'September': 'Setyembre', 'October': 'Oktubre', 'November': 'Nobyembre', 'December': 'Disyembre',
+    'Jan': 'Ene', 'Feb': 'Peb', 'Mar': 'Mar', 'Apr': 'Abr', 'Jun': 'Hun', 'Jul': 'Hul',
+    'Aug': 'Ago', 'Sep': 'Set', 'Oct': 'Okt', 'Nov': 'Nob', 'Dec': 'Dis',
+    'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Miyerkules', 'Thursday': 'Huwebes',
+    'Friday': 'Biyernes', 'Saturday': 'Sabado', 'Sunday': 'Linggo',
+    'Mon': 'Lun', 'Tue': 'Mar', 'Wed': 'Miy', 'Thu': 'Huw', 'Fri': 'Biy', 'Sat': 'Sab', 'Sun': 'Lin',
+  },
+  'pam': {
+    'January': 'Eneru', 'February': 'Pebreru', 'March': 'Marsu', 'April': 'Abril',
+    'May': 'Mayu', 'June': 'Juniu', 'July': 'Juliu', 'August': 'Agostu',
+    'September': 'Septiembre', 'October': 'Octubre', 'November': 'Nobiembre', 'December': 'Disiembre',
+    'Jan': 'Ene', 'Feb': 'Peb', 'Mar': 'Mar', 'Apr': 'Abr', 'Jun': 'Jun', 'Jul': 'Jul',
+    'Aug': 'Ago', 'Sep': 'Sep', 'Oct': 'Oct', 'Nov': 'Nob', 'Dec': 'Dis',
+    'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Miyerkules', 'Thursday': 'Huwebes',
+    'Friday': 'Biernes', 'Saturday': 'Sabadu', 'Sunday': 'Domingu',
+    'Mon': 'Lun', 'Tue': 'Mar', 'Wed': 'Miy', 'Thu': 'Huw', 'Fri': 'Bie', 'Sat': 'Sab', 'Sun': 'Dom',
+  },
+};
+
+/// Counted English words ("3 orders", "1 crop") and their translation. Both
+/// languages use the same word for one and for many.
+const Map<String, Map<String, String>> _countWords = {
+  'fil': {
+    'order': 'order', 'crop': 'pananim', 'expense': 'gastos', 'photo': 'litrato',
+    'message': 'mensahe', 'item': 'item', 'day': 'araw', 'trip': 'biyahe',
+    'delivery': 'delivery', 'month': 'buwan', 'buyer': 'mamimili', 'farmer': 'magsasaka',
+    'week': 'linggo', 'listing': 'listing', 'vehicle': 'sasakyan', 'more crop': 'pang pananim',
+    'more order': 'pang order', 'new update': 'bagong update', 'new message': 'bagong mensahe',
+  },
+  'pam': {
+    'order': 'order', 'crop': 'tanaman', 'expense': 'gastus', 'photo': 'litratu',
+    'message': 'mensahe', 'item': 'item', 'day': 'aldo', 'trip': 'biyahe',
+    'delivery': 'delivery', 'month': 'bulan', 'buyer': 'manaliw', 'farmer': 'magtatanam',
+    'week': 'domingu', 'listing': 'listing', 'vehicle': 'sasakyan', 'more crop': 'pang tanaman',
+    'more order': 'pang order', 'new update': 'bayung update', 'new message': 'bayung mensahe',
+  },
+};
+
+final Map<String, RegExp> _datePatterns = {};
+final Map<String, RegExp> _countPatterns = {};
+final RegExp _digit = RegExp(r'\d');
+
+RegExp _wordsPattern(Iterable<String> words) {
+  // Longest first, so "December" wins over "Dec".
+  final sorted = words.toList()..sort((a, b) => b.length.compareTo(a.length));
+  return RegExp('\\b(${sorted.map(RegExp.escape).join('|')})\\b');
+}
+
+final Map<String, Map<String, String>> _countForms = {};
+
+/// "orders", "deliveries", "more crops".
+String _pluralOf(String word) =>
+    word.endsWith('y') ? '${word.substring(0, word.length - 1)}ies' : '${word}s';
+
+/// [text] with English month and day names and counts in [languageCode].
+/// Names are only swapped in text with a number in it (a date), or when the
+/// text is just the name ("Monday"), so a word like "May" in a sentence
+/// stays as it is.
+String translateDatesAndCounts(String text, String languageCode) {
+  final dates = _dateWords[languageCode];
+  final counts = _countWords[languageCode];
+  if (dates == null || counts == null || text.isEmpty) return text;
+  var out = text;
+  if (_digit.hasMatch(out)) {
+    final forms = _countForms[languageCode] ??= {
+      for (final entry in counts.entries) ...{
+        entry.key: entry.value,
+        _pluralOf(entry.key): entry.value,
+      },
+    };
+    final countPattern = _countPatterns[languageCode] ??= RegExp(
+      '(\\d[\\d,.]*)\\s+(${(forms.keys.toList()..sort((a, b) => b.length.compareTo(a.length))).map(RegExp.escape).join('|')})\\b',
+    );
+    out = out.replaceAllMapped(countPattern, (m) => '${m.group(1)} ${forms[m.group(2)!] ?? m.group(2)!}');
+  }
+  final trimmed = out.trim();
+  if (_digit.hasMatch(out) || dates.containsKey(trimmed)) {
+    final datePattern = _datePatterns[languageCode] ??= _wordsPattern(dates.keys);
+    out = out.replaceAllMapped(datePattern, (m) => dates[m.group(1)!] ?? m.group(0)!);
+  }
+  return out;
 }
 
 /// A [Text] that shows its English [data] in the app's current language.
