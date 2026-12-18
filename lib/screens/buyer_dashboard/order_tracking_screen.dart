@@ -18,6 +18,8 @@ import 'marketplace_widgets.dart';
 import 'order_extras.dart';
 import 'buyer_header.dart';
 import '../../localization/app_phrases.dart';
+import '../../services/order_decisions.dart';
+import 'buyer_messages.dart' show BuyerMessagesController;
 
 /// Which orders the Orders tab shows.
 enum _OrderFilter {
@@ -55,6 +57,19 @@ class OrderTrackingScreen extends StatefulWidget {
 }
 
 class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
+  DateTime? _lastAnswerScan;
+
+  /// Reads the farmers' Accept / Decline answers (sent by chat) for orders
+  /// still waiting, at most every 30 seconds.
+  void _scanFarmerAnswers(List<BuyerOrder> orders) {
+    final now = DateTime.now();
+    if (_lastAnswerScan != null && now.difference(_lastAnswerScan!) < const Duration(seconds: 30)) return;
+    _lastAnswerScan = now;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      BuyerOrderDecisions.instance.scan(orders, BuyerMessagesController.instance);
+    });
+  }
+
   _OrderFilter _filter = _OrderFilter.all;
 
   @override
@@ -132,6 +147,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     }
 
     final shown = orders.where(_filter.matches).toList();
+    _scanFarmerAnswers(orders);
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -675,6 +691,8 @@ class _OrderCard extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: OrderSummaryButton(order: order, title: names.title, seller: seller),
           ),
+          // The farmer's Accept / Decline answer, for orders still waiting.
+          if (!orderStopped(order) && !orderDelivered(order)) _FarmerAnswer(order: order),
           if (order.canCancel) ...[
             const SizedBox(height: 10),
             SizedBox(
@@ -952,6 +970,61 @@ class _InfoRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+/// "Confirmed by farmer", or "The farmer declined this order" with their
+/// reason, from the farmer's Accept / Decline message in chat.
+class _FarmerAnswer extends StatelessWidget {
+  final BuyerOrder order;
+  const _FarmerAnswer({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: BuyerOrderDecisions.instance,
+      builder: (context, _) {
+        final info = BuyerOrderDecisions.instance.forOrder(order.id);
+        if (info == null) return const SizedBox.shrink();
+        final accepted = info.decision == OrderDecision.accepted;
+        final color = accepted ? const Color(0xFF2E7D32) : Colors.red.shade700;
+        return Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: accepted ? const Color(0xFFE8F5E9) : Colors.red.shade50,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(accepted ? Icons.verified_outlined : Icons.cancel_outlined, size: 20, color: color),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TrText(
+                      accepted ? 'Confirmed by farmer' : 'The farmer declined this order',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 13.5),
+                    ),
+                    if (!accepted && info.reason != null && info.reason != 'No reason given')
+                      Text('${context.tr('Reason')}: ${info.reason}', style: TextStyle(fontSize: 12.5, color: color)),
+                    if (!accepted && order.canCancel)
+                      TrText(
+                        'Cancel it below to release the reservation.',
+                        style: TextStyle(fontSize: 12.5, color: color),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

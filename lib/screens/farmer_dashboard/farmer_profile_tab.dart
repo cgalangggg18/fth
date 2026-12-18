@@ -19,6 +19,7 @@ import 'farmer_orders_tab.dart';
 import 'form_back_guard.dart';
 import 'sales_report_screen.dart';
 import '../../localization/app_phrases.dart';
+import '../../services/farmer_order_auto_reply.dart';
 
 /// The farmer's Profile tab, from top to bottom: who I am, this month's
 /// sales, what is still missing, my farms, account & settings.
@@ -1488,6 +1489,30 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
             title: 'Language',
             value: _languageNames[languageCode] ?? languageCode,
             onTap: _pickLanguage,
+          ),
+          divider,
+          // Automatic thank-you message to the buyer for every new order.
+          ListenableBuilder(
+            listenable: FarmerOrderAutoReply.instance,
+            builder: (context, _) => SwitchListTile(
+              value: FarmerOrderAutoReply.instance.enabled,
+              onChanged: (on) => FarmerOrderAutoReply.instance.setEnabled(on),
+              activeThumbColor: _darkGreen,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              secondary: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: _lightGreenBg, borderRadius: BorderRadius.circular(10)),
+                child: const Icon(Icons.mark_chat_read_outlined, color: _darkGreen, size: 20),
+              ),
+              title: const TrText(
+                'Auto-reply to new orders',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87),
+              ),
+              subtitle: const TrText(
+                'Thank each buyer in chat when they order',
+                style: TextStyle(fontSize: 12),
+              ),
+            ),
           ),
           divider,
           _buildRow(

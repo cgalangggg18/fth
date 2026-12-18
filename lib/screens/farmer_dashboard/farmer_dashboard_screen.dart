@@ -30,6 +30,8 @@ import 'farmer_profile_tab.dart';
 import 'opex_screen.dart';
 import 'publish_listing_sheet.dart';
 import '../../localization/app_phrases.dart';
+import '../../services/farmer_order_auto_reply.dart';
+import '../../services/order_decisions.dart';
 
 const Color _primaryGreen = Color(0xFF4CAF50);
 const Color _darkGreen = Color(0xFF2E7D32);
@@ -154,6 +156,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   Future<void> _attachUser() => Future.wait([
         NotificationService.instance.attachUser(_currentUserId),
         _orders.attachUser(_currentUserId),
+        FarmerOrderAutoReply.instance.attach(_currentUserId),
+        FarmerOrderDecisions.instance.attach(_currentUserId),
       ]);
 
   Future<void> _bootstrap() async {
@@ -598,6 +602,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       _orders.reset,
       // Chats of this account (list, unread count, photo links).
       FarmerMessagesController.instance.reset,
+      FarmerOrderAutoReply.instance.reset,
+      FarmerOrderDecisions.instance.reset,
     ]) {
       try {
         reset();

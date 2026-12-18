@@ -12,6 +12,8 @@ import '../../utils/crop_icons.dart';
 import '../../utils/delivery_estimate.dart' show DeliveryEstimate;
 import 'farmer_chat_screen.dart';
 import '../../localization/app_phrases.dart';
+import '../../services/farmer_order_auto_reply.dart';
+import '../../services/order_decisions.dart';
 
 const Color _primaryGreen = Color(0xFF4CAF50);
 const Color _darkGreen = Color(0xFF2E7D32);
@@ -165,6 +167,8 @@ class FarmerOrdersController extends ChangeNotifier {
       _skippedRows = result.skipped;
       _loadedOnce = true;
       await _ensureSeenBaseline();
+      // Thanks each new buyer in chat (when turned on in Profile).
+      FarmerOrderAutoReply.instance.process(_raw).ignore();
     }
     _notify();
   }
@@ -627,6 +631,102 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
     return parts.join(' — ');
   }
 
+  /// Open, not yet on a delivery trip, and the buyer can be messaged.
+  bool _canDecide(FarmerOrderModel order) {
+    final delivery = (order.deliveryStatus ?? '').toLowerCase();
+    return order.statusGroup == OrderStatusGroup.open &&
+        order.canMessageBuyer &&
+        (delivery.isEmpty || delivery == 'awaiting_trip' || delivery == 'reserved');
+  }
+
+  /// Accept / Decline buttons, or what the farmer already answered.
+  Widget _decisionRow(FarmerOrderModel order) {
+    final decisions = FarmerOrderDecisions.instance;
+    return ListenableBuilder(
+      listenable: decisions,
+      builder: (context, _) {
+        final info = decisions.forOrder(order.orderId);
+        if (info != null) {
+          final accepted = info.decision == OrderDecision.accepted;
+          return Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              children: [
+                Icon(accepted ? Icons.check_circle : Icons.cancel, size: 18, color: accepted ? _primaryGreen : Colors.red.shade600),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TrText(
+                    accepted ? 'You accepted this order. The buyer was told.' : 'You declined this order. The buyer was asked to cancel it.',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: accepted ? _darkGreen : Colors.red.shade700),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        final busy = decisions.isSending(order.orderId);
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: busy ? null : () => _decline(order),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red.shade700,
+                    side: BorderSide(color: Colors.red.shade200),
+                    minimumSize: const Size(48, 44),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: const TrText('Decline', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: busy ? null : () => _accept(order),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _primaryGreen,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    minimumSize: const Size(48, 44),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: busy
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const TrText('Accept', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _decisionSnack(String text, {bool error = false}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: TrText(text), backgroundColor: error ? Colors.red.shade700 : null));
+  }
+
+  Future<void> _accept(FarmerOrderModel order) async {
+    final problem = await FarmerOrderDecisions.instance.decide(order, OrderDecision.accepted);
+    if (!mounted) return;
+    _decisionSnack(problem ?? 'Order accepted. The buyer was told in chat.', error: problem != null);
+  }
+
+  Future<void> _decline(FarmerOrderModel order) async {
+    final reason = await showDialog<String>(context: context, builder: (_) => const _DeclineOrderDialog());
+    if (reason == null || !mounted) return;
+    final problem = await FarmerOrderDecisions.instance.decide(order, OrderDecision.declined, reason: reason);
+    if (!mounted) return;
+    _decisionSnack(
+      problem ?? 'Order declined. The buyer was asked to cancel it, which returns the stock to your listing.',
+      error: problem != null,
+    );
+  }
+
   Widget _buildOrderCard(FarmerOrderModel order) {
     final buyer = order.buyerDisplayName;
     final estimate = _ctl.deliveryEstimateFor(order);
@@ -753,6 +853,8 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                   ],
                 ),
                 if (order.canMessageBuyer && largeText) Align(alignment: Alignment.centerRight, child: messageButton),
+                // Accept / Decline while the order waits for a delivery trip.
+                if (_canDecide(order)) _decisionRow(order),
                 // No delivery date picked: the same kind of estimate the buyer sees.
                 if (estimate != null)
                   Padding(
@@ -1005,4 +1107,90 @@ Widget _buildItemRow(FarmerOrderItem item) {
       ],
     ),
   );
+}
+
+
+/// "Decline this order?" with common reasons and an optional note. Pops the
+/// reason ('' for none), or null to keep the order.
+class _DeclineOrderDialog extends StatefulWidget {
+  const _DeclineOrderDialog();
+
+  @override
+  State<_DeclineOrderDialog> createState() => _DeclineOrderDialogState();
+}
+
+class _DeclineOrderDialogState extends State<_DeclineOrderDialog> {
+  static const List<String> _reasons = [
+    'Not enough stock',
+    'Crop is not ready yet',
+    'Can\'t meet the delivery date',
+    'Quality is not good enough',
+  ];
+  String? _picked;
+  final TextEditingController _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  String get _reason {
+    final note = _note.text.trim();
+    if (_picked != null && note.isNotEmpty) return '$_picked. $note';
+    return _picked ?? note;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const TrText('Decline this order?'),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const TrText(
+            'The buyer gets a chat message asking them to cancel the order. Only the buyer can cancel it, '
+            'and cancelling returns the stock to your listing.',
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final r in _reasons)
+                ChoiceChip(
+                  label: TrText(r),
+                  selected: _picked == r,
+                  showCheckmark: false,
+                  onSelected: (on) => setState(() => _picked = on ? r : null),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _note,
+            maxLength: 200,
+            minLines: 1,
+            maxLines: 3,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              hintText: context.tr('Add a note for the buyer'),
+              isDense: true,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const TrText('Keep order')),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade600, foregroundColor: Colors.white),
+          onPressed: () => Navigator.pop(context, _reason),
+          child: const TrText('Decline'),
+        ),
+      ],
+    );
+  }
 }

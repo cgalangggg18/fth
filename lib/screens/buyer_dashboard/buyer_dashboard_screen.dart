@@ -29,6 +29,7 @@ import 'order_tracking_screen.dart';
 import 'buyer_header.dart';
 import 'buyer_profile_tab.dart';
 import '../../localization/app_phrases.dart';
+import '../../services/order_decisions.dart';
 
 class BuyerDashboardScreen extends StatefulWidget {
   const BuyerDashboardScreen({super.key});
@@ -81,6 +82,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
     SavedListings.instance.attach(buyerAccountId()); // saved crops of this account (safe to repeat)
     OrderRatings.instance.attach(buyerAccountId()); // farmer ratings this buyer gave
     CropWatchlist.instance.attach(buyerAccountId()); // crops watched by name
+    BuyerOrderDecisions.instance.attach(buyerAccountId()); // farmers' Accept / Decline answers
     // Listings of farmers this buyer blocked are dropped from every feed.
     CropService.hiddenFarmerIds = BlockedFarmers.ids;
     CropService.knownFarmerNames = BlockedFarmers.farmerNames;

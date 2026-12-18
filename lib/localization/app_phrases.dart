@@ -66,6 +66,24 @@ class TrText extends StatelessWidget {
 
 const Map<String, Map<String, String>> appPhrases = {
   'fil': {
+    // Accept / Decline
+    "Accept": "Tanggapin",
+    "Decline": "Tanggihan",
+    "Decline this order?": "Tanggihan ang order na ito?",
+    "Not enough stock": "Kulang ang stock",
+    "Crop is not ready yet": "Hindi pa handa ang pananim",
+    "Can't meet the delivery date": "Hindi kaya ang petsa ng delivery",
+    "Quality is not good enough": "Hindi sapat ang kalidad",
+    "Add a note for the buyer": "Mag-iwan ng mensahe sa mamimili",
+    "The buyer gets a chat message asking them to cancel the order. Only the buyer can cancel it, and cancelling returns the stock to your listing.": "Makakatanggap ang mamimili ng mensahe na hihiling na kanselahin ang order. Ang mamimili lang ang makakakansela nito, at maibabalik ang stock sa inyong listing.",
+    "You accepted this order. The buyer was told.": "Tinanggap ninyo ang order na ito. Nasabihan na ang mamimili.",
+    "You declined this order. The buyer was asked to cancel it.": "Tinanggihan ninyo ang order na ito. Hiniling sa mamimili na kanselahin ito.",
+    "Order accepted. The buyer was told in chat.": "Natanggap ang order. Nasabihan ang mamimili sa chat.",
+    "Order declined. The buyer was asked to cancel it, which returns the stock to your listing.": "Tinanggihan ang order. Hiniling sa mamimili na kanselahin ito para bumalik ang stock sa inyong listing.",
+    "Confirmed by farmer": "Kinumpirma ng magsasaka",
+    "The farmer declined this order": "Tinanggihan ng magsasaka ang order na ito",
+    "Reason": "Dahilan",
+    "Cancel it below to release the reservation.": "Kanselahin ito sa ibaba para mailabas ang reserba.",
     // Blocking
     "Unblock farmer": "I-unblock ang magsasaka",
     "Why are you blocking? (optional)": "Bakit ninyo bina-block? (hindi kailangan)",
@@ -462,8 +480,28 @@ const Map<String, Map<String, String>> appPhrases = {
     "Sold out": "Ubos na",
     "Ready": "Handa na",
     "Growing": "Lumalaki pa",
+    "Auto-reply to new orders": "Awtomatikong sagot sa bagong order",
+    "Thank each buyer in chat when they order": "Pasalamatan sa chat ang bawat mamimiling umorder",
   },
   'pam': {
+    // Accept / Decline
+    "Accept": "Tanggapan",
+    "Decline": "Tanggian",
+    "Decline this order?": "Tanggian ing order a iti?",
+    "Not enough stock": "Kulang ing stock",
+    "Crop is not ready yet": "E pa handa ing tanaman",
+    "Can't meet the delivery date": "E kaya ing aldo ning delivery",
+    "Quality is not good enough": "E sapat ing kalidad",
+    "Add a note for the buyer": "Mag-iwan kang mensahe king manaliw",
+    "The buyer gets a chat message asking them to cancel the order. Only the buyer can cancel it, and cancelling returns the stock to your listing.": "Makatanggap ya ing manaliw mensahe a pakisabing ikansela ing order. Ing manaliw mu ing makakansela, at mibalik ya ing stock king listing yu.",
+    "You accepted this order. The buyer was told.": "Tinanggap yu ing order a iti. Mesabi ne ing manaliw.",
+    "You declined this order. The buyer was asked to cancel it.": "Tinanggian yu ing order a iti. Pinakisabi king manaliw ing ikansela ya.",
+    "Order accepted. The buyer was told in chat.": "Metanggap ya ing order. Mesabi ne ing manaliw king chat.",
+    "Order declined. The buyer was asked to cancel it, which returns the stock to your listing.": "Metanggian ya ing order. Pinakisabi king manaliw ing ikansela ya ban mibalik ing stock king listing yu.",
+    "Confirmed by farmer": "Kinumpirma ning magtatanam",
+    "The farmer declined this order": "Tinanggian ning magtatanam ing order a iti",
+    "Reason": "Dahilan",
+    "Cancel it below to release the reservation.": "Ikansela ya king lalam ban malako ing reserba.",
     // Blocking
     "Unblock farmer": "I-unblock ing magtatanam",
     "Why are you blocking? (optional)": "Bakit mu i-block? (e kailangan)",
@@ -860,5 +898,7 @@ const Map<String, Map<String, String>> appPhrases = {
     "Sold out": "Ubus na",
     "Ready": "Handa na",
     "Growing": "Tutubu pa",
+    "Auto-reply to new orders": "Awtomatikung sagot king bayung order",
+    "Thank each buyer in chat when they order": "Pasalamatan king chat ing balang manaliw a mag-order",
   },
 };

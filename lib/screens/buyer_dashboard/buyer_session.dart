@@ -17,6 +17,7 @@ import 'buyer_messages.dart';
 import 'harvest_alerts.dart';
 import 'crop_watchlist.dart';
 import '../../widgets/chat/farmer_auto_reply.dart';
+import '../../services/order_decisions.dart';
 
 /// Bulk buyer session helpers shared by the buyer screens.
 class BuyerSession {
@@ -88,6 +89,7 @@ class BuyerSession {
       SavedFarmers.instance.reset();
       SavedListings.instance.reset();
       OrderRatings.instance.reset();
+      BuyerOrderDecisions.instance.reset();
       CropWatchlist.instance.reset();
       FarmerAutoReply.reset();
       CropService.hiddenFarmerIds = null;
