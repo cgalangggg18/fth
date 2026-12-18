@@ -45,6 +45,8 @@ dependencies:
   # Downloadable order summaries (PDF).
   pdf: ^3.11.0
   printing: ^5.14.0
+  # image 4.11.0 needs a newer archive than pub resolves; stay below it.
+  image: ">=4.5.0 <4.11.0"
   # Opens Google Maps directions for logistics drivers.
   url_launcher: ^6.3.1
 
