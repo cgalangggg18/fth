@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../providers/cart_provider.dart';
 import '../../services/crop_service.dart';
 import '../../utils/crop_status.dart';
@@ -370,7 +371,7 @@ class BrowseControls extends StatelessWidget {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
       ),
       child: Row(
@@ -412,10 +413,10 @@ class BrowseControls extends StatelessWidget {
       onSelected: enabled ? (_) => onChanged(filters.copyWith(sale: bucket)) : null,
       avatar: _bucketIcon(bucket, selected),
       selectedColor: BuyerColors.orange,
-      backgroundColor: Colors.grey[100],
+      backgroundColor: AppColors.pale(Colors.grey.shade100),
       showCheckmark: false,
       labelStyle: TextStyle(
-        color: selected ? Colors.white : Colors.black87,
+        color: selected ? Colors.white : AppColors.text,
         fontWeight: selected ? FontWeight.bold : FontWeight.normal,
         fontSize: 12,
       ),
@@ -512,7 +513,7 @@ Future<BrowseFilters?> showBrowseFilterSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
@@ -733,12 +734,12 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.info_outline, size: 16, color: Colors.grey[600]),
+                Icon(Icons.info_outline, size: 16, color: AppColors.ink(Colors.grey.shade600)),
                 const SizedBox(width: 6),
                 Expanded(
                   child: TrText(
                     'Farm locations will show here once farmers share them.',
-                    style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+                    style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5),
                   ),
                 ),
               ],
@@ -900,7 +901,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         border: Border(top: BorderSide(color: Colors.grey[200]!)),
       ),
       child: Row(
@@ -951,7 +952,7 @@ class _SectionTitle extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
       child: TrText(
         text,
-        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87),
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.text),
       ),
     );
   }

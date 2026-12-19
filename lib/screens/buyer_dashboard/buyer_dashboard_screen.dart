@@ -1,12 +1,14 @@
 import 'dart:async' show Timer;
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
+import '../../widgets/first_time_guide.dart';
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:provider/provider.dart';
 import 'package:farmm/services/crop_service.dart';
 import 'package:farmm/providers/cart_provider.dart';
 import 'package:farmm/utils/crop_status.dart';
-import 'package:farmm/utils/delivery_estimate.dart' show SeenListings;
+import 'package:farmm/utils/delivery_estimate.dart' show SeenListings, orderAwaitsPayment;
 import '../../services/auth_service.dart';
 import '../../services/buyer_saved_farmers.dart';
 import '../../services/buyer_saved_listings.dart';
@@ -29,6 +31,8 @@ import 'order_tracking_screen.dart';
 import 'buyer_header.dart';
 import 'buyer_profile_tab.dart';
 import '../../localization/app_phrases.dart';
+import '../../providers/order_provider.dart';
+import '../../widgets/needs_attention.dart';
 
 class BuyerDashboardScreen extends StatefulWidget {
   const BuyerDashboardScreen({super.key});
@@ -68,6 +72,10 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
   @override
   void initState() {
     super.initState();
+    // The short guide, the first time this account opens Home here.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) FirstTimeGuide.showIfNew(context, GuideRole.buyer);
+    });
     // Crops this account asked to hear about ("Notify me when ready").
     HarvestAlerts.instance.attach(buyerAccountId());
     // Keeps every listing the feed shows, so an order that bought the last
@@ -311,7 +319,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
         if (!didPop) _onBackPressed();
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFFF8F9FA),
+        backgroundColor: AppColors.page,
         // The other tabs have their own app bars.
         appBar: _selectedIndex == BuyerSession.browseTab ? _buildAppBar() : null,
         // Loads orders on open, on resume and every 60 s for notifications,
@@ -334,7 +342,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
         bottomNavigationBar: BottomNavigationBar(
           currentIndex: _selectedIndex,
           onTap: (index) => setState(() => _selectedIndex = index),
-          backgroundColor: Colors.white,
+          backgroundColor: AppColors.surface,
           selectedItemColor: BuyerColors.orange,
           unselectedItemColor: Colors.grey.shade500,
           selectedFontSize: 12,
@@ -372,7 +380,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
                   ? null
                   : IconButton(
                       tooltip: 'Clear search',
-                      icon: Icon(Icons.close, color: Colors.grey.shade600, size: 20),
+                      icon: Icon(Icons.close, color: AppColors.ink(Colors.grey.shade600), size: 20),
                       onPressed: () {
                         _searchController.clear();
                         setState(() => _searchQuery = '');
@@ -380,7 +388,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
                     ),
               isDense: true,
               filled: true,
-              fillColor: Colors.grey.shade100,
+              fillColor: AppColors.pale(Colors.grey.shade100),
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
@@ -435,6 +443,8 @@ class _BrowseCropsTabState extends State<BrowseCropsTab> {
               enabled: !loading && !snapshot.hasError,
               onChanged: (filters) => setState(() => _filters = filters),
             ),
+            // Orders to pay, deliveries nobody chose, unread messages.
+            const _BuyerNeedsAttention(),
             Expanded(
               child: RefreshIndicator(
                 color: Colors.orange,
@@ -553,7 +563,7 @@ class CropCard extends StatelessWidget {
       },
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(15),
           boxShadow: [
             BoxShadow(color: Colors.grey.withValues(alpha: 0.1), spreadRadius: 1, blurRadius: 5),
@@ -608,7 +618,7 @@ class CropCard extends StatelessWidget {
                       crop.buyerDescription!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                      style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
                     ),
                   const SizedBox(height: 4),
                   _InfoLine(
@@ -732,6 +742,70 @@ class _InfoLine extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+/// The buyer's "Needs attention" above Browse: what to do next, one tap
+/// away. Hidden when there is nothing to do.
+class _BuyerNeedsAttention extends StatelessWidget {
+  const _BuyerNeedsAttention();
+
+  @override
+  Widget build(BuildContext context) {
+    final orders = Provider.of<OrderProvider>(context).orders;
+    return ListenableBuilder(
+      listenable: BuyerMessagesController.instance,
+      builder: (context, _) {
+        final items = <AttentionItem>[];
+        final toPay = orders.where(orderAwaitsPayment).toList();
+        if (toPay.isNotEmpty) {
+          items.add(AttentionItem(
+            key: 'pay',
+            icon: Icons.account_balance_wallet_outlined,
+            color: BuyerColors.orange,
+            title: toPay.length == 1 ? 'Order #{id} arrived: please pay' : '{n} orders arrived: please pay',
+            values: {'id': toPay.first.id ?? '', 'n': toPay.length},
+            subtitle: 'Pay with GCash within 24 hours of arrival to avoid a Strike.',
+            actionLabel: 'Pay',
+            onAction: () async => BuyerSession.showDashboardTab(context, BuyerSession.ordersTab),
+          ));
+        }
+        final unchosen = orders.where((o) => o.isV3 && o.status == 'accepted' && o.unchosenChoiceOpen).toList();
+        if (unchosen.isNotEmpty) {
+          items.add(AttentionItem(
+            key: 'unchosen',
+            icon: Icons.local_shipping_outlined,
+            color: const Color(0xFF0277BD),
+            title: unchosen.length == 1
+                ? 'No delivery company chose Order #{id}'
+                : 'No delivery company chose {n} orders',
+            values: {'id': unchosen.first.id ?? '', 'n': unchosen.length},
+            subtitle: 'Keep waiting, or cancel for free.',
+            actionLabel: 'View',
+            onAction: () async => BuyerSession.showDashboardTab(context, BuyerSession.ordersTab),
+          ));
+        }
+        final unread = BuyerMessagesController.instance.unreadTotal;
+        if (unread > 0) {
+          items.add(AttentionItem(
+            key: 'unread',
+            icon: Icons.chat_bubble_outline,
+            color: const Color(0xFF2E7D32),
+            title: unread == 1 ? '1 unread message' : '{n} unread messages',
+            values: {'n': unread},
+            subtitle: 'Farmers and delivery companies are waiting for your reply.',
+            actionLabel: 'Read',
+            onAction: () async => BuyerSession.showDashboardTab(context, BuyerSession.messagesTab),
+          ));
+        }
+        if (items.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: NeedsAttentionSection(items: items, collapsedCount: 2, accent: BuyerColors.orange),
+        );
+      },
     );
   }
 }

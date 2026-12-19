@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../models/conversation_models.dart';
+import '../../providers/order_provider.dart';
 import '../../services/conversation_service.dart';
 import '../../services/crop_service.dart';
 import '../../widgets/chat/chat_widgets.dart';
@@ -67,6 +69,24 @@ class _ChatHeader extends StatelessWidget {
 
   const _ChatHeader({required this.conversation});
 
+  /// A logistics company's profile: the orders it carries for this buyer.
+  static void _showProfile(BuildContext context, ChatParticipant participant) {
+    final id = participant.userId;
+    final orders = Provider.of<OrderProvider>(context, listen: false).orders;
+    showChatProfileSheet(
+      context,
+      participant: participant,
+      orders: [
+        for (final o in orders)
+          if (id != null && (o.moverUserId == id || o.farmerId == id))
+            ChatProfileOrder(
+              ['${context.tr('Order')} #${o.id ?? '?'}', ?o.title].join(' • '),
+              o.statusLabel,
+            ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final participant = conversation.participant;
@@ -74,28 +94,23 @@ class _ChatHeader extends StatelessWidget {
     final canOpenProfile = farmerId != null && participant.isFarmer;
     return Row(
       children: [
-        FarmerAvatar(name: participant.name, photoUrl: farmerPhotoFor(farmerId), size: 40),
+        ChatRoleAvatar(
+          participant: participant,
+          size: 40,
+          photoUrl: participant.isFarmer ? farmerPhotoFor(farmerId) : null,
+        ),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: TrText(
-                      participant.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
-                    ),
-                  ),
-                  if (participant.verified && participant.isFarmer) ...[
-                    const SizedBox(width: 4),
-                    const VerifiedBadge(compact: true),
-                  ],
-                ],
+              ChatParticipantTitle(
+                participant: participant,
+                badges: [if (participant.verified && participant.isFarmer) const VerifiedBadge(compact: true)],
+                linkColor: BuyerColors.orange,
+                // A farmer opens their full profile below; anyone else the sheet.
+                onViewProfile: canOpenProfile ? null : () => _showProfile(context, participant),
               ),
               if (canOpenProfile)
                 TextButton(
@@ -106,8 +121,8 @@ class _ChatHeader extends StatelessWidget {
                   style: TextButton.styleFrom(
                     foregroundColor: BuyerColors.orange,
                     padding: EdgeInsets.zero,
-                    minimumSize: const Size(0, 32),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    // At least 44 px tall, so it is easy to hit with a thumb.
+                    minimumSize: const Size(48, 44),
                     alignment: Alignment.centerLeft,
                   ),
                   child: const TrText(
@@ -117,13 +132,7 @@ class _ChatHeader extends StatelessWidget {
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                 )
-              else
-                TrText(
-                  participant.roleLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                ),
+
             ],
           ),
         ),

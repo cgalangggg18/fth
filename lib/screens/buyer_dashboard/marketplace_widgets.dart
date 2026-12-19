@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../utils/stable_network_image.dart';
 import 'package:intl/intl.dart';
 import '../../services/crop_service.dart';
@@ -47,7 +48,7 @@ class FarmerAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final initials = initialsOf(name);
     final fallback = Container(
-      color: BuyerColors.cream,
+      color: AppColors.pale(BuyerColors.cream),
       alignment: Alignment.center,
       child: initials.isEmpty
           ? Icon(Icons.person, size: size * 0.55, color: BuyerColors.orange)
@@ -246,7 +247,7 @@ class CropPhoto extends StatelessWidget {
       width: double.infinity,
       height: double.infinity,
       loadingBuilder: (context, child, progress) =>
-          progress == null ? child : Container(color: Colors.grey[100]),
+          progress == null ? child : Container(color: AppColors.pale(Colors.grey.shade100)),
       errorBuilder: (context, error, stackTrace) => fallback,
     );
   }
@@ -313,7 +314,7 @@ class SaleStatusBadge extends StatelessWidget {
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9, vertical: compact ? 3 : 4),
           decoration: BoxDecoration(
-            color: onSale ? BuyerColors.orange : BuyerColors.cream,
+            color: onSale ? BuyerColors.orange : AppColors.pale(BuyerColors.cream),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: BuyerColors.orange, width: 1.2),
           ),
@@ -368,13 +369,13 @@ class MarketplaceMessage extends StatelessWidget {
                   TrText(
                     title,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.text),
                   ),
                   const SizedBox(height: 8),
                   TrText(
                     message,
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey[600], height: 1.4),
+                    style: TextStyle(color: AppColors.ink(Colors.grey.shade600), height: 1.4),
                   ),
                   if (action != null) ...[const SizedBox(height: 20), action!],
                 ],
@@ -406,7 +407,7 @@ class MarketplaceLoading extends StatelessWidget {
                 children: [
                   const CircularProgressIndicator(color: Colors.orange),
                   const SizedBox(height: 16),
-                  TrText(label, style: TextStyle(color: Colors.grey[600])),
+                  TrText(label, style: TextStyle(color: AppColors.ink(Colors.grey.shade600))),
                 ],
               ),
             ),

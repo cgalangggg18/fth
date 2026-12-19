@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../localization/app_phrases.dart';
 import '../../services/logistics_service.dart';
+import '../../services/route_planner.dart' show GeoPoint;
 
 /// Opens Google Maps (or the phone's browser) with driving directions from
 /// where the driver is now.
 ///
-/// The server sends addresses as text, not map coordinates, so Maps looks
-/// each address up by name. Barangay-level addresses usually land close; the
-/// driver should still check the pin before leaving.
+/// A chosen Delivery's address comes with its map pin, which Maps uses as
+/// is. Without a pin, Maps looks the address up by name: barangay-level
+/// addresses usually land close, but the driver should check before leaving.
 class LogisticsNavigation {
   LogisticsNavigation._();
 
@@ -18,6 +19,8 @@ class LogisticsNavigation {
 
   /// The address as Maps should search for it.
   static String place(LogisticsAddress address) {
+    final pin = GeoPoint.tryParse(address.gps);
+    if (pin != null) return pin.query;
     final line = address.oneLine;
     return line.toLowerCase().contains('philippines') ? line : '$line, Philippines';
   }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/conversation_models.dart';
@@ -73,8 +74,8 @@ String? logisticsCompanyName() {
 PreferredSizeWidget logisticsAppBar({required String title, String? subtitle, List<Widget> actions = const []}) {
   final sub = subtitle?.trim() ?? '';
   return AppBar(
-    backgroundColor: Colors.white,
-    surfaceTintColor: Colors.white,
+    backgroundColor: AppColors.surface,
+    surfaceTintColor: AppColors.surface,
     elevation: 0,
     scrolledUnderElevation: 0,
     automaticallyImplyLeading: false,
@@ -89,7 +90,7 @@ PreferredSizeWidget logisticsAppBar({required String title, String? subtitle, Li
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.w800, fontSize: 22),
+          style: TextStyle(color: AppColors.text, fontWeight: FontWeight.w800, fontSize: 22),
         ),
         if (sub.isNotEmpty) ...[
           const SizedBox(height: 2),
@@ -97,7 +98,7 @@ PreferredSizeWidget logisticsAppBar({required String title, String? subtitle, Li
             sub,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: Colors.grey.shade600, fontSize: 12, fontWeight: FontWeight.w500),
+            style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12, fontWeight: FontWeight.w500),
           ),
         ],
       ],
@@ -125,15 +126,16 @@ class LogisticsHeaderButton extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: Material(
-          color: LogisticsColors.light,
+          color: AppColors.pale(LogisticsColors.light),
           shape: const CircleBorder(side: BorderSide(color: LogisticsColors.border)),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onPressed,
+            // 48 px: the size a thumb hits easily.
             child: SizedBox(
-              width: 42,
-              height: 42,
-              child: Icon(icon, size: 21, color: onPressed == null ? Colors.grey : LogisticsColors.dark),
+              width: 48,
+              height: 48,
+              child: Icon(icon, size: 22, color: onPressed == null ? Colors.grey : LogisticsColors.dark),
             ),
           ),
         ),
@@ -185,7 +187,7 @@ class IconLine extends StatelessWidget {
               text,
               style: TextStyle(
                 fontSize: 13,
-                color: muted ? Colors.grey.shade500 : Colors.black87,
+                color: muted ? Colors.grey.shade500 : AppColors.text,
                 fontStyle: muted ? FontStyle.italic : FontStyle.normal,
               ),
             ),
@@ -213,13 +215,13 @@ class EmptyState extends StatelessWidget {
         children: [
           Container(
             padding: const EdgeInsets.all(18),
-            decoration: const BoxDecoration(color: LogisticsColors.light, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: AppColors.pale(LogisticsColors.light), shape: BoxShape.circle),
             child: Icon(icon, size: 40, color: LogisticsColors.dark),
           ),
           const SizedBox(height: 14),
           TrText(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
-          TrText(message, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, fontSize: 13.5)),
+          TrText(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 13.5)),
           if (action != null) ...[const SizedBox(height: 14), action!],
         ],
       ),
@@ -369,6 +371,25 @@ class LogisticsChatScreen extends StatelessWidget {
 
   const LogisticsChatScreen({super.key, required this.conversation});
 
+  /// The farmer's or buyer's profile: the deliveries this company has
+  /// with them.
+  static void _showProfile(BuildContext context, ChatParticipant participant) {
+    final id = participant.userId;
+    String status(String s) => s.isEmpty ? s : (s[0].toUpperCase() + s.substring(1)).replaceAll('_', ' ');
+    showChatProfileSheet(
+      context,
+      participant: participant,
+      orders: [
+        for (final d in LogisticsController.instance.deliveries)
+          if (id != null && (d.farmerId == id || d.buyerId == id))
+            ChatProfileOrder(
+              ['${context.tr('Order')} #${d.orderId}', ?d.cropName].join(' • '),
+              status(d.status),
+            ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final participant = conversation.participant;
@@ -383,31 +404,13 @@ class LogisticsChatScreen extends StatelessWidget {
       onNeedsLogin: (_) => AuthService.sessionExpired.value = true,
       headerBuilder: (context, conversation) => Row(
         children: [
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: LogisticsColors.light,
-            child: TrText(
-              conversation.participant.name.isEmpty ? '?' : conversation.participant.name.characters.first.toUpperCase(),
-              style: const TextStyle(color: LogisticsColors.dark, fontWeight: FontWeight.bold),
-            ),
-          ),
+          ChatRoleAvatar(participant: conversation.participant, size: 40),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TrText(
-                  conversation.participant.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
-                ),
-                TrText(
-                  _capitalized(roleWord(conversation.participant)),
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                ),
-              ],
+            child: ChatParticipantTitle(
+              participant: conversation.participant,
+              linkColor: LogisticsColors.dark,
+              onViewProfile: () => _showProfile(context, conversation.participant),
             ),
           ),
         ],
@@ -415,7 +418,6 @@ class LogisticsChatScreen extends StatelessWidget {
     );
   }
 
-  static String _capitalized(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 }
 
 /// Opens (or starts) the chat with the farmer or buyer [userId].

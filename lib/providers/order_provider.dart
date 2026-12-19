@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/chat/chat_widgets.dart' show ChatDirectory;
 import '../models/buyer_order.dart';
 import '../services/buyer_order_service.dart';
 
@@ -88,6 +89,10 @@ class OrderProvider with ChangeNotifier {
 
     if (result.success) {
       _orders = List.unmodifiable(result.data ?? const <BuyerOrder>[]);
+      // Chats show a logistics company's name, not only its manager's.
+      for (final o in _orders) {
+        ChatDirectory.rememberCompany(o.moverUserId, o.moverName);
+      }
       _error = null;
       _needsLogin = false;
     } else {

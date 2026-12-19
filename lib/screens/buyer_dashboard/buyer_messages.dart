@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../../models/conversation_models.dart';
 import '../../services/auth_service.dart';
@@ -224,7 +225,7 @@ class _BuyerMessagesTabState extends State<BuyerMessagesTab> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
+      backgroundColor: AppColors.page,
       appBar: buyerAppBar(
         title: 'Messages',
         subtitle: 'Your chats with farmers',
@@ -281,7 +282,11 @@ class _BuyerMessagesTabState extends State<BuyerMessagesTab> {
           key: ValueKey(conversation.id),
           conversation: conversation,
           palette: buyerChatPalette,
-          avatar: FarmerAvatar(name: participant.name, photoUrl: farmerPhotoFor(participant.userId), size: 48),
+          // Farmers keep their profile photo inside the green ring.
+          avatar: ChatRoleAvatar(
+            participant: participant,
+            photoUrl: participant.isFarmer ? farmerPhotoFor(participant.userId) : null,
+          ),
           badges: [if (participant.verified && participant.isFarmer) const VerifiedBadge(compact: true)],
           subtitle: conversationSubtitle(conversation, blockedWord: 'farmer'),
           onTap: () => _open(conversation),
@@ -303,7 +308,7 @@ class _RefreshErrorBanner extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.all(12),
       padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-      decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
       child: Row(
         children: [
           Icon(Icons.cloud_off_rounded, color: Colors.red[700], size: 20),

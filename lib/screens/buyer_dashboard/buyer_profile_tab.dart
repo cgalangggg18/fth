@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -196,7 +197,7 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
     final orders = context.watch<OrderProvider>();
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
+      backgroundColor: AppColors.page,
       appBar: buyerAppBar(
         title: 'Profile',
         subtitle: 'Your business account',
@@ -281,7 +282,7 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
               _MenuRow(
                 icon: Icons.help_outline,
                 title: 'Help',
-                onTap: () => showHelpSheet(context, topic: 'buyer_dashboard', forBuyer: true),
+                onTap: () => showHelpCenter(context, GuideRole.buyer),
               ),
             ]),
             const SizedBox(height: 16),
@@ -355,7 +356,7 @@ class _AccountCard extends StatelessWidget {
                 width: 60,
                 height: 60,
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.surface,
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white.withValues(alpha: 0.6), width: 3),
                 ),
@@ -466,7 +467,7 @@ class _AccountCard extends StatelessWidget {
               label: const TrText('Edit profile', style: TextStyle(fontWeight: FontWeight.bold)),
               style: OutlinedButton.styleFrom(
                 foregroundColor: _deepOrange,
-                backgroundColor: Colors.white,
+                backgroundColor: AppColors.surface,
                 side: BorderSide.none,
                 minimumSize: const Size(48, 46),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -590,7 +591,7 @@ class _StatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
@@ -606,7 +607,7 @@ class _StatTile extends StatelessWidget {
             children: [
               Container(
                 padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(color: BuyerColors.cream, borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(color: AppColors.pale(BuyerColors.cream), borderRadius: BorderRadius.circular(8)),
                 child: Icon(icon, size: 18, color: BuyerColors.orange),
               ),
               const SizedBox(height: 8),
@@ -615,11 +616,11 @@ class _StatTile extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: TrText(
                   value,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.black87),
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.text),
                 ),
               ),
               const SizedBox(height: 2),
-              TrText(label, style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
+              TrText(label, style: TextStyle(fontSize: 11.5, color: AppColors.ink(Colors.grey.shade600))),
             ],
           ),
         ),
@@ -644,7 +645,7 @@ class _SectionTitle extends StatelessWidget {
         style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.bold,
-          color: Colors.grey.shade600,
+          color: AppColors.ink(Colors.grey.shade600),
           letterSpacing: 1,
         ),
       ),
@@ -679,7 +680,7 @@ class _MenuCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade200),
       ),
@@ -710,7 +711,7 @@ class _MenuCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: row.danger ? Colors.red.shade50 : BuyerColors.cream,
+                    color: row.danger ? Colors.red.shade50 : AppColors.pale(BuyerColors.cream),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(row.icon, size: 20, color: color),
@@ -726,19 +727,19 @@ class _MenuCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w600,
-                          color: row.danger ? Colors.red.shade600 : Colors.black87,
+                          color: row.danger ? Colors.red.shade600 : AppColors.text,
                         ),
                       ),
                       if (row.subtitle != null) ...[
                         const SizedBox(height: 2),
-                        TrText(row.subtitle!, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                        TrText(row.subtitle!, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
                       ],
                     ],
                   ),
                 ),
                 if (row.value != null) ...[
                   const SizedBox(width: 8),
-                  TrText(row.value!, style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+                  TrText(row.value!, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade600))),
                 ],
                 if (!row.danger) ...[
                   const SizedBox(width: 4),
@@ -830,7 +831,7 @@ Future<T?> _showBuyerSheet<T>(BuildContext context, Widget sheet) {
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     builder: (_) => sheet,
   );
@@ -887,13 +888,13 @@ class _SheetFrame extends StatelessWidget {
                 ],
               ),
               if (intro != null) ...[
-                TrText(intro!, style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+                TrText(intro!, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700))),
                 const SizedBox(height: 14),
               ],
               ...children,
               if (error != null) ...[
                 const SizedBox(height: 4),
-                TrText(error!, style: TextStyle(color: Colors.red.shade700, fontSize: 13)),
+                TrText(error!, style: TextStyle(color: AppColors.ink(Colors.red.shade700), fontSize: 13)),
               ],
               const SizedBox(height: 16),
               ElevatedButton(

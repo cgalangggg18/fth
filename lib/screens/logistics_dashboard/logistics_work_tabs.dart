@@ -1,11 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/auth_service.dart';
 import '../../services/logistics_service.dart';
 import 'logistics_common.dart';
+import 'job_filters.dart';
+import 'route_plan_screen.dart';
+import '../../services/route_planner.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import '../../localization/app_phrases.dart';
 import 'logistics_navigation.dart';
 import '../../widgets/arrival_photo_dialog.dart';
+import '../../widgets/needs_attention.dart';
+import '../../widgets/order_search_bar.dart';
+import '../../widgets/chat/chat_widgets.dart' show ChatRoleStyle;
 
 // Deliveries tab: Open Deliveries (v3, accepted by the farmer, no company
 // yet) to choose, and this company's deliveries. Deliveries waiting for a
@@ -24,7 +32,15 @@ class LogisticsDeliveriesTab extends StatefulWidget {
   /// Opens the Trips tab after a trip was created.
   final VoidCallback onOpenTrips;
 
-  const LogisticsDeliveriesTab({super.key, required this.onOpenVehicles, required this.onOpenTrips});
+  /// Opens the Messages tab (from "unread messages").
+  final VoidCallback? onOpenMessages;
+
+  const LogisticsDeliveriesTab({
+    super.key,
+    required this.onOpenVehicles,
+    required this.onOpenTrips,
+    this.onOpenMessages,
+  });
 
   @override
   State<LogisticsDeliveriesTab> createState() => _LogisticsDeliveriesTabState();
@@ -32,6 +48,123 @@ class LogisticsDeliveriesTab extends StatefulWidget {
 
 class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
   final LogisticsController _data = LogisticsController.instance;
+
+  /// Job selection preferences for open deliveries (saved per account).
+  JobFilters _jobs = const JobFilters();
+
+  /// Dispatch once a load fills this % of its truck (saved per account).
+  int _thresholdPct = RouteAssumptions.defaultThresholdPct;
+
+  @override
+  void initState() {
+    super.initState();
+    JobFilters.load().then((saved) {
+      if (mounted) setState(() => _jobs = saved);
+    });
+    WeightThreshold.load().then((pct) {
+      if (mounted) setState(() => _thresholdPct = pct);
+    });
+  }
+
+  /// Truck loads the waiting v3 Deliveries could make, on free trucks.
+  List<SuggestedTrip> _suggestions(List<LogisticsDelivery> waiting) {
+    final trucks = <TruckCapacity>[
+      for (final v in _data.vehicles)
+        if ((v.maxWeightKg ?? 0) > 0 && _data.activeTripOf(v.id) == null) (id: v.id, maxKg: v.maxWeightKg!),
+    ];
+    final v3 = [for (final d in waiting) if (d.isV3) planDeliveryOf(d)];
+    if (v3.length < 2 || trucks.isEmpty) return const [];
+    return suggestTrips(v3, trucks, thresholdPct: _thresholdPct);
+  }
+
+  void _planSuggested(SuggestedTrip s) {
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(s.orderIds);
+    });
+    _createTrip(vehicleId: s.vehicleId);
+  }
+
+  Future<void> _changeThreshold() async {
+    var pct = _thresholdPct.toDouble();
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const TrText('Weight threshold'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const TrText('Send a truck once its load reaches this share of its capacity.'),
+              const SizedBox(height: 12),
+              Text('${pct.round()}%', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: LogisticsColors.dark)),
+              Slider(
+                value: pct,
+                min: 30,
+                max: 100,
+                divisions: 14,
+                label: '${pct.round()}%',
+                activeColor: LogisticsColors.dark,
+                onChanged: (v) => setLocal(() => pct = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const TrText('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: LogisticsColors.dark, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(ctx, pct.round()),
+              child: const TrText('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _thresholdPct = picked);
+    await WeightThreshold.save(picked);
+  }
+
+  double? get _biggestTruckKg {
+    double? best;
+    for (final v in _data.vehicles) {
+      final kg = v.maxWeightKg;
+      if (kg != null && (best == null || kg > best)) best = kg;
+    }
+    return best;
+  }
+
+  /// Search words and delivery days. The counts and "Needs attention"
+  /// always count everything; the lists below show only the matches.
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+  DateTimeRange? _dates;
+  bool get _searching => _query.isNotEmpty || _dates != null;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  static List<String?> _placeWords(LogisticsAddress? a) => [a?.street, a?.barangay, a?.city, a?.province];
+
+  bool _shows(LogisticsDelivery d) =>
+      inDateRange(d.deliveryDate, _dates) &&
+      matchesAllWords(_query, [
+        'order #${d.orderId}',
+        '#${d.orderId}',
+        d.cropName,
+        d.status.replaceAll('_', ' '),
+        ..._placeWords(d.pickup),
+        ..._placeWords(d.destination),
+      ]);
+
+  bool _showsOpen(OpenDelivery o) =>
+      inDateRange(o.pickupDate, _dates) &&
+      matchesAllWords(_query, ['order #${o.orderId}', '#${o.orderId}', o.cropName, o.pickupArea, o.dropoffArea]);
 
   /// Ticked orders, in the order they were ticked (= drop-off order).
   final List<int> _selected = [];
@@ -59,6 +192,88 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
 
   /// Order numbers with a request on its way.
   final Set<int> _busy = {};
+
+  // Sections that "Needs attention" scrolls to.
+  final GlobalKey _openKey = GlobalKey();
+  final GlobalKey _waitingKey = GlobalKey();
+  final GlobalKey _onTripKey = GlobalKey();
+
+  Future<void> _scrollTo(GlobalKey key) async {
+    final target = key.currentContext;
+    if (target == null) return;
+    await Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 350), alignment: 0.05);
+  }
+
+  /// What the company should do now, each one tap away.
+  List<AttentionItem> _attention(List<LogisticsDelivery> waiting, List<LogisticsDelivery> onTrip) {
+    final items = <AttentionItem>[];
+    final open = _data.openDeliveries.length;
+    final toPickUp = onTrip.where((d) => d.canMarkPickedUp).length;
+    final toArrive = onTrip.where((d) => d.canMarkArrived).length;
+    if (toPickUp > 0) {
+      items.add(AttentionItem(
+        key: 'pickup',
+        icon: Icons.inventory_2_outlined,
+        color: LogisticsColors.dark,
+        title: toPickUp == 1 ? '1 delivery to pick up at the farm' : '{n} deliveries to pick up at the farm',
+        values: {'n': toPickUp},
+        subtitle: 'Tap "Picked up at the farm" when it is on the truck.',
+        actionLabel: 'Show',
+        onAction: () => _scrollTo(_onTripKey),
+      ));
+    }
+    if (toArrive > 0) {
+      items.add(AttentionItem(
+        key: 'arrive',
+        icon: Icons.photo_camera_outlined,
+        color: const Color(0xFF2E7D32),
+        title: toArrive == 1 ? '1 delivery on the way' : '{n} deliveries on the way',
+        values: {'n': toArrive},
+        subtitle: 'At the buyer, tap "Arrived" and take a photo, so the buyer can pay.',
+        actionLabel: 'Show',
+        onAction: () => _scrollTo(_onTripKey),
+      ));
+    }
+    if (waiting.isNotEmpty) {
+      items.add(AttentionItem(
+        key: 'plan',
+        icon: Icons.route_outlined,
+        color: Colors.deepOrange.shade700,
+        title: waiting.length == 1 ? '1 delivery needs a trip' : '{n} deliveries need a trip',
+        values: {'n': waiting.length},
+        subtitle: 'Tick them and plan a trip with a driver and a vehicle.',
+        actionLabel: 'Show',
+        onAction: () => _scrollTo(_waitingKey),
+      ));
+    }
+    if (open > 0) {
+      items.add(AttentionItem(
+        key: 'open',
+        icon: Icons.add_task,
+        color: LogisticsColors.dark,
+        title: open == 1 ? '1 open delivery to choose' : '{n} open deliveries to choose',
+        values: {'n': open},
+        subtitle: 'Farmers accepted these orders. Choose the ones you can carry.',
+        actionLabel: 'Show',
+        onAction: () => _scrollTo(_openKey),
+      ));
+    }
+    final unread = LogisticsMessagesController.instance.unreadTotal;
+    final openMessages = widget.onOpenMessages;
+    if (unread > 0 && openMessages != null) {
+      items.add(AttentionItem(
+        key: 'unread',
+        icon: Icons.chat_bubble_outline,
+        color: LogisticsColors.dark,
+        title: unread == 1 ? '1 unread message' : '{n} unread messages',
+        values: {'n': unread},
+        subtitle: 'Farmers and buyers are waiting for your reply.',
+        actionLabel: 'Read',
+        onAction: () async => openMessages(),
+      ));
+    }
+    return items;
+  }
 
   void _snack(String text, {bool error = false, Map<String, Object?> values = const {}}) {
     ScaffoldMessenger.of(context)
@@ -166,11 +381,11 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: TrText(
                 'Take a photo of the produce at the buyer\'s place. The buyer sees it, then pays in the app.',
-                style: TextStyle(fontSize: 13, color: Colors.black54),
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted),
               ),
             ),
             ListTile(
@@ -204,17 +419,40 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
     );
   }
 
-  Future<void> _createTrip() async {
+  /// Plans the route of the ticked orders first (when they have map pins),
+  /// then asks for the driver and vehicle. [vehicleId]: the truck a
+  /// suggested load was sized for.
+  Future<void> _createTrip({int? vehicleId}) async {
+    final ticked = [for (final id in _selected) ?_data.deliveryById(id)];
+    var orderIds = List.of(_selected);
+    DateTime? eta;
+    if (ticked.any((d) => planDeliveryOf(d).hasPins)) {
+      final plan = await Navigator.push<RoutePlanResult>(
+        context,
+        MaterialPageRoute(builder: (_) => RoutePlanScreen(deliveries: ticked)),
+      );
+      if (plan == null || !mounted) return;
+      orderIds = plan.orderIds;
+      eta = plan.eta;
+      // Show the planned drop-off numbers on the cards too.
+      setState(() {
+        _selected
+          ..clear()
+          ..addAll(orderIds);
+      });
+    }
     final trip = await showModalBottomSheet<LogisticsTrip>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _CreateTripSheet(
-        orderIds: List.of(_selected),
+        orderIds: orderIds,
         totalKg: _selectedKg(),
-        v3: _data.deliveryById(_selected.first)?.isV3 ?? false,
+        v3: _data.deliveryById(orderIds.first)?.isV3 ?? false,
         onOpenVehicles: widget.onOpenVehicles,
+        initialEta: eta,
+        initialVehicleId: vehicleId,
       ),
     );
     if (trip == null || !mounted) return;
@@ -244,7 +482,7 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
         final delivered = _data.delivered;
 
         return Scaffold(
-          backgroundColor: LogisticsColors.background,
+          backgroundColor: AppColors.page,
           appBar: logisticsAppBar(
             title: 'Deliveries',
             subtitle: logisticsCompanyName() ?? 'Orders for your company',
@@ -262,6 +500,8 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+              // Keeps the sections built, so "Needs attention" can scroll to them.
+              cacheExtent: 6000,
               children: [
                 if (!_data.hasLoaded && _data.loading)
                   const Padding(
@@ -270,8 +510,56 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                   )
                 else ...[
                   if (_data.error != null) _ErrorBanner(message: _data.error!, onRetry: _data.refresh),
+                  ListenableBuilder(
+                    listenable: LogisticsMessagesController.instance,
+                    builder: (context, _) {
+                      final attention = _attention(waiting, onTrip);
+                      if (attention.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: NeedsAttentionSection(items: attention, collapsedCount: 3, accent: LogisticsColors.dark),
+                      );
+                    },
+                  ),
                   _CountsRow(waiting: waiting.length, onTrip: onTrip.length, delivered: delivered.length),
                   const SizedBox(height: 16),
+                  if (_data.deliveries.length + _data.openDeliveries.length > 1) ...[
+                    OrderSearchBar(
+                      controller: _search,
+                      hint: 'Search order #, crop or town',
+                      accent: LogisticsColors.dark,
+                      dateLabel: 'Delivery date',
+                      onChanged: (value) => setState(() => _query = value),
+                      dates: _dates,
+                      onDatesChanged: (range) => setState(() => _dates = range),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_searching &&
+                      !_data.openDeliveries.any(_showsOpen) &&
+                      !waiting.any(_shows) &&
+                      !onTrip.any(_shows) &&
+                      !delivered.any(_shows))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Column(
+                        children: [
+                          const TrText(
+                            'No deliveries match your search.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                          ),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _search.clear();
+                              _query = '';
+                              _dates = null;
+                            }),
+                            child: const TrText('Show all deliveries', style: TextStyle(color: LogisticsColors.dark)),
+                          ),
+                        ],
+                      ),
+                    ),
                   if (_data.deliveries.isEmpty && _data.openDeliveries.isEmpty)
                     const EmptyState(
                       icon: Icons.inventory_2_outlined,
@@ -279,14 +567,61 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                       message: 'When a farmer accepts an order, it shows up here as an open delivery for you to choose. '
                           'Pull down to check again.',
                     ),
-                  if (_data.openDeliveries.isNotEmpty) ...[
-                    const _SectionTitle('Open deliveries', hint: 'Accepted orders no company has chosen yet.'),
-                    for (final o in _data.openDeliveries)
-                      _OpenDeliveryCard(delivery: o, busy: _busy.contains(o.orderId), onChoose: () => _choose(o)),
+                  if (_data.openDeliveries.any(_showsOpen)) ...[
+                    _SectionTitle('Open deliveries', hint: 'Accepted orders no company has chosen yet.', key: _openKey),
+                    Builder(builder: (context) {
+                      final matching = _data.openDeliveries.where(_showsOpen).toList();
+                      final today = DateTime.now();
+                      final jobs = _jobs.sorted(
+                        matching.where((o) => _jobs.shows(o, today: today, biggestTruckKg: _biggestTruckKg)),
+                      );
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          JobFiltersBar(
+                            filters: _jobs,
+                            shown: jobs.length,
+                            total: matching.length,
+                            biggestTruckKg: _biggestTruckKg,
+                            onChanged: (f) {
+                              setState(() => _jobs = f);
+                              f.save();
+                            },
+                          ),
+                          if (jobs.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: TrText(
+                                'No open deliveries match your filters.',
+                                style: TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          for (final o in jobs)
+                            _OpenDeliveryCard(delivery: o, busy: _busy.contains(o.orderId), onChoose: () => _choose(o)),
+                        ],
+                      );
+                    }),
                   ],
-                  if (waiting.isNotEmpty) ...[
-                    const _SectionTitle('Waiting for a trip', hint: 'Tick the orders to put on one vehicle.'),
-                    for (final d in waiting)
+                  if (!_searching)
+                    Builder(builder: (context) {
+                      final loads = _suggestions(waiting);
+                      if (loads.isEmpty) return const SizedBox.shrink();
+                      return _SuggestedLoads(
+                        loads: loads,
+                        thresholdPct: _thresholdPct,
+                        vehicleName: (id) {
+                          for (final v in _data.vehicles) {
+                            if (v.id == id) return '${v.model} (${v.plateNumber})';
+                          }
+                          return '';
+                        },
+                        onPlan: _planSuggested,
+                        onChangeThreshold: _changeThreshold,
+                      );
+                    }),
+                  if (waiting.any(_shows)) ...[
+                    _SectionTitle('Waiting for a trip', hint: 'Tick the orders to put on one vehicle.', key: _waitingKey),
+                    for (final d in waiting.where(_shows))
                       _DeliveryCard(
                         delivery: d,
                         selected: _selected.contains(d.orderId),
@@ -296,9 +631,9 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                         onRelease: d.canRelease ? () => _release(d) : null,
                       ),
                   ],
-                  if (onTrip.isNotEmpty) ...[
-                    const _SectionTitle('On a trip'),
-                    for (final d in onTrip)
+                  if (onTrip.any(_shows)) ...[
+                    _SectionTitle('On a trip', key: _onTripKey),
+                    for (final d in onTrip.where(_shows))
                       _DeliveryCard(
                         delivery: d,
                         busy: _busy.contains(d.orderId),
@@ -307,9 +642,10 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                         onArrived: d.canMarkArrived ? () => _arrived(d) : null,
                       ),
                   ],
-                  if (delivered.isNotEmpty) ...[
+                  if (delivered.any(_shows)) ...[
                     const _SectionTitle('Delivered'),
-                    for (final d in delivered.reversed.take(20))
+                    // The newest 20, or every match while searching.
+                    for (final d in delivered.reversed.where(_shows).take(_searching ? delivered.length : 20))
                       _DeliveryCard(
                         delivery: d,
                         busy: _busy.contains(d.orderId),
@@ -347,6 +683,129 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
   }
 }
 
+/// Suggested truck loads: waiting deliveries that can share a truck
+/// (pickup dates within three days, farms near each other, buyers near each
+/// other), with how full the truck would be against the weight threshold.
+class _SuggestedLoads extends StatelessWidget {
+  final List<SuggestedTrip> loads;
+  final int thresholdPct;
+  final String Function(int id) vehicleName;
+  final ValueChanged<SuggestedTrip> onPlan;
+  final VoidCallback onChangeThreshold;
+
+  const _SuggestedLoads({
+    required this.loads,
+    required this.thresholdPct,
+    required this.vehicleName,
+    required this.onPlan,
+    required this.onChangeThreshold,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dates = DateFormat('MMM d');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SectionTitle(
+          'Suggested truck loads',
+          hint: 'Deliveries that can share one truck: pickups within 3 days, farms and buyers near each other.',
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: TrText(
+                'Weight threshold: {pct}% of the truck',
+                values: {'pct': thresholdPct},
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w600),
+              ),
+            ),
+            TextButton(
+              onPressed: onChangeThreshold,
+              style: TextButton.styleFrom(foregroundColor: LogisticsColors.dark, minimumSize: const Size(48, 44)),
+              child: const TrText('Change'),
+            ),
+          ],
+        ),
+        for (final load in loads.take(5))
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border(left: BorderSide(color: load.ready ? const Color(0xFF2E7D32) : const Color(0xFFF9A825), width: 4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TrText(
+                      '{n} deliveries • {kg}',
+                      values: {'n': load.deliveries.length, 'kg': formatKg(load.kg)},
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.text),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: load.ready ? const Color(0xFFE8F5E9) : const Color(0xFFFFF8E1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: TrText(
+                        load.ready ? 'Ready to dispatch' : 'Needs {kg} more',
+                        values: {'kg': formatKg(load.kgToThreshold)},
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: load.ready ? const Color(0xFF2E7D32) : const Color(0xFFE65100),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                if (load.vehicleId != null && load.loadPct != null)
+                  TrText(
+                    '{pct}% of {truck}',
+                    values: {'pct': load.loadPct!.round(), 'truck': vehicleName(load.vehicleId!)},
+                    style: TextStyle(fontSize: 13.5, color: AppColors.text),
+                  ),
+                if (load.firstDate != null)
+                  TrText(
+                    load.firstDate == load.lastDate ? 'Pickup {from}' : 'Pickups {from} to {to}',
+                    values: {'from': dates.format(load.firstDate!), 'to': dates.format(load.lastDate ?? load.firstDate!)},
+                    style: TextStyle(fontSize: 13.5, color: AppColors.textMuted),
+                  ),
+                Text(
+                  load.orderIds.map((id) => '#$id').join(', '),
+                  style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: ElevatedButton.icon(
+                    onPressed: () => onPlan(load),
+                    icon: const Icon(Icons.route_rounded, size: 20),
+                    label: const TrText('Plan this trip'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: LogisticsColors.dark,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(48, 44),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _CountsRow extends StatelessWidget {
   final int waiting;
   final int onTrip;
@@ -360,7 +819,7 @@ class _CountsRow extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppColors.surface,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Colors.grey.shade200),
             ),
@@ -370,7 +829,7 @@ class _CountsRow extends StatelessWidget {
                 Icon(icon, size: 18, color: LogisticsColors.dark),
                 const SizedBox(height: 6),
                 TrText(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                TrText(label, style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
+                TrText(label, style: TextStyle(fontSize: 11.5, color: AppColors.ink(Colors.grey.shade600))),
               ],
             ),
           ),
@@ -391,7 +850,7 @@ class _SectionTitle extends StatelessWidget {
   final String text;
   final String? hint;
 
-  const _SectionTitle(this.text, {this.hint});
+  const _SectionTitle(this.text, {this.hint, super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -402,7 +861,7 @@ class _SectionTitle extends StatelessWidget {
         children: [
           TrText(
             context.tr(text).toUpperCase(),
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey.shade600, letterSpacing: 1),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(Colors.grey.shade600), letterSpacing: 1),
           ),
           if (hint != null) TrText(hint!, style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
         ],
@@ -423,15 +882,15 @@ class _ErrorBanner extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
       decoration: BoxDecoration(
-        color: Colors.red.shade50,
+        color: AppColors.pale(Colors.red.shade50),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.red.shade100),
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
+          Icon(Icons.error_outline, color: AppColors.ink(Colors.red.shade700), size: 20),
           const SizedBox(width: 8),
-          Expanded(child: TrText(message, style: TextStyle(color: Colors.red.shade800, fontSize: 13))),
+          Expanded(child: TrText(message, style: TextStyle(color: AppColors.ink(Colors.red.shade800), fontSize: 13))),
           TextButton(onPressed: onRetry, child: const TrText('Retry')),
         ],
       ),
@@ -480,7 +939,7 @@ class _DeliveryCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: selected ? LogisticsColors.primary : Colors.grey.shade200, width: selected ? 2 : 1),
       ),
@@ -591,17 +1050,25 @@ class _DeliveryCard extends StatelessWidget {
               Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  // Each chat button in its person's role colour.
                   TextButton.icon(
                     onPressed: () => openLogisticsChat(context, d.farmerId, who: 'farmer'),
-                    icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                    icon: Icon(ChatRoleStyle.farmer.icon, size: 18),
                     label: const TrText('Farmer'),
-                    style: TextButton.styleFrom(foregroundColor: LogisticsColors.dark),
+                    style: TextButton.styleFrom(
+                      foregroundColor: ChatRoleStyle.farmer.color,
+                      backgroundColor: ChatRoleStyle.farmer.light,
+                    ),
                   ),
+                  const SizedBox(width: 6),
                   TextButton.icon(
                     onPressed: () => openLogisticsChat(context, d.buyerId, who: 'buyer'),
-                    icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                    icon: Icon(ChatRoleStyle.buyer.icon, size: 18),
                     label: const TrText('Buyer'),
-                    style: TextButton.styleFrom(foregroundColor: LogisticsColors.dark),
+                    style: TextButton.styleFrom(
+                      foregroundColor: ChatRoleStyle.buyer.color,
+                      backgroundColor: ChatRoleStyle.buyer.light,
+                    ),
                   ),
                   if (onPhoto != null)
                     TextButton.icon(
@@ -613,7 +1080,7 @@ class _DeliveryCard extends StatelessWidget {
                   if (onRelease != null)
                     TextButton(
                       onPressed: busy ? null : onRelease,
-                      style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+                      style: TextButton.styleFrom(foregroundColor: AppColors.ink(Colors.red.shade700)),
                       child: const TrText('Give back'),
                     ),
                 ],
@@ -643,7 +1110,7 @@ class _OpenDeliveryCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: LogisticsColors.border),
       ),
@@ -712,7 +1179,18 @@ class _CreateTripSheet extends StatefulWidget {
   final bool v3;
   final VoidCallback onOpenVehicles;
 
-  const _CreateTripSheet({required this.orderIds, required this.totalKg, required this.v3, required this.onOpenVehicles});
+  /// From the route plan: estimated arrival, and the truck of a suggested load.
+  final DateTime? initialEta;
+  final int? initialVehicleId;
+
+  const _CreateTripSheet({
+    required this.orderIds,
+    required this.totalKg,
+    required this.v3,
+    required this.onOpenVehicles,
+    this.initialEta,
+    this.initialVehicleId,
+  });
 
   @override
   State<_CreateTripSheet> createState() => _CreateTripSheetState();
@@ -720,11 +1198,20 @@ class _CreateTripSheet extends StatefulWidget {
 
 class _CreateTripSheetState extends State<_CreateTripSheet> {
   final LogisticsController _data = LogisticsController.instance;
-  int? _vehicleId;
+  late int? _vehicleId = _freeVehicle(widget.initialVehicleId);
   int? _driverId;
-  DateTime? _eta;
+  late DateTime? _eta = widget.initialEta;
   bool _saving = false;
   String? _error;
+
+  /// [id] when that truck can take these orders now.
+  int? _freeVehicle(int? id) {
+    if (id == null) return null;
+    for (final v in _data.vehicles) {
+      if (v.id == id) return _problemWith(v) == null ? id : null;
+    }
+    return null;
+  }
 
   /// Why [v] can't take these orders, or null when it can.
   String? _problemWith(LogisticsVehicle v) {
@@ -811,7 +1298,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                 '${widget.orderIds.length} order${widget.orderIds.length == 1 ? '' : 's'} • ${formatKg(widget.totalKg)}. '
                 'Drop-offs follow the numbers you ticked: '
                 '${widget.orderIds.map((id) => '#$id').join(' → ')}.',
-                style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+                style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 13),
               ),
               const SizedBox(height: 16),
               const TrText('Driver', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -834,7 +1321,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Material(
-                        color: picked ? LogisticsColors.light : Colors.white,
+                        color: picked ? LogisticsColors.light : AppColors.surface,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                           side: BorderSide(color: picked ? LogisticsColors.primary : Colors.grey.shade300),
@@ -852,7 +1339,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                           title: Text(dr.fullName),
                           subtitle: TrText(
                             busyTrip != null ? 'On trip #${busyTrip.tripId}' : 'Licence ${dr.licenceNumber}',
-                            style: TextStyle(color: busyTrip != null ? Colors.red.shade400 : Colors.grey.shade700),
+                            style: TextStyle(color: busyTrip != null ? Colors.red.shade400 : AppColors.ink(Colors.grey.shade700)),
                           ),
                         ),
                       ),
@@ -879,7 +1366,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Material(
-                        color: picked ? LogisticsColors.light : Colors.white,
+                        color: picked ? LogisticsColors.light : AppColors.surface,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                           side: BorderSide(color: picked ? LogisticsColors.primary : Colors.grey.shade300),
@@ -900,7 +1387,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                                 'Up to ${formatKg(v.maxWeightKg)}'
                                     '${v.maxWeightKg != null && v.maxWeightKg! > 0 ? ' • ${(widget.totalKg / v.maxWeightKg! * 100).toStringAsFixed(0)}% full' : ''}'
                                     '${v.refrigerated ? ' • Refrigerated' : ''}',
-                            style: TextStyle(color: problem != null ? Colors.red.shade400 : Colors.grey.shade700),
+                            style: TextStyle(color: problem != null ? Colors.red.shade400 : AppColors.ink(Colors.grey.shade700)),
                           ),
                         ),
                       ),
@@ -921,7 +1408,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: 10),
-                TrText(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 13)),
+                TrText(_error!, style: TextStyle(color: AppColors.ink(Colors.red.shade700), fontSize: 13)),
               ],
               const SizedBox(height: 16),
               ElevatedButton(
@@ -1011,7 +1498,7 @@ class _LogisticsTripsTabState extends State<LogisticsTripsTab> {
         final active = _data.trips.where((t) => t.isActive).toList();
         final done = _data.trips.where((t) => !t.isActive).toList();
         return Scaffold(
-          backgroundColor: LogisticsColors.background,
+          backgroundColor: AppColors.page,
           appBar: logisticsAppBar(
             title: 'Trips',
             subtitle: 'Start trips and mark them delivered',
@@ -1082,7 +1569,7 @@ class _TripCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border(left: BorderSide(color: color, width: 4)),
         boxShadow: [BoxShadow(color: Colors.grey.withValues(alpha: 0.08), blurRadius: 6)],
@@ -1120,7 +1607,7 @@ class _TripCard extends StatelessWidget {
                   children: [
                     CircleAvatar(
                       radius: 11,
-                      backgroundColor: LogisticsColors.light,
+                      backgroundColor: AppColors.pale(LogisticsColors.light),
                       child: TrText('${i + 1}',
                           style: const TextStyle(fontSize: 11, color: LogisticsColors.dark, fontWeight: FontWeight.bold)),
                     ),
@@ -1153,12 +1640,12 @@ class _TripCard extends StatelessWidget {
             }),
           ],
           if (trip.isV3 && trip.isActive)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 10),
               child: TrText(
                 'This trip moves by itself: In transit after the first pickup, Completed when every delivery has arrived. '
                 'Mark each delivery in the Deliveries tab.',
-                style: TextStyle(fontSize: 12.5, color: Colors.black54),
+                style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
               ),
             ),
           if (onAdvance != null) ...[

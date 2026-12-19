@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import '../../localization/app_phrases.dart';
 import '../../services/auth_service.dart';
@@ -33,11 +34,11 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: LogisticsColors.background,
+      backgroundColor: AppColors.page,
       appBar: AppBar(
         title: const TrText('Strikes', style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.text,
         elevation: 0.5,
       ),
       body: RefreshIndicator(
@@ -58,7 +59,7 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(color: LogisticsColors.light, borderRadius: BorderRadius.circular(12)),
+                  decoration: BoxDecoration(color: AppColors.pale(LogisticsColors.light), borderRadius: BorderRadius.circular(12)),
                   child: const TrText(
                     'A Strike is recorded when you give a delivery back less than 24 hours before its pickup date, '
                     'or when you don\'t show up at the farm. Buyers and farmers count on you, so keep them low.',
@@ -93,7 +94,7 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
                         side: BorderSide(color: Colors.grey.shade200),
                       ),
                       child: ListTile(
-                        leading: Icon(Icons.flag_outlined, color: Colors.red.shade600),
+                        leading: Icon(Icons.flag_outlined, color: AppColors.ink(Colors.red.shade600)),
                         title: TrText(s.reasonLabel, style: const TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: TrText(
                           [

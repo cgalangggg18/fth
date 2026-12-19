@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -82,7 +83,7 @@ class RateFarmerButton extends StatelessWidget {
                     rating.review.isEmpty ? 'Your rating' : rating.review,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.grey[800], fontSize: 13),
+                    style: TextStyle(color: AppColors.ink(Colors.grey.shade800), fontSize: 13),
                   ),
                 ),
                 const TrText('Edit', style: TextStyle(color: BuyerColors.orange)),

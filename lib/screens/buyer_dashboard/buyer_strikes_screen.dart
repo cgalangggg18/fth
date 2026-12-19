@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import '../../localization/app_phrases.dart';
 import '../../services/buyer_order_service.dart';
@@ -30,8 +31,8 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
-      appBar: buyerAppBar(title: 'Strikes', subtitle: 'Your standing as a buyer'),
+      backgroundColor: AppColors.page,
+      appBar: buyerAppBar(title: 'Strikes', subtitle: 'Your standing as a buyer', showBack: true),
       body: RefreshIndicator(
         color: BuyerColors.orange,
         onRefresh: _reload,
@@ -68,23 +69,23 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     margin: const EdgeInsets.only(bottom: 14),
-                    decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(12)),
+                    decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         TrText(
                           'You can\'t send new orders right now',
-                          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red.shade800),
+                          style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.ink(Colors.red.shade800)),
                         ),
                         const SizedBox(height: 4),
                         TrText(
                           'An earlier order was closed as Unpaid. Contact the AniHatid team to settle it.',
-                          style: TextStyle(fontSize: 13, color: Colors.red.shade800),
+                          style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.red.shade800)),
                         ),
                         for (final b in standing.unpaidBlocks)
                           Text(
                             '• ${b.orderId == null ? '' : '#${b.orderId} '}${b.cropName}',
-                            style: TextStyle(fontSize: 13, color: Colors.red.shade800),
+                            style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.red.shade800)),
                           ),
                       ],
                     ),
@@ -92,14 +93,14 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: standing.strikes.isEmpty ? const Color(0xFFE8F5E9) : BuyerColors.cream,
+                    color: standing.strikes.isEmpty ? const Color(0xFFE8F5E9) : AppColors.pale(BuyerColors.cream),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
                     children: [
                       Icon(
                         standing.strikes.isEmpty ? Icons.verified_outlined : Icons.warning_amber_rounded,
-                        color: standing.strikes.isEmpty ? const Color(0xFF2E7D32) : Colors.orange.shade900,
+                        color: standing.strikes.isEmpty ? const Color(0xFF2E7D32) : AppColors.ink(Colors.orange.shade900),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -114,10 +115,10 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const TrText(
-                  'A Strike is added when you withdraw an order less than 24 hours before its pickup date, '
-                  'pay more than 24 hours after it arrives, or don\'t collect a pickup order in time.',
-                  style: TextStyle(fontSize: 12.5, color: Colors.black54),
+                TrText(
+                  'A Strike is added when you withdraw an order less than 24 hours before its delivery date, '
+                  'or pay more than 24 hours after it arrives.',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 12),
                 for (final s in standing.strikes)
@@ -128,7 +129,7 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
                       side: BorderSide(color: Colors.grey.shade200),
                     ),
                     child: ListTile(
-                      leading: Icon(Icons.flag_outlined, color: Colors.orange.shade900),
+                      leading: Icon(Icons.flag_outlined, color: AppColors.ink(Colors.orange.shade900)),
                       title: TrText(s.label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                       subtitle: Text(
                         [

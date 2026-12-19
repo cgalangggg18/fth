@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../../services/payout_service.dart' show PayoutRole;
 import '../payouts_screen.dart';
@@ -269,7 +270,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -433,16 +434,16 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                       // Shown only; see the note under the field.
                       readOnly: true,
                       enableInteractiveSelection: false,
-                      style: TextStyle(color: Colors.grey.shade700),
+                      style: TextStyle(color: AppColors.ink(Colors.grey.shade700)),
                       decoration: InputDecoration(
                         labelText: 'Mobile Number',
                         hintText: 'No mobile number yet',
                         helperText: _phoneNotice,
                         helperMaxLines: 4,
                         filled: true,
-                        fillColor: Colors.grey.shade100,
-                        prefixIcon: Icon(Icons.phone_android, color: Colors.grey.shade600),
-                        suffixIcon: Icon(Icons.lock_outline, color: Colors.grey.shade600, size: 18),
+                        fillColor: AppColors.pale(Colors.grey.shade100),
+                        prefixIcon: Icon(Icons.phone_android, color: AppColors.ink(Colors.grey.shade600)),
+                        suffixIcon: Icon(Icons.lock_outline, color: AppColors.ink(Colors.grey.shade600), size: 18),
                         border: inputBorder(),
                         enabledBorder: inputBorder(),
                         focusedBorder: inputBorder(),
@@ -455,7 +456,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                         padding: const EdgeInsets.all(12),
                         margin: const EdgeInsets.only(bottom: 12),
                         decoration: BoxDecoration(
-                          color: Colors.red.shade50,
+                          color: AppColors.pale(Colors.red.shade50),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: Colors.red.shade200),
                         ),
@@ -603,10 +604,10 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               // 1. Title and the notification bell.
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: TrText(
                       'My Profile',
-                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.black87),
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.text),
                     ),
                   ),
                   NotificationBellButton(onAlertSelected: widget.onAlertSelected),
@@ -645,7 +646,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.red.shade50,
+                    color: AppColors.pale(Colors.red.shade50),
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: Colors.red.shade100),
                   ),
@@ -654,7 +655,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                       TrText(
                         'Couldn\'t load your farms. ${farmService.lastError}',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                        style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
                       ),
                       TextButton.icon(
                         style: TextButton.styleFrom(
@@ -672,7 +673,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: Colors.grey.shade200),
                   ),
@@ -708,7 +709,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     final email = (user['email'] ?? '').toString().trim();
     final verified = _isVerified(user);
     final memberSince = _memberSince(user);
-    final smallGrey = TextStyle(fontSize: 12, color: Colors.grey.shade700);
+    final smallGrey = TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700));
 
     double totalArea = 0.0;
     for (final f in farms) {
@@ -717,7 +718,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     final totalActiveCrops = _activeListings()?.length;
 
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       borderRadius: BorderRadius.circular(20),
       elevation: 0,
       child: InkWell(
@@ -737,7 +738,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 children: [
                   CircleAvatar(
                     radius: 30,
-                    backgroundColor: _lightGreenBg,
+                    backgroundColor: AppColors.pale(_lightGreenBg),
                     // Never scaled: the initials must stay inside the circle.
                     child: TrText(
                       _getCngInitials(fullName),
@@ -756,10 +757,10 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                       children: [
                         TrText(
                           fullName,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: Colors.black87,
+                            color: AppColors.text,
                           ),
                           // Room for a long name, also with large text.
                           maxLines: 3,
@@ -776,7 +777,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                                 child: Icon(
                                   verified ? Icons.verified : Icons.hourglass_top,
                                   size: 16,
-                                  color: verified ? _darkGreen : Colors.orange.shade800,
+                                  color: verified ? _darkGreen : AppColors.ink(Colors.orange.shade800),
                                 ),
                               ),
                               const SizedBox(width: 4),
@@ -784,7 +785,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                                 child: TrText(
                                   verified ? 'Verified farmer' : 'Waiting for verification',
                                   style: TextStyle(
-                                    color: verified ? _darkGreen : Colors.orange.shade800,
+                                    color: verified ? _darkGreen : AppColors.ink(Colors.orange.shade800),
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -867,7 +868,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
           TrText(
             label,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.grey),
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
           ),
         ],
       ),
@@ -878,7 +879,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
 
   /// A white card like the others on this page.
   BoxDecoration get _cardDecoration => BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade200),
       );
@@ -898,7 +899,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
             children: [
               TrText(
                 'Couldn\'t load your sales. ${controller.error}',
-                style: TextStyle(fontSize: 13, color: Colors.red.shade700),
+                style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.red.shade700)),
               ),
               TextButton.icon(
                 style: TextButton.styleFrom(
@@ -923,7 +924,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: TrText('Loading your sales…', style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+                  child: TrText('Loading your sales…', style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700))),
                 ),
               ],
             ),
@@ -938,7 +939,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: TrText(
                     'No delivered sales yet this month',
-                    style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                    style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700)),
                   ),
                 ),
               // Wraps to two lines with large text.
@@ -955,7 +956,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   padding: const EdgeInsets.only(top: 6),
                   child: TrText(
                     'Based on the ${controller.orders.length} orders loaded so far.',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    style: TextStyle(fontSize: 11, color: AppColors.ink(Colors.grey.shade600)),
                   ),
                 ),
             ],
@@ -981,7 +982,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                           'This month',
                           style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                         ),
-                        TrText(month.label, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                        TrText(month.label, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -1029,7 +1030,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
       children: [
         TrText(
           label,
-          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey),
+          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.grey),
         ),
         TrText(
           value,
@@ -1124,13 +1125,13 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: Colors.orange.shade50,
+                    color: AppColors.pale(Colors.orange.shade50),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: TrText(
                     steps.length == 1 ? '1 step left' : '${steps.length} steps left',
                     style: TextStyle(
-                      color: Colors.orange.shade800,
+                      color: AppColors.ink(Colors.orange.shade800),
                       fontWeight: FontWeight.bold,
                       fontSize: 11,
                     ),
@@ -1175,7 +1176,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: _lightGreenBg,
+                color: AppColors.pale(_lightGreenBg),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: TrText(
@@ -1216,7 +1217,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isSelected ? _primaryGreen : Colors.grey.shade200,
@@ -1253,7 +1254,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                     if (_hasRealName(farm))
                       TrText(
                         'ID #${farm.id}',
-                        style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                        style: TextStyle(fontSize: 11, color: AppColors.ink(Colors.grey.shade600)),
                       ),
                   ],
                 ),
@@ -1262,7 +1263,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: isActiveStatus ? _lightGreenBg : Colors.orange.shade50,
+                  color: isActiveStatus ? _lightGreenBg : AppColors.pale(Colors.orange.shade50),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: TrText(
@@ -1270,7 +1271,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: isActiveStatus ? _darkGreen : Colors.orange.shade800,
+                    color: isActiveStatus ? _darkGreen : AppColors.ink(Colors.orange.shade800),
                   ),
                 ),
               ),
@@ -1291,13 +1292,13 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   children: [
                     TrText(
                       shortLocation.isNotEmpty ? shortLocation : fullAddress,
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.grey.shade800),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink(Colors.grey.shade800)),
                     ),
                     if (shortLocation.isNotEmpty && fullAddress != shortLocation) ...[
                       const SizedBox(height: 2),
                       TrText(
                         fullAddress,
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                        style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
                       ),
                     ],
                   ],
@@ -1407,18 +1408,18 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.grey.shade100,
+        color: AppColors.pale(Colors.grey.shade100),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 15, color: Colors.grey.shade700),
+          Icon(icon, size: 15, color: AppColors.ink(Colors.grey.shade700)),
           const SizedBox(width: 4),
           Flexible(
             child: TrText(
               text,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey.shade800),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.ink(Colors.grey.shade800)),
             ),
           ),
         ],
@@ -1445,7 +1446,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     Widget chip(String text) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
-            color: _lightGreenBg,
+            color: AppColors.pale(_lightGreenBg),
             borderRadius: BorderRadius.circular(12),
           ),
           child: TrText(text, style: style),
@@ -1514,12 +1515,12 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
               secondary: Container(
                 padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(color: _lightGreenBg, borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(color: AppColors.pale(_lightGreenBg), borderRadius: BorderRadius.circular(10)),
                 child: const Icon(Icons.mark_chat_read_outlined, color: _darkGreen, size: 20),
               ),
-              title: const TrText(
+              title: TrText(
                 'Auto-reply to new orders',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87),
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.text),
               ),
               subtitle: const TrText(
                 'Thank each buyer in chat when they order',
@@ -1538,7 +1539,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
           _buildRow(
             icon: Icons.help_outline,
             title: 'Help',
-            onTap: () => showHelpSheet(context, topic: 'farmer_dashboard'),
+            onTap: () => showHelpCenter(context, GuideRole.farmer),
           ),
           divider,
           _buildRow(
@@ -1576,7 +1577,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: isLogout ? Colors.red.shade50 : _lightGreenBg,
+                    color: isLogout ? Colors.red.shade50 : AppColors.pale(_lightGreenBg),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(icon, color: isLogout ? Colors.red : _darkGreen, size: 20),
@@ -1601,17 +1602,17 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
-                                color: isLogout ? Colors.red : Colors.black87,
+                                color: isLogout ? Colors.red : AppColors.text,
                               ),
                             ),
                             if (value != null)
-                              TrText(value, style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+                              TrText(value, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700))),
                           ],
                         ),
                       ),
                       if (subtitle != null) ...[
                         const SizedBox(height: 2),
-                        TrText(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                        TrText(subtitle, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700))),
                       ],
                     ],
                   ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../localization/app_phrases.dart';
 
 // One Back rule for every farmer form (bottom sheets and dialogs):
@@ -26,7 +27,7 @@ Future<bool> confirmDiscardChanges(BuildContext context) async {
           child: const TrText('Keep editing'),
         ),
         TextButton(
-          style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+          style: TextButton.styleFrom(foregroundColor: AppColors.ink(Colors.red.shade700)),
           onPressed: () => Navigator.pop(ctx, true),
           child: const TrText('Discard'),
         ),

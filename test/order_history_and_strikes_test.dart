@@ -46,4 +46,16 @@ void main() {
         'Gave a delivery back less than 24 hours before pickup');
     expect(MoverStrike.tryParse({'reason': 'x'}), isNull);
   });
+
+  test('the delivery company shows right after Accepted', () {
+    final steps = OrderHistoryStep.listFrom([
+      {'status': 'proposed', 'by': 'buyer', 'at': '2026-12-19T07:57:00Z'},
+      {'status': 'accepted', 'by': 'farmer', 'at': '2026-12-19T08:05:00Z'},
+    ]);
+    final shown = OrderHistoryStep.withMover(steps, 'Juan Haulers');
+    expect(shown.map((s) => s.status), ['proposed', 'accepted', 'chosen']);
+    expect(shown.last.note, 'Juan Haulers');
+    expect(shown.last.at, isNull);
+    expect(OrderHistoryStep.withMover(steps, null), steps);
+  });
 }

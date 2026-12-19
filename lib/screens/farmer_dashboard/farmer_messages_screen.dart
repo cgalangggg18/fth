@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../../models/conversation_models.dart';
 import '../../services/auth_service.dart';
@@ -14,7 +15,6 @@ import '../../localization/app_phrases.dart';
 /// The farmer dashboard's greens (same as farmer_dashboard_screen.dart).
 const Color _primaryGreen = Color(0xFF4CAF50);
 const Color _darkGreen = Color(0xFF2E7D32);
-const Color _lightGreenBg = Color(0xFFE8F5E9);
 
 /// Green chat colours for farmers.
 const ChatPalette farmerChatPalette = ChatPalette(
@@ -32,45 +32,6 @@ class FarmerMessagesController extends ConversationInbox {
   FarmerMessagesController._() : super(ConversationService.farmer);
 
   static final FarmerMessagesController instance = FarmerMessagesController._();
-}
-
-/// Round green avatar with the person's initials.
-class FarmerChatAvatar extends StatelessWidget {
-  final String name;
-  final double size;
-
-  const FarmerChatAvatar({super.key, required this.name, this.size = 48});
-
-  static String initialsOf(String name) {
-    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    if (words.isEmpty) return '';
-    final first = words.first.characters.first;
-    final last = words.length > 1 ? words.last.characters.first : '';
-    return (first + last).toUpperCase();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final initials = initialsOf(name);
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: _lightGreenBg,
-        shape: BoxShape.circle,
-        border: Border.all(color: _primaryGreen.withValues(alpha: 0.4)),
-      ),
-      child: initials.isEmpty
-          ? Icon(Icons.person, size: size * 0.55, color: _darkGreen)
-          : TrText(
-              initials,
-              // Fixed size: the initials must fit the circle at any text size.
-              textScaler: TextScaler.noScaling,
-              style: TextStyle(color: _darkGreen, fontWeight: FontWeight.bold, fontSize: size * 0.36),
-            ),
-    );
-  }
 }
 
 /// The farmer's inbox: buyers who wrote (or were written to), newest
@@ -113,11 +74,11 @@ class _FarmerMessagesScreenState extends State<FarmerMessagesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF9FBF9),
+      backgroundColor: AppColors.page,
       appBar: AppBar(
-        title: const TrText('Messages', style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
+        title: TrText('Messages', style: TextStyle(color: AppColors.text, fontWeight: FontWeight.bold)),
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.text,
         elevation: 0.5,
       ),
       body: RefreshIndicator(
@@ -174,7 +135,7 @@ class _FarmerMessagesScreenState extends State<FarmerMessagesScreen> {
             return Container(
               margin: const EdgeInsets.all(12),
               padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-              decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
               child: Row(
                 children: [
                   Icon(Icons.cloud_off_rounded, color: Colors.red[700], size: 20),
@@ -198,7 +159,7 @@ class _FarmerMessagesScreenState extends State<FarmerMessagesScreen> {
           key: ValueKey(conversation.id),
           conversation: conversation,
           palette: farmerChatPalette,
-          avatar: FarmerChatAvatar(name: conversation.participant.name),
+          avatar: ChatRoleAvatar(participant: conversation.participant),
           badges: [
             if (conversation.participant.verified && !conversation.participant.isMock)
               Tooltip(
@@ -246,11 +207,11 @@ class _ScrollableNote extends StatelessWidget {
                     TrText(
                       title,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.black87),
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.text),
                     ),
                     if (message.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      TrText(message, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, height: 1.4)),
+                      TrText(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.ink(Colors.grey.shade600), height: 1.4)),
                     ],
                     if (action != null) ...[const SizedBox(height: 20), action!],
                   ],

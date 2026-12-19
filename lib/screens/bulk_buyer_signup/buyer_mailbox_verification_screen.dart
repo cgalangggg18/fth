@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import '../../localization/app_phrases.dart';
 import '../logistics_signup/logistics_reapply_screen.dart';
@@ -209,9 +210,9 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
       hasUnsavedInput: () => _otpControllers.any((c) => c.text.trim().isNotEmpty),
       color: primaryOrange,
       child: Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       appBar: AppBar(
-        backgroundColor: creamTopBg,
+        backgroundColor: AppColors.page,
         elevation: 0,
         leading: IconButton(
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -237,7 +238,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
               decoration: BoxDecoration(
-                color: creamTopBg,
+                color: AppColors.page,
                 borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
               ),
               child: Column(
@@ -255,10 +256,10 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
                   const SizedBox(height: 8),
                   Text(
                     l10n?.translate('check_mailbox') ?? 'Enter Verification Code',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w900,
-                      color: Colors.black87,
+                      color: AppColors.text,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -292,7 +293,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
 
                   Text(
                     l10n?.translate('enter_verification_code') ?? 'ENTER 8-CHARACTER CODE',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.text),
                   ),
                   const SizedBox(height: 16),
 
@@ -321,7 +322,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
                       padding: const EdgeInsets.all(12),
                       margin: const EdgeInsets.only(bottom: 20),
                       decoration: BoxDecoration(
-                        color: Colors.red.shade50,
+                        color: AppColors.pale(Colors.red.shade50),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: Colors.red.shade200),
                       ),
@@ -408,7 +409,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
       width: 38,
       height: 52,
       decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFA),
+        color: AppColors.page,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: hasValue ? primaryOrange : Colors.grey.shade300,
@@ -421,7 +422,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
         keyboardType: TextInputType.text,
         textCapitalization: TextCapitalization.characters,
         textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.text),
         decoration: const InputDecoration(
           counterText: "",
           border: InputBorder.none,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../models/conversation_models.dart';
 import '../../services/conversation_service.dart';
 import '../../services/crop_service.dart';
@@ -280,12 +281,12 @@ class _BlockedFarmersScreenState extends State<BlockedFarmersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: BuyerColors.cream,
+      backgroundColor: AppColors.pale(BuyerColors.cream),
       appBar: AppBar(
         title: const TrText('Blocked farmers'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
-        surfaceTintColor: Colors.white,
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.text,
+        surfaceTintColor: AppColors.surface,
         elevation: 0,
       ),
       body: ListenableBuilder(
@@ -303,7 +304,7 @@ class _BlockedFarmersScreenState extends State<BlockedFarmersScreen> {
                 child: TrText(
                   inbox.error?.message ?? 'You haven\'t blocked any farmers.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey[700]),
+                  style: TextStyle(color: AppColors.ink(Colors.grey.shade700)),
                 ),
               ),
             );

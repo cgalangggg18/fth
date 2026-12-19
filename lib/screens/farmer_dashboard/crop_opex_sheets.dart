@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../models/crop_opex.dart';
 import '../../providers/crop_opex_controller.dart';
 import '../../widgets/crop_opex_widgets.dart';
@@ -127,7 +128,7 @@ class _QuickActionTile extends StatelessWidget {
                   children: [
                     TrText(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     const SizedBox(height: 2),
-                    TrText(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                    TrText(subtitle, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700))),
                   ],
                 ),
               ),

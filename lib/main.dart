@@ -1,4 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:farmm/theme/app_theme.dart';
+import 'package:http/http.dart' as http;
+import 'services/offline_cache.dart';
+import 'widgets/offline_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -12,7 +16,12 @@ import 'providers/cart_provider.dart';
 import 'providers/order_provider.dart';
 import 'screens/session_gate.dart';
 
-Future<void> main() async {
+// Every request goes through the weak-signal client: when the internet
+// drops, lists show their last saved copy instead of an error. The whole
+// start runs inside it, so Flutter starts and runs in the same zone.
+Future<void> main() => http.runWithClient(_start, OfflineCachingClient.new);
+
+Future<void> _start() async {
   WidgetsFlutterBinding.ensureInitialized();
   silenceLogsInRelease();
   installErrorSafetyNet();
@@ -82,7 +91,7 @@ class FriendlyErrorBox extends StatelessWidget {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Container(
-        color: const Color(0xFFF5F5F5),
+        color: AppColors.pale(Color(0xFFF5F5F5)),
         alignment: Alignment.center,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(12),
@@ -119,11 +128,7 @@ class AgriGrowApp extends StatelessWidget {
     return MaterialApp(
       title: 'AniHatid',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        primarySwatch: Colors.green,
-        scaffoldBackgroundColor: Colors.white,
-        fontFamily: 'Roboto',
-      ),
+      theme: AppTheme.light,
       locale: localeProvider.locale,
       supportedLocales: const [
         Locale('en'),
@@ -148,7 +153,7 @@ class AgriGrowApp extends StatelessWidget {
           data: mediaQuery.copyWith(
             textScaler: settingsProvider.textScalerFor(mediaQuery.textScaler),
           ),
-          child: child ?? const SizedBox.shrink(),
+          child: OfflineBar(child: child ?? const SizedBox.shrink()),
         );
       },
       // Restores a saved login (stays logged in after closing the app/tab).

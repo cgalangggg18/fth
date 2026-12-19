@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -143,7 +144,7 @@ Future<bool> showChangePasswordSheet(BuildContext context, {String? name, String
     isScrollControlled: true,
     // Back, X or a tap outside closes it (asking first about unsaved input).
     enableDrag: false,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
@@ -270,7 +271,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
             TrText(
               'Use a password that only you know. You will keep using your old password '
               'until this one is saved.',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+              style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700)),
             ),
             const SizedBox(height: 16),
             _passwordField(
@@ -310,7 +311,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
                 padding: const EdgeInsets.all(12),
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
+                  color: AppColors.pale(Colors.red.shade50),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: Colors.red.shade200),
                 ),

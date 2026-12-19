@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../services/farm_service.dart';
 import '../../utils/number_input.dart';
 import 'form_back_guard.dart';
@@ -268,7 +269,7 @@ Future<bool> showFarmFormSheet({
                       padding: const EdgeInsets.all(12),
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                        color: Colors.red.shade50,
+                        color: AppColors.pale(Colors.red.shade50),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: Colors.red.shade200),
                       ),

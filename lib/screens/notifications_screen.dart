@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
+import '../widgets/chat/chat_widgets.dart' show ChatRoleStyle;
 import 'package:intl/intl.dart';
 import '../models/notification_model.dart';
 import '../services/notification_service.dart';
@@ -116,11 +118,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _palette.background,
+      backgroundColor: AppColors.page,
       appBar: AppBar(
         title: const TrText('Notifications', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.text,
         elevation: 0.5,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, size: 20),
@@ -175,16 +177,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: AppColors.pale(Colors.amber.shade50), borderRadius: BorderRadius.circular(10)),
       child: Row(
         children: [
-          Icon(Icons.info_outline, size: 16, color: Colors.amber.shade900),
+          Icon(Icons.info_outline, size: 16, color: AppColors.ink(Colors.amber.shade900)),
           const SizedBox(width: 8),
           Expanded(
             child: TrText(
               'Some alerts may be missing. {details}',
               values: {'details': errors.toSet().join(' ')},
-              style: TextStyle(fontSize: 11, color: Colors.amber.shade900),
+              style: TextStyle(fontSize: 11, color: AppColors.ink(Colors.amber.shade900)),
             ),
           ),
           if (canRefresh)
@@ -207,7 +209,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               // A cream circle wouldn't show on the cream buyer background.
-              color: _palette.light == _palette.background ? Colors.white : _palette.light,
+              color: _palette.light == _palette.background ? AppColors.surface : AppColors.pale(_palette.light),
               shape: BoxShape.circle,
             ),
             child: Icon(
@@ -219,7 +221,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           const SizedBox(height: 16),
           TrText(
             checked ? 'You\'re all caught up' : 'No alerts yet',
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.text),
           ),
           const SizedBox(height: 6),
           Padding(
@@ -254,7 +256,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   ({IconData icon, Color color}) _styleFor(NotificationModel n) {
-    // Inbox items from the server: by their kind.
+    // Inbox items from the server: in the colour of whoever caused them
+    // (green farmer, orange buyer, blue logistics), else by their kind.
+    final sender = n.senderRole;
+    if (sender != null) {
+      final style = ChatRoleStyle.ofRole(sender);
+      return (icon: style.icon, color: style.color);
+    }
     final kind = n.kind;
     if (kind != null && kind.isNotEmpty) {
       if (kind.endsWith('cancelled') || kind.endsWith('declined') || kind.endsWith('withdrawn') ||
@@ -305,7 +313,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final canOpen = widget.canOpenAlerts && (notification.opensOrders || notification.opensListing);
 
     return Material(
-      color: isUnread ? Colors.white : Colors.white.withValues(alpha: 0.7),
+      color: isUnread ? AppColors.surface : AppColors.surface.withValues(alpha: 0.7),
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -324,11 +332,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             children: [
               Container(
                 padding: const EdgeInsets.all(10),
+                // Read items keep a soft tint of the colour, so who it came
+                // from still shows.
                 decoration: BoxDecoration(
-                  color: isUnread ? style.color : Colors.grey.shade100,
+                  color: isUnread ? style.color : style.color.withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(style.icon, color: isUnread ? Colors.white : Colors.grey.shade600, size: 20),
+                child: Icon(style.icon, color: isUnread ? Colors.white : style.color, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -344,7 +354,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
-                              color: isUnread ? Colors.black87 : Colors.grey.shade800,
+                              color: isUnread ? AppColors.text : AppColors.ink(Colors.grey.shade800),
                             ),
                           ),
                         ),
@@ -353,7 +363,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           TrText(
                             time,
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 12,
                               color: isUnread ? _palette.dark : Colors.grey,
                               fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
                             ),
@@ -366,7 +376,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       notification.message,
                       style: TextStyle(
                         fontSize: 12,
-                        color: isUnread ? Colors.black87 : Colors.grey.shade700,
+                        color: isUnread ? AppColors.text : AppColors.ink(Colors.grey.shade700),
                         height: 1.3,
                       ),
                     ),

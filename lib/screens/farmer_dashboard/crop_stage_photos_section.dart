@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:farmm/theme/app_theme.dart';
 
 import 'package:flutter/material.dart';
 import '../../utils/stable_network_image.dart';
@@ -138,7 +139,7 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+            style: TextButton.styleFrom(foregroundColor: AppColors.ink(Colors.red.shade700)),
             onPressed: () => Navigator.pop(ctx, true),
             child: const TrText('Delete'),
           ),
@@ -189,7 +190,7 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
           const SizedBox(height: 4),
           TrText(
             'Show buyers how this crop is doing: land preparation, planting, growing, harvest and packing.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
           ),
           const SizedBox(height: 14),
           ..._buildBody(cropId),
@@ -233,7 +234,7 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
               child: TrText(
                 'Showing the last loaded photos. {error}',
                 values: {'error': _error},
-                style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
               ),
             ),
             TextButton(onPressed: _loading ? null : _load, child: const TrText('Retry')),
@@ -310,7 +311,7 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
             date ?? 'No date',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
           ),
         ],
       ),
@@ -327,7 +328,7 @@ class _StagePhotoImage extends StatelessWidget {
 
   Widget _placeholder(IconData icon, String text) {
     return Container(
-      color: kSheetGreenLight,
+      color: AppColors.pale(kSheetGreenLight),
       alignment: Alignment.center,
       padding: const EdgeInsets.all(8),
       child: FittedBox(
@@ -354,7 +355,7 @@ class _StagePhotoImage extends StatelessWidget {
       loadingBuilder: (context, child, progress) {
         if (progress == null) return child;
         return Container(
-          color: kSheetGreenLight,
+          color: AppColors.pale(kSheetGreenLight),
           alignment: Alignment.center,
           child: const SizedBox(
             width: 22,
@@ -412,7 +413,7 @@ class _PhotoViewerDialog extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   TrText(date == null ? 'Date not recorded' : 'Taken {date}', values: {'date': date},
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                      style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
                   if (photo.caption != null) ...[
                     const SizedBox(height: 8),
                     TrText(photo.caption!, style: const TextStyle(fontSize: 13)),
@@ -421,7 +422,7 @@ class _PhotoViewerDialog extends StatelessWidget {
                     const SizedBox(height: 8),
                     TrText(
                       'This photo can\'t be deleted from the app because the server did not send its id.',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                      style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
                     ),
                   ],
                 ],
@@ -434,7 +435,7 @@ class _PhotoViewerDialog extends StatelessWidget {
               children: [
                 if (photo.canDelete)
                   TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+                    style: TextButton.styleFrom(foregroundColor: AppColors.ink(Colors.red.shade700)),
                     onPressed: () => Navigator.pop(context, true),
                     icon: const Icon(Icons.delete_outline),
                     label: const TrText('Delete'),
@@ -596,7 +597,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                       File(_localPath!),
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stack) => Container(
-                        color: kSheetGreenLight,
+                        color: AppColors.pale(kSheetGreenLight),
                         alignment: Alignment.center,
                         child: const TrText('Preview not available', style: TextStyle(color: kSheetGreenDark)),
                       ),
@@ -608,7 +609,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                   height: 110,
                   width: double.infinity,
                   decoration: BoxDecoration(
-                    color: kSheetGreenLight,
+                    color: AppColors.pale(kSheetGreenLight),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: kSheetGreen.withValues(alpha: 0.5)),
                   ),

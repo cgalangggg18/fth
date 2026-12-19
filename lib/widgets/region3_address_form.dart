@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../localization/app_phrases.dart';
 import '../services/region3_address_service.dart';
 
@@ -141,7 +142,7 @@ class Region3AddressFields extends StatelessWidget {
         hintText: hint == null ? null : context.tr(hint),
         prefixIcon: Icon(icon, color: enabled ? accent : Colors.grey),
         filled: !enabled,
-        fillColor: enabled ? null : Colors.grey.shade100,
+        fillColor: enabled ? null : AppColors.pale(Colors.grey.shade100),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       );
 

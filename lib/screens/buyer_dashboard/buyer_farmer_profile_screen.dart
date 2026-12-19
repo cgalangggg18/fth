@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../utils/stable_network_image.dart';
 import 'package:provider/provider.dart';
 import '../../models/buyer_farmer_profile.dart';
@@ -169,11 +170,11 @@ class _BuyerFarmerProfileScreenState extends State<BuyerFarmerProfileScreen> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F7F8),
+      backgroundColor: AppColors.page,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
-        surfaceTintColor: Colors.white,
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.text,
+        surfaceTintColor: AppColors.surface,
         elevation: 0,
         title: const TrText('Farmer profile', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         actions: [
@@ -197,9 +198,9 @@ class _BuyerFarmerProfileScreenState extends State<BuyerFarmerProfileScreen> {
           ),
         ],
         bottom: _loading && profile != null
-            ? const PreferredSize(
+            ? PreferredSize(
                 preferredSize: Size.fromHeight(2),
-                child: LinearProgressIndicator(minHeight: 2, color: BuyerColors.orange, backgroundColor: BuyerColors.cream),
+                child: LinearProgressIndicator(minHeight: 2, color: BuyerColors.orange, backgroundColor: AppColors.pale(BuyerColors.cream)),
               )
             : null,
       ),
@@ -269,7 +270,7 @@ class _ProfileBody extends StatelessWidget {
               if (listings.isNotEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(color: BuyerColors.cream, borderRadius: BorderRadius.circular(10)),
+                  decoration: BoxDecoration(color: AppColors.pale(BuyerColors.cream), borderRadius: BorderRadius.circular(10)),
                   child: TrText(
                     '${listings.length}',
                     style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold),
@@ -319,7 +320,7 @@ class _Header extends StatelessWidget {
     final cover = profile.coverPhotoUrl;
 
     return Container(
-      color: Colors.white,
+      color: AppColors.surface,
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -449,13 +450,13 @@ class _Line extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 16, color: Colors.grey[600])),
+        Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 16, color: AppColors.ink(Colors.grey.shade600))),
         const SizedBox(width: 6),
         Expanded(
           child: TrText(
             text,
             style: TextStyle(
-              color: muted ? Colors.grey[500] : Colors.grey[800],
+              color: muted ? Colors.grey[500] : AppColors.ink(Colors.grey.shade800),
               fontStyle: muted ? FontStyle.italic : FontStyle.normal,
               fontSize: 13.5,
             ),
@@ -510,7 +511,7 @@ class _Stat extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
       decoration: BoxDecoration(
-        color: BuyerColors.cream,
+        color: AppColors.pale(BuyerColors.cream),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: BuyerColors.creamBorder),
       ),
@@ -525,7 +526,7 @@ class _Stat extends StatelessWidget {
           // One line that shrinks, instead of breaking a word at large text.
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: TrText(label, maxLines: 1, style: TextStyle(color: Colors.grey[700], fontSize: 12)),
+            child: TrText(label, maxLines: 1, style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 12)),
           ),
         ],
       ),
@@ -544,7 +545,7 @@ class _FarmsCard extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFFEDEEF0)),
       ),
@@ -653,7 +654,7 @@ class _EmptyCrops extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
       child: Column(
         children: [
           Icon(Icons.eco_outlined, size: 44, color: Colors.grey[350]),
@@ -667,7 +668,7 @@ class _EmptyCrops extends StatelessWidget {
             TrText(
               'Check back later: new harvests show up here when this farmer lists them.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+              style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5),
             ),
           ],
         ],
@@ -710,7 +711,7 @@ class _CropTile extends StatelessWidget {
         : (crop.availableKg <= 0 ? 'Sold out' : '${BuyerFormat.kg(crop.availableKg)} left');
 
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
@@ -764,7 +765,7 @@ class _CropTile extends StatelessWidget {
                         crop.buyerDescription!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+                        style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5),
                       ),
                     const SizedBox(height: 4),
                     // On sale / Pre-order; shrinks to fit at large text sizes.
@@ -775,7 +776,7 @@ class _CropTile extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: unavailable != null ? Colors.red[700] : Colors.grey[700],
+                        color: unavailable != null ? Colors.red[700] : AppColors.ink(Colors.grey.shade700),
                         fontSize: 12,
                       ),
                     ),

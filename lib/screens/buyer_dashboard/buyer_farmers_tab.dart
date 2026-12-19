@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../services/buyer_saved_farmers.dart';
@@ -220,7 +221,7 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
+      backgroundColor: AppColors.page,
       appBar: buyerAppBar(
         title: 'Farmers',
         subtitle: 'Buy straight from the growers',
@@ -266,10 +267,10 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
         selected: selected,
         onSelected: enabled ? (_) => onTap() : null,
         selectedColor: BuyerColors.orange,
-        backgroundColor: Colors.grey[100],
+        backgroundColor: AppColors.pale(Colors.grey.shade100),
         showCheckmark: false,
         labelStyle: TextStyle(
-          color: selected ? Colors.white : Colors.black87,
+          color: selected ? Colors.white : AppColors.text,
           fontWeight: selected ? FontWeight.bold : FontWeight.normal,
           fontSize: 12.5,
         ),
@@ -280,7 +281,7 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
       ),
       child: Column(
@@ -298,7 +299,7 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
                   ? null
                   : IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close), onPressed: _clearSearch),
               filled: true,
-              fillColor: Colors.grey[100],
+              fillColor: AppColors.pale(Colors.grey.shade100),
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
@@ -427,7 +428,7 @@ class _FarmerCard extends StatelessWidget {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: BuyerColors.creamBorder),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 2))],
@@ -463,7 +464,7 @@ class _FarmerHeader extends StatelessWidget {
     final prominentCrops = group.knownName == null;
 
     return Material(
-      color: BuyerColors.cream,
+      color: AppColors.pale(BuyerColors.cream),
       child: InkWell(
         onTap: group.farmerId == null
             ? null
@@ -514,7 +515,7 @@ class _FarmerHeader extends StatelessWidget {
                           group.summary,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: Colors.grey[800], fontSize: 12.5, fontWeight: FontWeight.w600),
+                          style: TextStyle(color: AppColors.ink(Colors.grey.shade800), fontSize: 12.5, fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),
@@ -558,7 +559,7 @@ class _GroupAvatar extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: Colors.white,
+        color: AppColors.surface,
         border: Border.all(color: BuyerColors.creamBorder),
       ),
       child: group.isOther
@@ -586,7 +587,7 @@ class _IconLine extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 1),
-          child: Icon(icon, size: 14, color: Colors.grey[600]),
+          child: Icon(icon, size: 14, color: AppColors.ink(Colors.grey.shade600)),
         ),
         const SizedBox(width: 4),
         Expanded(
@@ -595,7 +596,7 @@ class _IconLine extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: muted ? Colors.grey[500] : Colors.grey[700],
+              color: muted ? Colors.grey[500] : AppColors.ink(Colors.grey.shade700),
               fontStyle: muted ? FontStyle.italic : FontStyle.normal,
               fontSize: 12.5,
             ),
@@ -623,7 +624,7 @@ class _CropTypeChips extends StatelessWidget {
     Widget chip(String text) => Container(
           padding: EdgeInsets.symmetric(horizontal: prominent ? 10 : 8, vertical: prominent ? 5 : 3),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: prominent ? BuyerColors.orange.withValues(alpha: 0.45) : BuyerColors.creamBorder,
@@ -636,7 +637,7 @@ class _CropTypeChips extends StatelessWidget {
             style: TextStyle(
               fontSize: prominent ? 13.5 : 12,
               fontWeight: prominent ? FontWeight.w600 : FontWeight.w500,
-              color: prominent ? Colors.black87 : Colors.grey[800],
+              color: prominent ? AppColors.text : AppColors.ink(Colors.grey.shade800),
             ),
           ),
         );
@@ -720,7 +721,7 @@ class _RestingSavedFarmers extends StatelessWidget {
           farmerIds.length == 1
               ? 'This farmer stays saved. You can still message them or see their profile.'
               : 'These farmers stay saved. You can still message them or see their profile.',
-          style: TextStyle(color: Colors.grey[700], fontSize: 12.5),
+          style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 12.5),
         ),
         for (final id in farmerIds) ...[
           const SizedBox(height: 10),
@@ -742,7 +743,7 @@ class _RestingFarmerCard extends StatelessWidget {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: BuyerColors.creamBorder),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 2))],
@@ -751,7 +752,7 @@ class _RestingFarmerCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Material(
-            color: BuyerColors.cream,
+            color: AppColors.pale(BuyerColors.cream),
             child: InkWell(
               onTap: openProfile,
               child: Padding(
@@ -763,7 +764,7 @@ class _RestingFarmerCard extends StatelessWidget {
                       height: 44,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: Colors.white,
+                        color: AppColors.surface,
                         border: Border.all(color: BuyerColors.creamBorder),
                       ),
                       child: const Icon(Icons.person_outline, color: BuyerColors.orange),
@@ -842,7 +843,7 @@ class _CropTile extends StatelessWidget {
     final unavailable = CartProvider.unavailableLabel(crop);
 
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
@@ -870,7 +871,7 @@ class _CropTile extends StatelessWidget {
                       description,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                      style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
                     ),
                   const SizedBox(height: 6),
                   // On sale / Pre-order; shrinks to fit at large text sizes.
@@ -899,7 +900,7 @@ class _CropTile extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: unavailable != null ? Colors.red[700] : Colors.grey[600],
+                            color: unavailable != null ? Colors.red[700] : AppColors.ink(Colors.grey.shade600),
                             fontSize: 12,
                           ),
                         ),

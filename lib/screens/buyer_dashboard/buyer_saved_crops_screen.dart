@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../services/buyer_saved_listings.dart';
 import '../../services/crop_service.dart';
 import 'crop_details_screen.dart';
@@ -38,12 +39,12 @@ class _SavedCropsScreenState extends State<SavedCropsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: BuyerColors.cream,
+      backgroundColor: AppColors.pale(BuyerColors.cream),
       appBar: AppBar(
         title: const TrText('Saved crops'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
-        surfaceTintColor: Colors.white,
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.text,
+        surfaceTintColor: AppColors.surface,
         elevation: 0,
       ),
       body: ListenableBuilder(
@@ -126,7 +127,7 @@ class _SavedCropTile extends StatelessWidget {
                   children: [
                     TrText(crop.buyerDisplayName, style: const TextStyle(fontWeight: FontWeight.bold)),
                     if (seller.isNotEmpty)
-                      TrText(seller, style: TextStyle(color: Colors.grey[700], fontSize: 12.5)),
+                      TrText(seller, style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 12.5)),
                     const SizedBox(height: 4),
                     SaleStatusBadge(crop: crop, compact: true),
                     const SizedBox(height: 4),

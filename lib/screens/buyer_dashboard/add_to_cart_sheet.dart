@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -134,7 +135,7 @@ Future<void> showAddToCartSheet(BuildContext context, CropData listing, {double?
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (_) => _AddToCartSheet(crop: crop, initialKg: initialKg),
   );
@@ -296,14 +297,14 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                           description,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: Colors.grey[800], fontSize: 13.5),
+                          style: TextStyle(color: AppColors.ink(Colors.grey.shade800), fontSize: 13.5),
                         ),
                       if (seller != null)
                         TrText(
                           seller,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+                          style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5),
                         ),
                       TrText(
                         BuyerFormat.pricePerKg(crop.price),
@@ -328,7 +329,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: BuyerColors.cream,
+                  color: AppColors.pale(BuyerColors.cream),
                   border: Border.all(color: BuyerColors.creamBorder),
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -382,7 +383,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
             TrText(
               'Available: ${BuyerFormat.kg(_max)}'
               '${_inCart > 0 ? '   •   In your cart: ${BuyerFormat.kg(_inCart)}' : ''}',
-              style: TextStyle(color: Colors.grey[700], fontSize: 13),
+              style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 13),
             ),
             if (_cappedFromKg != null)
               Container(
@@ -390,7 +391,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                 margin: const EdgeInsets.only(top: 8),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: BuyerColors.cream,
+                  color: AppColors.pale(BuyerColors.cream),
                   border: Border.all(color: BuyerColors.creamBorder),
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -450,7 +451,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
             const SizedBox(height: 4),
             TrText(
               'Based on the farmer\'s listed price. The server confirms the final amount when you place the order.',
-              style: TextStyle(color: Colors.grey[600], fontSize: 12),
+              style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
             ),
             const SizedBox(height: 16),
             // A minimum (not fixed) height, so large text can wrap to two lines.

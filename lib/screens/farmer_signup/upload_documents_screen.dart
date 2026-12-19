@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -139,7 +140,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         elevation: 0,
         // Photos are saved in the sign-up as soon as they are taken, so
         // Back needs no question here.
@@ -181,7 +182,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 margin: const EdgeInsets.only(bottom: 20),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(
-                  color: Colors.green.shade50,
+                  color: AppColors.pale(Colors.green.shade50),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: Colors.green.shade200),
                 ),
@@ -241,7 +242,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: provider.model.isVerified ? Colors.green.shade50 : Colors.blue.shade50,
+                color: provider.model.isVerified ? Colors.green.shade50 : AppColors.pale(Colors.blue.shade50),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
@@ -321,7 +322,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.black87), maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.text), maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 8),
         Expanded(
           child: Stack(
@@ -331,7 +332,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 child: Container(
                   width: double.infinity,
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: isUploaded ? const Color(0xFF4CAF50) : Colors.grey.shade300, width: isUploaded ? 2 : 1),
                   ),
@@ -371,9 +372,9 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                     child: GestureDetector(
                       onTap: onPick,
                       child: CircleAvatar(
-                        radius: 12,
+                        radius: 16,
                         backgroundColor: const Color(0xFF4CAF50).withValues(alpha: 0.9),
-                        child: const Icon(Icons.sync, size: 14, color: Colors.white),
+                        child: const Icon(Icons.sync, size: 18, color: Colors.white),
                       ),
                     ),
                   ),
@@ -384,7 +385,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                   right: 4,
                   child: Container(
                     padding: const EdgeInsets.all(2),
-                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                    decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
                     child: const Icon(Icons.verified, size: 18, color: Color(0xFF4CAF50)),
                   ),
                 ),

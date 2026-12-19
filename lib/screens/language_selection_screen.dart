@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../localization/app_localizations.dart';
 import '../providers/locale_provider.dart';
@@ -152,7 +153,7 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected ? const Color(0xFF4CAF50) : Colors.grey.shade300,
@@ -175,7 +176,7 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                 color: iconBg,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(icon, color: Colors.black87),
+              child: Icon(icon, color: AppColors.text),
             ),
             const SizedBox(width: 16),
             Expanded(

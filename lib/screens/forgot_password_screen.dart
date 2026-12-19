@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../localization/app_localizations.dart';
@@ -222,9 +223,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       hasUnsavedInput: () => _step == _Step.password,
       color: darkGreen,
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         appBar: AppBar(
-          backgroundColor: Colors.white,
+          backgroundColor: AppColors.surface,
           elevation: 0,
           leading: IconButton(
             tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -357,7 +358,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             style: const TextStyle(color: darkGreen, fontSize: 20, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          Text(body, style: const TextStyle(color: Colors.black87, fontSize: 14, height: 1.4)),
+          Text(body, style: TextStyle(color: AppColors.text, fontSize: 14, height: 1.4)),
         ],
       ),
     );
@@ -381,7 +382,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       children: [
         Text(
           label,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.text),
         ),
         const SizedBox(height: 8),
         TextField(
@@ -435,7 +436,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       padding: const EdgeInsets.all(12),
       margin: const EdgeInsets.only(bottom: 20),
       decoration: BoxDecoration(
-        color: Colors.red.shade50,
+        color: AppColors.pale(Colors.red.shade50),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.red.shade200),
       ),

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../widgets/region3_address_form.dart';
@@ -149,10 +150,10 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
+            // The phone's light or dark scheme, in the buyer orange.
+            colorScheme: Theme.of(context).colorScheme.copyWith(
               primary: primaryOrange,
               onPrimary: Colors.white,
-              onSurface: Colors.black87,
             ),
           ),
           child: child!,
@@ -454,9 +455,9 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       leaveLabel: 'Leave',
       color: primaryOrange,
       child: Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
@@ -573,8 +574,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                         if (val != null) setState(() => _sameAsPersonalAddress = val);
                       },
                     ),
-                    const Expanded(
-                      child: Text('Business address is same as personal address', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87)),
+                    Expanded(
+                      child: Text('Business address is same as personal address', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.text)),
                     ),
                   ],
                 ),
@@ -617,7 +618,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   padding: const EdgeInsets.all(12),
                   margin: const EdgeInsets.only(bottom: 20),
                   decoration: BoxDecoration(
-                    color: Colors.red.shade50,
+                    color: AppColors.pale(Colors.red.shade50),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.red.shade200),
                   ),
@@ -694,7 +695,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
+          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.text)),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
@@ -844,7 +845,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
+          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.text)),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
@@ -879,7 +880,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
+          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.text)),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
@@ -927,7 +928,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               hintText: hint,
               hintStyle: TextStyle(color: Colors.grey.shade400),
               filled: !enabled,
-              fillColor: enabled ? null : Colors.grey.shade100,
+              fillColor: enabled ? null : AppColors.pale(Colors.grey.shade100),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
               enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
             ),
@@ -943,7 +944,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.black87), maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.text), maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 8),
         Expanded(
           child: GestureDetector(
@@ -951,7 +952,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
             child: Container(
               width: double.infinity,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.surface,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: isUploaded ? primaryOrange : Colors.grey.shade300, width: isUploaded ? 2 : 1),
               ),

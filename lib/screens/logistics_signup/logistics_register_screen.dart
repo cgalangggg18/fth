@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../../localization/app_phrases.dart';
@@ -363,7 +364,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
           children: [
             TrText(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 4),
-            TrText(subtitle, style: TextStyle(fontSize: 13.5, color: Colors.grey.shade700)),
+            TrText(subtitle, style: TextStyle(fontSize: 13.5, color: AppColors.ink(Colors.grey.shade700))),
           ],
         ),
       );
@@ -441,7 +442,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
             decoration: BoxDecoration(
-              color: selected ? _blue : Colors.white,
+              color: selected ? _blue : AppColors.surface,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: selected ? _blue : Colors.grey.shade300),
             ),
@@ -452,7 +453,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
                 TrText(
                   label,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontWeight: FontWeight.bold, color: selected ? Colors.white : Colors.black87),
+                  style: TextStyle(fontWeight: FontWeight.bold, color: selected ? Colors.white : AppColors.text),
                 ),
               ],
             ),
@@ -478,7 +479,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             margin: const EdgeInsets.only(bottom: 14),
-            decoration: BoxDecoration(color: _lightBlue, borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: AppColors.pale(_lightBlue), borderRadius: BorderRadius.circular(12)),
             child: const TrText(
               'Your name and mobile number are used as the business name and phone, and your address as the business address.',
               style: TextStyle(fontSize: 13, color: _blue),
@@ -511,7 +512,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
     }
     return [
       _title('Addresses', 'Pick from the Region III list. Deliveries are priced from the map point of each barangay.'),
-      const TrText('YOUR ADDRESS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black54, letterSpacing: 0.8)),
+      TrText('YOUR ADDRESS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted, letterSpacing: 0.8)),
       const SizedBox(height: 10),
       Region3AddressFields(form: _home, catalogue: catalogue, accent: _blue, onChanged: () => setState(() {})),
       if (_isCompany) ...[
@@ -524,7 +525,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
         ),
         if (!_sameAddress) ...[
           const SizedBox(height: 8),
-          const TrText('COMPANY ADDRESS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black54, letterSpacing: 0.8)),
+          TrText('COMPANY ADDRESS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted, letterSpacing: 0.8)),
           const SizedBox(height: 10),
           Region3AddressFields(form: _companyAddress, catalogue: catalogue, accent: _blue, onChanged: () => setState(() {})),
         ],
@@ -564,7 +565,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
             child: ListTile(
               onTap: _submitting ? null : () => _pickDoc(i),
               leading: _docPaths[i] == null
-                  ? const CircleAvatar(backgroundColor: _lightBlue, child: Icon(Icons.add_a_photo_outlined, color: _blue))
+                  ? CircleAvatar(backgroundColor: AppColors.pale(_lightBlue), child: Icon(Icons.add_a_photo_outlined, color: _blue))
                   : ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: SizedBox(
@@ -603,9 +604,9 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
       leaveLabel: 'Leave',
       color: _blue,
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         appBar: AppBar(
-          backgroundColor: Colors.white,
+          backgroundColor: AppColors.surface,
           elevation: 0,
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
@@ -649,8 +650,8 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
                   Container(
                     margin: const EdgeInsets.only(top: 6, bottom: 10),
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(12)),
-                    child: TrText(_error!, style: TextStyle(color: Colors.red.shade800)),
+                    decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
+                    child: TrText(_error!, style: TextStyle(color: AppColors.ink(Colors.red.shade800))),
                   ),
                 const SizedBox(height: 10),
                 ElevatedButton(

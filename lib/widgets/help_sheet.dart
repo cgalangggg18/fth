@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../localization/app_phrases.dart';
+import 'first_time_guide.dart';
+export 'first_time_guide.dart' show GuideRole, FirstTimeGuide;
 
 /// One help page: a title and a few short steps in plain words.
 class HelpTopic {
@@ -119,7 +122,7 @@ Future<void> showHelpSheet(
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
@@ -198,12 +201,12 @@ class _HelpSheet extends StatelessWidget {
                       width: double.infinity,
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: _lightBg,
+                        color: AppColors.pale(_lightBg),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const TrText(
+                      child: TrText(
                         helpContactLine,
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.black87),
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.text),
                       ),
                     ),
                   ],
@@ -241,7 +244,7 @@ class _HelpSheet extends StatelessWidget {
             width: 28,
             height: 28,
             alignment: Alignment.center,
-            decoration: BoxDecoration(color: _lightBg, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: AppColors.pale(_lightBg), shape: BoxShape.circle),
             // The number keeps its size so it always fits inside the circle.
             child: TrText(
               '$number',
@@ -255,8 +258,236 @@ class _HelpSheet extends StatelessWidget {
               padding: const EdgeInsets.only(top: 3),
               child: TrText(
                 text,
-                style: const TextStyle(fontSize: 16, height: 1.4, color: Colors.black87),
+                style: TextStyle(fontSize: 16, height: 1.4, color: AppColors.text),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// --- Help screen: "How do I…?" per role ------------------------------------
+
+/// The questions on each role's Help screen. Each answer is a few short
+/// steps; tap a question to open it.
+const Map<GuideRole, List<HelpTopic>> helpQuestions = {
+  GuideRole.farmer: [
+    HelpTopic(title: 'How do I answer an order?', steps: [
+      'Open Orders. New orders that need your answer are under "New".',
+      'Check the crop, the kilos and the buyer on the order card.',
+      'Tap Accept and choose the delivery date. For a pre-order you can only choose a day within the harvest days.',
+      'Or tap Decline and choose a reason. The buyer is told right away.',
+      'An order nobody answers is cancelled after a while, so answer soon.',
+    ]),
+    HelpTopic(title: 'How do I put a crop up for buyers?', steps: [
+      'Open Crops and add your crop.',
+      'Set its harvest dates, so buyers see whether it is Ready or still Growing.',
+      'Set the price per kilo and how many kilos you can sell, then publish it so buyers can see it.',
+      'Keep the stock up to date. Buyers can\'t order a crop that is sold out.',
+    ]),
+    HelpTopic(title: 'How does delivery work?', steps: [
+      'After you accept, a delivery company chooses the order. Its name shows on the order card.',
+      'The company picks up the crop at your farm and brings it to the buyer on the delivery date.',
+      'Open the order to see its history: accepted, delivery company chosen, picked up, arrived.',
+    ]),
+    HelpTopic(title: 'When do I get paid?', steps: [
+      'The buyer pays with GCash in the app after the order arrives.',
+      'Your share then shows in Profile, under "Payouts & GCash number". The Payouts card on Home shows what is on its way.',
+      'Set your GCash number there, so the money reaches you.',
+    ]),
+    HelpTopic(title: 'How do I find an old order?', steps: [
+      'Open Orders and type in the search box: an order number, a crop or the buyer\'s name.',
+      'Tap the calendar button to show only orders placed on some days. Tap the x on the dates to show all again.',
+    ]),
+    HelpTopic(title: 'How do I chat with a buyer or a delivery company?', steps: [
+      'Open Messages, or tap "Message buyer" on an order card.',
+      'Tap the name at the top of a chat to see the person\'s profile.',
+      'The colour tells you who they are: green for farmers, orange for buyers, blue for delivery companies.',
+    ]),
+  ],
+  GuideRole.buyer: [
+    HelpTopic(title: 'How do I order a crop?', steps: [
+      'Open Browse and tap a crop to see its price, harvest date and farmer.',
+      'Tap "Add to cart" and choose how many kilos.',
+      'Open the cart, check the delivery fee and place your order.',
+      'The farmer then accepts or declines. You get a notification either way.',
+    ]),
+    HelpTopic(title: 'What is a pre-order?', steps: [
+      'A pre-order is for a crop that is not harvested yet.',
+      'When the farmer accepts, they choose a delivery date within the harvest days.',
+    ]),
+    HelpTopic(title: 'How does delivery work?', steps: [
+      'After the farmer accepts, a delivery company chooses your order. Its name shows on the order.',
+      'If no company chooses it, you can keep waiting or cancel for free.',
+      'The company brings the crop to your business address on the delivery date.',
+    ]),
+    HelpTopic(title: 'How do I pay?', steps: [
+      'When your order arrives, the driver takes a photo. You can see it on the order.',
+      'Tap Pay on the order and pay with GCash.',
+      'Pay within 24 hours of arrival to avoid a Strike.',
+    ]),
+    HelpTopic(title: 'What is a Strike?', steps: [
+      'A Strike is a mark on your account, for example for paying more than 24 hours after arrival.',
+      'Farmers can see your Strikes and finished orders when they answer your order.',
+      'You can see your Strikes in Profile.',
+    ]),
+    HelpTopic(title: 'Something is wrong with my order', steps: [
+      'Open the order and tap "Report a problem". Say what is wrong.',
+      'You can also message the farmer or the delivery company from the order.',
+    ]),
+    HelpTopic(title: 'How do I find an old order?', steps: [
+      'Open Orders and type in the search box: an order number, a crop, a farmer or a delivery company.',
+      'Tap the calendar button to show only orders placed on some days. Tap the x on the dates to show all again.',
+    ]),
+  ],
+  GuideRole.logistics: [
+    HelpTopic(title: 'How do I take a delivery?', steps: [
+      'Open deliveries are orders a farmer accepted that no company has taken yet.',
+      'Tap "Choose this delivery" on the ones your company can carry.',
+    ]),
+    HelpTopic(title: 'How do I plan a trip?', steps: [
+      'Tick the deliveries waiting for a trip, in the order you will drop them off.',
+      'Tap "Plan a trip", choose a driver and a vehicle and, if you like, an arrival time.',
+      'Every trip needs a driver. Add your drivers and vehicles in Vehicles first.',
+    ]),
+    HelpTopic(title: 'What do I do at the farm and at the buyer?', steps: [
+      'At the farm, tap "Picked up at the farm" when the crop is on the truck.',
+      'At the buyer, tap "Arrived at the buyer" and take a photo. The buyer then pays in the app.',
+      'Trips move by themselves: In transit after the first pickup, Completed when every delivery has arrived.',
+    ]),
+    HelpTopic(title: 'Can I give a delivery back?', steps: [
+      'Yes, for free until the day before its pickup date.',
+      'Later than that adds a Strike to your company.',
+    ]),
+    HelpTopic(title: 'When does my company get paid?', steps: [
+      'After the buyer pays, your company\'s share shows in Profile, under Payouts.',
+      'Set your company\'s GCash number there, so the money reaches you.',
+    ]),
+    HelpTopic(title: 'How do I find a delivery?', steps: [
+      'On Deliveries, type in the search box: an order number, a crop or a town.',
+      'Tap the calendar button to show only deliveries on some days. Tap the x on the dates to show all again.',
+    ]),
+  ],
+};
+
+/// The same for every role.
+const List<HelpTopic> _sharedQuestions = [
+  HelpTopic(title: 'What if I have no signal?', steps: [
+    'The app shows the lists you last saw, with a grey "Offline" bar at the bottom.',
+    'A chat message that could not be sent stays in the chat with Retry, even after you leave the chat.',
+    'When the signal is back, pull the screen down to load the newest information.',
+  ]),
+  HelpTopic(title: 'How do I change the language or text size?', steps: [
+    'Open Profile and tap Language, or Font size.',
+    'Choose English, Filipino or Kapampangan, and the text size you like.',
+  ]),
+];
+
+/// Opens the Help screen for [role].
+Future<void> showHelpCenter(BuildContext context, GuideRole role) {
+  return Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HelpCenterScreen(role: role)));
+}
+
+/// "How do I…?" questions for one role, with the first-time guide again
+/// at the top.
+class HelpCenterScreen extends StatelessWidget {
+  final GuideRole role;
+
+  const HelpCenterScreen({super.key, required this.role});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FirstTimeGuide.colorsOf(role);
+    final questions = [...helpQuestions[role]!, ..._sharedQuestions];
+    return Scaffold(
+      backgroundColor: AppColors.page,
+      appBar: AppBar(
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.text,
+        elevation: 0,
+        title: const TrText('Help', style: TextStyle(fontWeight: FontWeight.bold)),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        children: [
+          OutlinedButton.icon(
+            onPressed: () => FirstTimeGuide.show(context, role),
+            icon: Icon(Icons.slideshow_rounded, color: colors.dark),
+            label: TrText(
+              'Show the first-time guide again',
+              style: TextStyle(color: colors.dark, fontWeight: FontWeight.bold, fontSize: 15),
+            ),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+              side: BorderSide(color: colors.dark),
+              backgroundColor: AppColors.surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+          ),
+          const SizedBox(height: 20),
+          TrText(
+            'HOW DO I…?',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: colors.dark, letterSpacing: 0.8),
+          ),
+          const SizedBox(height: 8),
+          for (final q in questions)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: Theme(
+                  // No lines above and below an opened question.
+                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    iconColor: colors.dark,
+                    collapsedIconColor: colors.dark,
+                    title: TrText(
+                      q.title,
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.text),
+                    ),
+                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (int i = 0; i < q.steps.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 26,
+                                height: 26,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(color: colors.light, shape: BoxShape.circle),
+                                child: Text(
+                                  '${i + 1}',
+                                  textScaler: TextScaler.noScaling,
+                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: colors.dark),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TrText(q.steps[i], style: TextStyle(fontSize: 15, height: 1.4, color: AppColors.text)),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: colors.light, borderRadius: BorderRadius.circular(12)),
+            child: TrText(
+              helpContactLine,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.text),
             ),
           ),
         ],

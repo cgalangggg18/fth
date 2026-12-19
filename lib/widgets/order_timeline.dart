@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import '../localization/app_phrases.dart';
 import '../models/order_history.dart';
@@ -24,7 +25,7 @@ class OrderTimeline extends StatelessWidget {
         childrenPadding: const EdgeInsets.only(bottom: 6),
         dense: true,
         iconColor: accent,
-        collapsedIconColor: Colors.black45,
+        collapsedIconColor: AppColors.textFaint,
         leading: Icon(Icons.timeline, color: accent, size: 20),
         title: TrText(
           'Order history ({count})',
@@ -39,7 +40,7 @@ class OrderTimeline extends StatelessWidget {
   }
 
   Widget _row(BuildContext context, OrderHistoryStep step, {required bool last}) {
-    final color = step.isStop ? Colors.red.shade600 : (last ? accent : Colors.black45);
+    final color = step.isStop ? Colors.red.shade600 : (last ? accent : AppColors.textFaint);
     final by = step.byLabel;
     return IntrinsicHeight(
       child: Row(
@@ -64,12 +65,12 @@ class OrderTimeline extends StatelessWidget {
                 children: [
                   Text(
                     [context.tr(step.label), if (by.isNotEmpty) context.tr(by)].join(' '),
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: step.isStop ? Colors.red.shade700 : Colors.black87),
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: step.isStop ? Colors.red.shade700 : AppColors.text),
                   ),
                   if (step.at != null)
-                    Text(_when.format(step.at!), style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
+                    Text(_when.format(step.at!), style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
                   if (step.note != null)
-                    Text(step.note!, style: const TextStyle(fontSize: 11.5, color: Colors.black54, fontStyle: FontStyle.italic)),
+                    Text(step.note!, style: TextStyle(fontSize: 11.5, color: AppColors.textMuted, fontStyle: FontStyle.italic)),
                 ],
               ),
             ),

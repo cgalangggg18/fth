@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../models/conversation_models.dart';
 import '../../services/conversation_inbox.dart';
 import '../../services/conversation_service.dart';
+import '../../services/unsent_messages.dart';
 import 'chat_widgets.dart';
 import 'farmer_auto_reply.dart';
 import '../../localization/app_phrases.dart';
@@ -83,10 +85,14 @@ class _Outgoing {
   final String body;
   final List<ChatPhoto> photos;
 
-  /// Why it failed, or null while it is being sent.
+  /// Why it failed, or null while it is being sent. Empty for a message
+  /// kept on the phone from an earlier visit.
   String? error;
 
-  _Outgoing({required this.body, required this.photos});
+  _Outgoing({required this.body, required this.photos, this.error});
+
+  /// Kept on the phone when it fails: text only (photos are too big).
+  bool get canKeep => photos.isEmpty && body.trim().isNotEmpty;
 }
 
 /// The line between two days in the message list.
@@ -161,7 +167,47 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     WidgetsBinding.instance.addObserver(this);
     _loadAll();
     _loadSavedAutoReplies();
+    _loadUnsent();
+    _text.addListener(_draftChanged);
   }
+
+  // --- Unsent text kept on the phone (weak signal) ---
+
+  Timer? _draftTimer;
+
+  /// Messages that failed on an earlier visit, and the unsent typed text.
+  Future<void> _loadUnsent() async {
+    final failed = await UnsentMessages.failed(widget.myUserId, _id);
+    final draft = await UnsentMessages.draft(widget.myUserId, _id);
+    if (!mounted) return;
+    setState(() {
+      for (final body in failed) {
+        if (!_outgoing.any((o) => o.body == body)) {
+          _outgoing.add(_Outgoing(body: body, photos: const [], error: ''));
+        }
+      }
+    });
+    if (draft.isNotEmpty && _text.text.isEmpty) {
+      _text.value = TextEditingValue(text: draft, selection: TextSelection.collapsed(offset: draft.length));
+    }
+  }
+
+  /// Saves the failed text messages of this chat.
+  void _keepFailed() {
+    unawaited(UnsentMessages.saveFailed(
+      widget.myUserId,
+      _id,
+      [for (final o in _outgoing) if (o.error != null && o.canKeep) o.body],
+    ));
+  }
+
+  /// Saves what is typed, a moment after typing stops.
+  void _draftChanged() {
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 600), _saveDraft);
+  }
+
+  void _saveDraft() => unawaited(UnsentMessages.saveDraft(widget.myUserId, _id, _text.text));
 
   /// Auto-replies shown in this chat before stay where they were.
   Future<void> _loadSavedAutoReplies() async {
@@ -204,6 +250,9 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     WidgetsBinding.instance.removeObserver(this);
     _stopPolling();
     widget.inbox?.chatClosed(_screen ?? this);
+    _draftTimer?.cancel();
+    _text.removeListener(_draftChanged);
+    _saveDraft();
     _text.dispose();
     _scroll.dispose();
     super.dispose();
@@ -355,6 +404,8 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
       _photos.clear();
     });
     _text.clear();
+    _draftTimer?.cancel();
+    _saveDraft();
     _scrollToNewest();
     await _deliver(outgoing);
   }
@@ -383,12 +434,14 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         _add([message]);
         _maybeAutoReply(message);
       });
+      _keepFailed();
     } on ConversationException catch (e) {
       if (!mounted) return;
       setState(() {
         outgoing.error = e.message;
         if (e.messagingUnavailable) _conversation = _conversation.copyWith(blocked: true);
       });
+      _keepFailed();
       _askToLogin(e);
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -579,7 +632,15 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
 
   /// True when something here hasn't reached the server yet: typed text,
   /// picked photos, or a message that is still sending or failed.
-  bool get _hasUnsent => _text.text.trim().isNotEmpty || _photos.isNotEmpty || _outgoing.isNotEmpty;
+  /// Typed text and failed text messages are kept on the phone, so only
+  /// photos and a message still sending need asking (or everything, when
+  /// the account isn't known and nothing can be kept).
+  bool get _hasUnsent {
+    if (widget.myUserId == null || widget.myUserId!.isEmpty) {
+      return _text.text.trim().isNotEmpty || _photos.isNotEmpty || _outgoing.isNotEmpty;
+    }
+    return _photos.isNotEmpty || _outgoing.any((o) => o.error == null || !o.canKeep);
+  }
 
   /// Back with an unsent message: ask before leaving the chat.
   Future<void> _confirmLeave() async {
@@ -610,7 +671,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     final page = AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark,
       child: Scaffold(
-        backgroundColor: const Color(0xFFF8F9FA),
+        backgroundColor: AppColors.page,
         body: LayoutBuilder(
           builder: (context, constraints) => Column(
             children: [
@@ -647,7 +708,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   Widget _buildHeader() {
     final participant = _conversation.participant;
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       elevation: 1,
       child: SafeArea(
         bottom: false,
@@ -659,15 +720,15 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
               Expanded(child: widget.headerBuilder(context, _conversation)),
               PopupMenuButton<_ChatAction>(
                 tooltip: context.tr('More options'),
-                icon: const Icon(Icons.more_vert, color: Colors.black54),
+                icon: Icon(Icons.more_vert, color: AppColors.textMuted),
                 onSelected: _onMenu,
                 itemBuilder: (context) => [
                   if (_conversation.blockedByMe)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: _ChatAction.unblock,
                       child: ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.lock_open, color: Colors.black54),
+                        leading: Icon(Icons.lock_open, color: AppColors.textMuted),
                         title: TrText('Unblock'),
                       ),
                     )
@@ -863,7 +924,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                   child: CircularProgressIndicator(strokeWidth: 1.5, color: _palette.accent),
                 ),
                 const SizedBox(width: 6),
-                TrText('Sending…', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                TrText('Sending…', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
               ],
             ),
           )
@@ -873,15 +934,24 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
             children: [
-              Icon(Icons.error_outline, size: 16, color: Colors.red.shade700),
-              Text(context.trf('Not sent: {error}', {'error': error}), style: TextStyle(fontSize: 12, color: Colors.red.shade700)),
+              Icon(Icons.error_outline, size: 16, color: AppColors.ink(Colors.red.shade700)),
+              if (error.isEmpty)
+                TrText(
+                  'Not sent. Saved on this phone: tap Retry when you have signal.',
+                  style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
+                )
+              else
+                Text(context.trf('Not sent: {error}', {'error': error}), style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700))),
               TextButton(
                 onPressed: _sending || _conversation.blocked ? null : () => _deliver(outgoing),
                 child: TrText('Retry', style: TextStyle(color: _palette.accent, fontWeight: FontWeight.bold)),
               ),
               TextButton(
-                onPressed: () => setState(() => _outgoing.remove(outgoing)),
-                child: TrText('Delete', style: TextStyle(color: Colors.grey.shade700)),
+                onPressed: () {
+                  setState(() => _outgoing.remove(outgoing));
+                  _keepFailed();
+                },
+                child: TrText('Delete', style: TextStyle(color: AppColors.ink(Colors.grey.shade700))),
               ),
             ],
           ),
@@ -901,16 +971,16 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         note = 'You can\'t send messages in this chat right now.';
       }
       return Material(
-        color: Colors.grey.shade100,
+        color: AppColors.pale(Colors.grey.shade100),
         child: SafeArea(
           top: false,
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                Icon(Icons.lock_outline, color: Colors.grey.shade700),
+                Icon(Icons.lock_outline, color: AppColors.ink(Colors.grey.shade700)),
                 const SizedBox(width: 10),
-                Expanded(child: TrText(note, style: TextStyle(fontSize: 13, color: Colors.grey.shade800))),
+                Expanded(child: TrText(note, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade800)))),
               ],
             ),
           ),
@@ -921,7 +991,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     // Fewer lines for the text box when the text is very large.
     final bigText = MediaQuery.textScalerOf(context).scale(14) > 21;
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       elevation: 8,
       child: SafeArea(
         top: false,
@@ -1029,7 +1099,7 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final maxWidth = MediaQuery.sizeOf(context).width * 0.78;
-    final textColor = mine ? Colors.white : Colors.black87;
+    final textColor = mine ? Colors.white : AppColors.text;
     const round = Radius.circular(16);
     const tail = Radius.circular(4);
     return Align(
@@ -1040,7 +1110,7 @@ class _Bubble extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 3),
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
           decoration: BoxDecoration(
-            color: mine ? palette.mine : palette.theirs,
+            color: mine ? palette.mine : AppColors.pale(palette.theirs),
             border: mine ? null : Border.all(color: palette.border),
             borderRadius: BorderRadius.only(
               topLeft: round,
@@ -1061,7 +1131,7 @@ class _Bubble extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 3),
                   child: TrText(
                     time!,
-                    style: TextStyle(fontSize: 12, color: mine ? Colors.white70 : Colors.grey.shade600),
+                    style: TextStyle(fontSize: 12, color: mine ? Colors.white70 : AppColors.ink(Colors.grey.shade600)),
                   ),
                 ),
             ],
@@ -1092,14 +1162,15 @@ class _PhotoPreview extends StatelessWidget {
           top: -6,
           right: -6,
           child: Material(
-            color: Colors.black54,
+            color: AppColors.textMuted,
             shape: const CircleBorder(),
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: onRemove,
+              // Bigger than it looks needed, so the x is easy to hit.
               child: const Padding(
-                padding: EdgeInsets.all(3),
-                child: Icon(Icons.close, size: 16, color: Colors.white),
+                padding: EdgeInsets.all(6),
+                child: Icon(Icons.close, size: 18, color: Colors.white),
               ),
             ),
           ),
@@ -1135,10 +1206,10 @@ class _CenteredNote extends StatelessWidget {
                   TrText(
                     title,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.black87),
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.text),
                   ),
                   const SizedBox(height: 6),
-                  TrText(message, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, height: 1.4)),
+                  TrText(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.ink(Colors.grey.shade600), height: 1.4)),
                   if (action != null) ...[const SizedBox(height: 16), action!],
                 ],
               ),
@@ -1238,7 +1309,7 @@ class _AutoReplyBubble extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: mine ? color.withValues(alpha: 0.08) : const Color(0xFFFFF5E6),
+            color: mine ? color.withValues(alpha: 0.08) : AppColors.pale(Color(0xFFFFF5E6)),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: color.withValues(alpha: 0.4)),
           ),
@@ -1259,7 +1330,7 @@ class _AutoReplyBubble extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              Text(text, style: const TextStyle(fontSize: 14, color: Colors.black87)),
+              Text(text, style: TextStyle(fontSize: 14, color: AppColors.text)),
             ],
           ),
         ),

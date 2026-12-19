@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
@@ -203,7 +204,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
       color: _primaryColor,
       child: Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
@@ -370,7 +371,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
+          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.text)),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
@@ -409,7 +410,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
+          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.text)),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
@@ -457,7 +458,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
               hintText: hint,
               hintStyle: TextStyle(color: Colors.grey.shade400),
               filled: !enabled,
-              fillColor: enabled ? null : Colors.grey.shade100,
+              fillColor: enabled ? null : AppColors.pale(Colors.grey.shade100),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
               enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
             ),

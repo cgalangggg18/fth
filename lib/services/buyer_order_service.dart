@@ -490,8 +490,10 @@ class BuyerOrderService {
   static String _friendlyQuoteError(String text) {
     final lower = text.toLowerCase();
     if (lower.contains('no map pin') || lower.contains('map pin is not valid')) {
-      return 'Delivery can\'t be priced: your business address has no map pin yet. '
-          'Ask the AniHatid team to add the pin to your business address, then try again.';
+      // The server doesn't say which address: the farm's pickup address or
+      // the buyer's business address.
+      return 'Delivery can\'t be priced: the farm\'s pickup address or your business address has no map pin yet. '
+          'Ask the AniHatid team to add the missing pin, then try again.';
     }
     if (lower.contains('road distance')) {
       return 'Delivery can\'t be priced right now (the road distance service is not available). Please try again later.';
@@ -606,7 +608,7 @@ class BuyerOrderService {
       return (
         success: true,
         message: strike
-            ? 'Order withdrawn. Because it was less than 24 hours before the pickup date, a Strike was added to your account.'
+            ? 'Order withdrawn. Because it was less than 24 hours before the delivery date, a Strike was added to your account.'
             : 'Order withdrawn. The farmer was told.',
         order: BuyerOrder.fromJson(decoded),
         strike: strike,

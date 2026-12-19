@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'api_constants.dart';
 import 'api_errors.dart';
+import 'offline_cache.dart' show OfflineCache;
+import 'unsent_messages.dart';
 import 'registration_service.dart';
 
 /// Why a login or account request failed. Screens turn this into a message
@@ -375,7 +377,12 @@ class AuthService {
   /// Forgets the session held in memory (no request is sent) and, unless
   /// [forgetStored] is false, the copy saved on the device.
   static void _clearSession({bool forgetStored = true}) {
-    if (forgetStored) unawaited(_forgetStoredSession());
+    if (forgetStored) {
+      unawaited(_forgetStoredSession());
+      // The saved lists belong to this account.
+      unawaited(OfflineCache.clear());
+      unawaited(UnsentMessages.clear());
+    }
     authenticatedHeaders.remove('Authorization');
     _refreshToken = null;
     isAuthenticated = false;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../utils/stable_network_image.dart';
 import 'package:provider/provider.dart';
 import '../../models/buyer_marketplace_models.dart' show StagePhoto;
@@ -65,15 +66,15 @@ class CropDetailsScreen extends StatelessWidget {
     final sameType = sameTypeListings(crop, CropService.lastMarketplaceListings);
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       body: CustomScrollView(
         slivers: [
           SliverAppBar(
             expandedHeight: 290,
             pinned: true,
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.black87,
-            surfaceTintColor: Colors.white,
+            backgroundColor: AppColors.surface,
+            foregroundColor: AppColors.text,
+            surfaceTintColor: AppColors.surface,
             leading: const Padding(padding: EdgeInsets.all(6), child: _RoundBackButton()),
             actions: [
               Padding(
@@ -127,8 +128,8 @@ class CropDetailsScreen extends StatelessWidget {
                     bottom: -1,
                     child: Container(
                       height: 20,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
                         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
                       ),
                     ),
@@ -238,10 +239,10 @@ class _Header extends StatelessWidget {
                       child: Text.rich(
                         TextSpan(
                           children: [
-                            TextSpan(text: 'Description: ', style: TextStyle(color: Colors.grey[600], fontSize: 13)),
+                            TextSpan(text: 'Description: ', style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 13)),
                             TextSpan(
                               text: description,
-                              style: const TextStyle(color: Colors.black87, fontSize: 14, fontWeight: FontWeight.w600),
+                              style: TextStyle(color: AppColors.text, fontSize: 14, fontWeight: FontWeight.w600),
                             ),
                           ],
                         ),
@@ -265,7 +266,7 @@ class _Header extends StatelessWidget {
                       BuyerFormat.peso(crop.price),
                       style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: BuyerColors.orange),
                     ),
-                    TrText('per kg', style: TextStyle(color: Colors.grey[600], fontSize: 12.5)),
+                    TrText('per kg', style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5)),
                   ],
                 ),
               ),
@@ -361,7 +362,7 @@ class _FarmerCard extends StatelessWidget {
     final farmLine = (crop.farmerName != null && crop.farmName != null) ? crop.farmName : null;
 
     return Material(
-      color: BuyerColors.cream,
+      color: AppColors.pale(BuyerColors.cream),
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
@@ -438,7 +439,7 @@ class _FarmerCard extends StatelessWidget {
               else
                 TrText(
                   "This farmer's profile isn't available for this listing yet.",
-                  style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+                  style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5),
                 ),
               // Taps here open the chat, not the profile behind the card.
               if (crop.farmerId != null) ...[
@@ -469,7 +470,7 @@ class _IconText extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 1),
-          child: Icon(icon, size: 15, color: Colors.grey[600]),
+          child: Icon(icon, size: 15, color: AppColors.ink(Colors.grey.shade600)),
         ),
         const SizedBox(width: 4),
         Expanded(
@@ -479,7 +480,7 @@ class _IconText extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 13,
-              color: muted ? Colors.grey[500] : Colors.grey[800],
+              color: muted ? Colors.grey[500] : AppColors.ink(Colors.grey.shade800),
               fontStyle: muted ? FontStyle.italic : FontStyle.normal,
             ),
           ),
@@ -542,13 +543,13 @@ class _CalendarCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: const Color(0xFFF8F9FA), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: AppColors.page, borderRadius: BorderRadius.circular(12)),
       child: Row(
         children: [
           Container(
             width: 40,
             height: 40,
-            decoration: const BoxDecoration(color: BuyerColors.cream, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: AppColors.pale(BuyerColors.cream), shape: BoxShape.circle),
             child: const Icon(Icons.calendar_month_outlined, color: BuyerColors.orange, size: 22),
           ),
           const SizedBox(width: 12),
@@ -560,7 +561,7 @@ class _CalendarCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 TrText(
                   "The farmer hasn't posted a harvest date for this crop yet. Ordering opens once a harvest date is set.",
-                  style: TextStyle(color: Colors.grey[600], fontSize: 12.5, height: 1.35),
+                  style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5, height: 1.35),
                 ),
               ],
             ),
@@ -645,7 +646,7 @@ class _CalendarCard extends StatelessWidget {
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(color: BuyerColors.cream, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: AppColors.pale(BuyerColors.cream), borderRadius: BorderRadius.circular(12)),
       child: Row(
         children: [
           Icon(ready ? Icons.check_circle : Icons.hourglass_bottom, color: BuyerColors.orange, size: 20),
@@ -733,7 +734,7 @@ class _TimelineRow extends StatelessWidget {
                           step.label,
                           style: TextStyle(
                             fontWeight: state == _StepState.current ? FontWeight.bold : FontWeight.w600,
-                            color: active ? Colors.black87 : Colors.grey[600],
+                            color: active ? AppColors.text : AppColors.ink(Colors.grey.shade600),
                           ),
                         ),
                       ),
@@ -752,7 +753,7 @@ class _TimelineRow extends StatelessWidget {
                     step.detail ?? 'Date not shared',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: step.detail == null ? Colors.grey[400] : Colors.grey[700],
+                      color: step.detail == null ? Colors.grey[400] : AppColors.ink(Colors.grey.shade700),
                     ),
                   ),
                 ],
@@ -783,7 +784,7 @@ class _GrowthPhotos extends StatelessWidget {
     return _Card(
       title: 'Growth updates',
       icon: Icons.photo_library_outlined,
-      trailing: TrText('${shown.length}', style: TextStyle(color: Colors.grey[600], fontWeight: FontWeight.w600)),
+      trailing: TrText('${shown.length}', style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontWeight: FontWeight.w600)),
       child: SizedBox(
         height: stripHeight,
         child: ListView.separated(
@@ -812,9 +813,9 @@ class _GrowthPhotos extends StatelessWidget {
                           image: StableNetworkImage(p.photoUrl!),
                           fit: BoxFit.cover,
                           loadingBuilder: (context, child, progress) =>
-                              progress == null ? child : Container(color: Colors.grey[100]),
+                              progress == null ? child : Container(color: AppColors.pale(Colors.grey.shade100)),
                           errorBuilder: (context, error, stackTrace) => Container(
-                            color: Colors.grey[100],
+                            color: AppColors.pale(Colors.grey.shade100),
                             child: Icon(Icons.broken_image_outlined, color: Colors.grey[400]),
                           ),
                         ),
@@ -823,7 +824,7 @@ class _GrowthPhotos extends StatelessWidget {
                     const SizedBox(height: 6),
                     TrText(p.stageLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                     if (taken != null)
-                      TrText(BuyerFormat.date(taken), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey[600], fontSize: 12)),
+                      TrText(BuyerFormat.date(taken), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12)),
                   ],
                 ),
               ),
@@ -973,7 +974,7 @@ class _PreOrderNote extends StatelessWidget {
     final harvest = harvestStartOf(crop);
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: BuyerColors.cream, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: AppColors.pale(BuyerColors.cream), borderRadius: BorderRadius.circular(12)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1031,12 +1032,12 @@ class _DeliveryCard extends StatelessWidget {
         children: [
           TrText(
             estimate?.label ?? 'After the harvest',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.text),
           ),
           const SizedBox(height: 4),
           TrText(
             estimate?.basis ?? 'The farmer hasn\'t set a harvest date yet, so we can\'t estimate the delivery date.',
-            style: TextStyle(color: Colors.grey[700], fontSize: 12.5, height: 1.35),
+            style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 12.5, height: 1.35),
           ),
           const SizedBox(height: 10),
           Row(
@@ -1044,7 +1045,7 @@ class _DeliveryCard extends StatelessWidget {
             children: [
               const Icon(Icons.event_available_outlined, size: 16, color: BuyerColors.orange),
               const SizedBox(width: 6),
-              Expanded(child: TrText(hint, style: TextStyle(color: Colors.grey[800], fontSize: 12.5))),
+              Expanded(child: TrText(hint, style: TextStyle(color: AppColors.ink(Colors.grey.shade800), fontSize: 12.5))),
             ],
           ),
         ],
@@ -1066,7 +1067,7 @@ class _Card extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFFEDEEF0)),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 8, offset: const Offset(0, 2))],
@@ -1118,13 +1119,13 @@ class _DetailRow extends StatelessWidget {
         children: [
           Icon(icon, size: 18, color: Colors.grey[500]),
           const SizedBox(width: 10),
-          Expanded(child: TrText(label, style: TextStyle(color: Colors.grey[700]))),
+          Expanded(child: TrText(label, style: TextStyle(color: AppColors.ink(Colors.grey.shade700)))),
           const SizedBox(width: 12),
           Flexible(
             child: TrText(
               value,
               textAlign: TextAlign.right,
-              style: TextStyle(fontWeight: FontWeight.w600, color: valueColor ?? Colors.black87),
+              style: TextStyle(fontWeight: FontWeight.w600, color: valueColor ?? AppColors.text),
             ),
           ),
         ],
@@ -1152,7 +1153,7 @@ class _OrderBar extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surface,
           boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 12, offset: const Offset(0, -2))],
         ),
         child: Column(
@@ -1229,7 +1230,7 @@ class _CircleAction extends StatelessWidget {
         tooltip: tooltip,
         onPressed: onPressed,
         icon: child,
-        color: Colors.black87,
+        color: AppColors.text,
       ),
     );
   }

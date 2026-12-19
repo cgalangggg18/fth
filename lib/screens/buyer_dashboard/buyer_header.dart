@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -24,23 +25,27 @@ const double _headerHeightWithSubtitle = 72;
 /// [subtitle] is a small grey line under [title] (e.g. the business name).
 /// [titleWidget] replaces both (e.g. the Browse greeting).
 /// [bottom] goes under the title row (e.g. the Browse search field).
+/// [showBack] adds a back arrow, for screens opened on top of a tab (the
+/// tabs themselves have none).
 PreferredSizeWidget buyerAppBar({
   required String title,
   String? subtitle,
   Widget? titleWidget,
   List<Widget> actions = const [],
   PreferredSizeWidget? bottom,
+  bool showBack = false,
 }) {
   final sub = subtitle?.trim() ?? '';
   final hasSubtitle = sub.isNotEmpty;
   return AppBar(
-    backgroundColor: Colors.white,
-    surfaceTintColor: Colors.white,
+    backgroundColor: AppColors.surface,
+    surfaceTintColor: AppColors.surface,
     elevation: 0,
     scrolledUnderElevation: 0,
     automaticallyImplyLeading: false,
+    leading: showBack ? BackButton(color: AppColors.text) : null,
     toolbarHeight: (hasSubtitle || titleWidget != null) ? _headerHeightWithSubtitle : _headerHeight,
-    titleSpacing: 16,
+    titleSpacing: showBack ? 0 : 16,
     shape: Border(bottom: BorderSide(color: Colors.grey.shade200)),
     title: titleWidget ?? Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -50,8 +55,8 @@ PreferredSizeWidget buyerAppBar({
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Colors.black87,
+          style: TextStyle(
+            color: AppColors.text,
             fontWeight: FontWeight.w800,
             fontSize: 22,
             letterSpacing: -0.3,
@@ -64,7 +69,7 @@ PreferredSizeWidget buyerAppBar({
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: Colors.grey.shade600,
+              color: AppColors.ink(Colors.grey.shade600),
               fontSize: 12,
               fontWeight: FontWeight.w500,
               letterSpacing: 0.4,
@@ -113,14 +118,15 @@ class BuyerHeaderButton extends StatelessWidget {
       excludeSemantics: true,
       child: Tooltip(
         message: label,
+        // 48 px: the size a thumb hits easily.
         child: SizedBox(
-          width: 42,
-          height: 42,
+          width: 48,
+          height: 48,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
               Material(
-                color: BuyerColors.cream,
+                color: AppColors.pale(BuyerColors.cream),
                 shape: const CircleBorder(side: BorderSide(color: BuyerColors.creamBorder)),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
@@ -260,7 +266,7 @@ class _BuyerGreetingState extends State<BuyerGreeting> {
               width: 46,
               height: 46,
               decoration: BoxDecoration(
-                color: BuyerColors.cream,
+                color: AppColors.pale(BuyerColors.cream),
                 shape: BoxShape.circle,
                 border: Border.all(color: BuyerColors.orange, width: 2),
               ),
@@ -286,7 +292,7 @@ class _BuyerGreetingState extends State<BuyerGreeting> {
                 '${context.tr(_greetingFor(_now))} · ${DateFormat('EEE, MMM d').format(_now)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700), fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 1),
               // A very long name shrinks to fit instead of being cut off.
@@ -296,7 +302,7 @@ class _BuyerGreetingState extends State<BuyerGreeting> {
                 child: Text(
                   '$name!',
                   maxLines: 1,
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87),
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.text),
                 ),
               ),
             ],

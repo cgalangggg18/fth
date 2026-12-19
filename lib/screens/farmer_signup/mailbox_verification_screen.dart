@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
@@ -212,9 +213,9 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
       hasUnsavedInput: () => _otpControllers.any((c) => c.text.trim().isNotEmpty),
       color: primaryGreen,
       child: Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -294,7 +295,7 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
               alignment: Alignment.centerLeft,
               child: Text(
                 l10n?.translate('enter_verification_code') ?? 'ENTER VERIFICATION CODE',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.text),
               ),
             ),
             const SizedBox(height: 16),
@@ -322,7 +323,7 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
                 padding: const EdgeInsets.all(12),
                 margin: const EdgeInsets.only(bottom: 20),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
+                  color: AppColors.pale(Colors.red.shade50),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.red.shade200),
                 ),
@@ -378,7 +379,7 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
       width: 38,
       height: 52,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: hasValue ? primaryGreen : Colors.grey.shade300,
@@ -391,7 +392,7 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
         keyboardType: TextInputType.text,
         textCapitalization: TextCapitalization.characters,
         textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.text),
         decoration: const InputDecoration(
           counterText: "",
           border: InputBorder.none,

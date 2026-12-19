@@ -59,6 +59,24 @@ class NotificationModel {
     this.kind,
   });
 
+  /// Who caused an inbox item, by its kind: `Farmer`, `Bulk_Buyer` or
+  /// `Mover_Manager`. Null for the system's own news (payouts, reminders,
+  /// cancellations) and for messages (the inbox doesn't say who wrote).
+  String? get senderRole => switch (kind) {
+        'order.proposed' || 'order.withdrawn' || 'order.problem' || 'order.completed' => 'Bulk_Buyer',
+        'order.accepted' || 'order.declined' || 'preorder.short' => 'Farmer',
+        'delivery.chosen' ||
+        'delivery.released' ||
+        'delivery.claimed' ||
+        'order.picked_up' ||
+        'order.payment_requested' ||
+        'trip.planned' ||
+        'trip.in_transit' ||
+        'trip.completed' =>
+          'Mover_Manager',
+        _ => null,
+      };
+
   /// One notification from the server's inbox:
   /// `{"notification_id", "kind", "title", "body", "data", "created_at", "read_at"}`.
   /// An item with `data.order_id` opens the order.

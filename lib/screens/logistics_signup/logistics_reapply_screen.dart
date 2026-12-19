@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../../localization/app_phrases.dart';
@@ -97,10 +98,10 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
     return PopScope(
       canPop: !_sending,
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         appBar: AppBar(
-          backgroundColor: Colors.white,
-          foregroundColor: Colors.black87,
+          backgroundColor: AppColors.surface,
+          foregroundColor: AppColors.text,
           elevation: 0,
           title: const TrText('Send new documents', style: TextStyle(color: _blue, fontWeight: FontWeight.bold)),
         ),
@@ -114,7 +115,7 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: _lightBlue, borderRadius: BorderRadius.circular(12)),
+                    decoration: BoxDecoration(color: AppColors.pale(_lightBlue), borderRadius: BorderRadius.circular(12)),
                     child: const TrText(
                       'If your logistics application was rejected, send all 7 documents again here. '
                       'Use the username and password you signed up with.',
@@ -158,7 +159,7 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
                       child: ListTile(
                         onTap: _sending ? null : () => _pick(i),
                         leading: _paths[i] == null
-                            ? const CircleAvatar(backgroundColor: _lightBlue, child: Icon(Icons.add_a_photo_outlined, color: _blue))
+                            ? CircleAvatar(backgroundColor: AppColors.pale(_lightBlue), child: Icon(Icons.add_a_photo_outlined, color: _blue))
                             : ClipRRect(
                                 borderRadius: BorderRadius.circular(8),
                                 child: SizedBox(
@@ -181,8 +182,8 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
                     Container(
                       margin: const EdgeInsets.only(top: 6, bottom: 10),
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(12)),
-                      child: TrText(_error!, style: TextStyle(color: Colors.red.shade800)),
+                      decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
+                      child: TrText(_error!, style: TextStyle(color: AppColors.ink(Colors.red.shade800))),
                     ),
                   const SizedBox(height: 10),
                   ElevatedButton(

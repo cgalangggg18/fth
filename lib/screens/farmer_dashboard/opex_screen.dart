@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import '../../models/crop_opex.dart';
 import '../../models/opex_item.dart';
@@ -194,8 +195,8 @@ class _OpexScreenState extends State<OpexScreen> {
         return Scaffold(
           appBar: AppBar(
             title: const TrText('Expenses & Profit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.black87,
+            backgroundColor: AppColors.surface,
+            foregroundColor: AppColors.text,
             elevation: 0.5,
           ),
           floatingActionButton: canAdd
@@ -248,9 +249,9 @@ class _OpexScreenState extends State<OpexScreen> {
     final farmIds = _farmIds(all);
     final children = <Widget>[
       if (_service.isLoadingListings)
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(bottom: 12),
-          child: LinearProgressIndicator(minHeight: 2, color: _primaryGreen, backgroundColor: _lightGreenBg),
+          child: LinearProgressIndicator(minHeight: 2, color: _primaryGreen, backgroundColor: AppColors.pale(_lightGreenBg)),
         ),
       if (listingsError != null) _buildRefreshErrorBanner(listingsError),
       if (farmIds.length > 1 || _farmFilter != null) _buildFarmFilter(farmIds),
@@ -335,7 +336,7 @@ class _OpexScreenState extends State<OpexScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
       decoration: BoxDecoration(
-        color: Colors.red.shade50,
+        color: AppColors.pale(Colors.red.shade50),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.red.shade100),
       ),
@@ -346,7 +347,7 @@ class _OpexScreenState extends State<OpexScreen> {
           Expanded(
             child: Text(
               context.trf('Couldn\'t refresh your crops. Showing the last loaded data. {message}', {'message': message}),
-              style: TextStyle(fontSize: 12, color: Colors.red.shade800),
+              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade800)),
             ),
           ),
           TextButton(
@@ -370,7 +371,7 @@ class _OpexScreenState extends State<OpexScreen> {
           selectedColor: _lightGreenBg,
           side: BorderSide(color: selected ? _primaryGreen : Colors.grey.shade300),
           labelStyle: TextStyle(
-            color: selected ? _darkGreen : Colors.black87,
+            color: selected ? _darkGreen : AppColors.text,
             fontWeight: selected ? FontWeight.bold : FontWeight.normal,
           ),
           checkmarkColor: _darkGreen,
@@ -407,7 +408,7 @@ class _OpexScreenState extends State<OpexScreen> {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: _primaryGreen.withValues(alpha: 0.3), width: 1.5),
         boxShadow: [
@@ -483,7 +484,7 @@ class _OpexScreenState extends State<OpexScreen> {
               _Metric(
                 label: 'MARGIN',
                 value: complete && margin != null ? '${margin.toStringAsFixed(1)}%' : '—',
-                color: complete && margin != null && margin < 0 ? Colors.red : Colors.black87,
+                color: complete && margin != null && margin < 0 ? Colors.red : AppColors.text,
                 alignEnd: true,
               ),
             ],
@@ -494,7 +495,7 @@ class _OpexScreenState extends State<OpexScreen> {
               value: s.listingCount == 0 ? null : done / s.listingCount,
               minHeight: 4,
               color: _primaryGreen,
-              backgroundColor: _lightGreenBg,
+              backgroundColor: AppColors.pale(_lightGreenBg),
               borderRadius: BorderRadius.circular(2),
             ),
             const SizedBox(height: 6),
@@ -562,7 +563,7 @@ class _OpexScreenState extends State<OpexScreen> {
               Expanded(
                 child: TrText(
                   text,
-                  style: TextStyle(fontSize: 12, color: isWarning ? Colors.orange.shade900 : Colors.grey.shade700),
+                  style: TextStyle(fontSize: 12, color: isWarning ? Colors.orange.shade900 : AppColors.ink(Colors.grey.shade700)),
                 ),
               ),
             ],
@@ -580,7 +581,7 @@ class _OpexScreenState extends State<OpexScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade200),
       ),
@@ -628,7 +629,7 @@ class _OpexScreenState extends State<OpexScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: e.hasError ? Colors.red.shade100 : Colors.grey.shade200),
       ),
@@ -675,7 +676,7 @@ class _OpexScreenState extends State<OpexScreen> {
             children: [
               const Divider(height: 1),
               if (e.isLoading)
-                const LinearProgressIndicator(minHeight: 2, color: _primaryGreen, backgroundColor: _lightGreenBg),
+                LinearProgressIndicator(minHeight: 2, color: _primaryGreen, backgroundColor: AppColors.pale(_lightGreenBg)),
               const SizedBox(height: 12),
               ..._buildListingFigures(e),
               const SizedBox(height: 14),
@@ -787,7 +788,7 @@ class _OpexScreenState extends State<OpexScreen> {
         label: 'SUGGESTED PRICE',
         value: suggestedValue,
         caption: suggestedCaption,
-        color: pricing?.suggestedPricePerKg != null ? Colors.black87 : Colors.grey,
+        color: pricing?.suggestedPricePerKg != null ? AppColors.text : Colors.grey,
       ),
     ];
   }
@@ -853,7 +854,7 @@ class _OpexScreenState extends State<OpexScreen> {
           ),
           TrText(
             _peso.format(expense.amount),
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.text),
           ),
           if (deleting)
             const Padding(
@@ -894,14 +895,14 @@ class _OpexScreenState extends State<OpexScreen> {
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
       decoration: BoxDecoration(
-        color: Colors.red.shade50,
+        color: AppColors.pale(Colors.red.shade50),
         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(15)),
       ),
       child: Row(
         children: [
           Icon(Icons.error_outline, size: 18, color: Colors.red.shade400),
           const SizedBox(width: 8),
-          Expanded(child: TrText(text, style: TextStyle(fontSize: 12, color: Colors.red.shade800))),
+          Expanded(child: TrText(text, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade800)))),
           if (e.isLoading)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 18),
@@ -1040,7 +1041,7 @@ class _TagBar extends StatelessWidget {
               height: 8,
               width: double.infinity,
               child: DecoratedBox(
-                decoration: const BoxDecoration(color: _lightGreenBg),
+                decoration: BoxDecoration(color: AppColors.pale(_lightGreenBg)),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: FractionallySizedBox(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../../localization/app_localizations.dart';
 import '../../services/auth_service.dart';
@@ -255,7 +256,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          style: TextButton.styleFrom(foregroundColor: Colors.grey.shade700, minimumSize: const Size(64, 48)),
+          style: TextButton.styleFrom(foregroundColor: AppColors.ink(Colors.grey.shade700), minimumSize: const Size(64, 48)),
           child: Text(context.loc('cancel')),
         ),
         ElevatedButton(
@@ -295,7 +296,7 @@ class SignUpPhoneField extends StatelessWidget {
       children: [
         Text(
           context.loc('verify_phone_label'),
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.text),
         ),
         const SizedBox(height: 8),
         TextField(

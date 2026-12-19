@@ -2,6 +2,7 @@
 // formatters, state widgets, and thin adapters over FarmerService so every
 // tab reports success / failure the same way.
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -229,7 +230,7 @@ class SheetErrorState extends StatelessWidget {
       width: double.infinity,
       padding: EdgeInsets.all(compact ? 14 : 20),
       decoration: BoxDecoration(
-        color: Colors.red.shade50,
+        color: AppColors.pale(Colors.red.shade50),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.red.shade100),
       ),
@@ -240,7 +241,7 @@ class SheetErrorState extends StatelessWidget {
           TrText(
             message,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: Colors.red.shade800),
+            style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.red.shade800)),
           ),
           if (onRetry != null) ...[
             const SizedBox(height: 10),
@@ -248,7 +249,7 @@ class SheetErrorState extends StatelessWidget {
               onPressed: onRetry,
               icon: const Icon(Icons.refresh, size: 18),
               label: const TrText('Retry'),
-              style: OutlinedButton.styleFrom(foregroundColor: Colors.red.shade700),
+              style: OutlinedButton.styleFrom(foregroundColor: AppColors.ink(Colors.red.shade700)),
             ),
           ],
         ],
@@ -272,7 +273,7 @@ class SheetEmptyState extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFA),
+        color: AppColors.page,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.grey.shade200),
       ),
@@ -283,7 +284,7 @@ class SheetEmptyState extends StatelessWidget {
           TrText(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           if (message != null) ...[
             const SizedBox(height: 4),
-            TrText(message!, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+            TrText(message!, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
           ],
           if (action != null) ...[
             const SizedBox(height: 12),
@@ -331,7 +332,7 @@ class SheetCard extends StatelessWidget {
       width: double.infinity,
       padding: padding,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.grey.shade200),
       ),
@@ -366,17 +367,17 @@ class FormErrorBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.red.shade50,
+        color: AppColors.pale(Colors.red.shade50),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.red.shade100),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline, size: 18, color: Colors.red.shade700),
+          Icon(Icons.error_outline, size: 18, color: AppColors.ink(Colors.red.shade700)),
           const SizedBox(width: 8),
           Expanded(
-            child: TrText(message, style: TextStyle(fontSize: 13, color: Colors.red.shade800)),
+            child: TrText(message, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.red.shade800))),
           ),
         ],
       ),

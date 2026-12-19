@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 
 import '../../services/listing_management_service.dart';
 import '../../utils/crop_growth.dart';
@@ -675,7 +676,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
       if (_loading) const LinearProgressIndicator(color: kSheetGreen, minHeight: 2),
       Container(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: kSheetGreenLight, borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: AppColors.pale(kSheetGreenLight), borderRadius: BorderRadius.circular(12)),
         child: const Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -696,7 +697,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
         const SizedBox(height: 10),
         TrText(
           'No calendar dates have been set for this crop yet.',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
         ),
       ],
       const SizedBox(height: 18),
@@ -773,7 +774,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
               child: OutlinedButton(
                 onPressed: _saving ? null : _discard,
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.grey.shade800,
+                  foregroundColor: AppColors.ink(Colors.grey.shade800),
                   minimumSize: const Size.fromHeight(48),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
@@ -842,7 +843,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: kSheetGreen.withValues(alpha: 0.4)),
       ),
@@ -860,7 +861,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
                   children: [
                     TrText(
                       _harvestManual ? 'Harvest dates' : 'Estimated harvest',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
                     ),
                     const SizedBox(height: 2),
                     TrText(
@@ -868,18 +869,18 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: start != null ? kSheetGreenDark : Colors.grey.shade600,
+                        color: start != null ? kSheetGreenDark : AppColors.ink(Colors.grey.shade600),
                       ),
                     ),
                     const SizedBox(height: 4),
-                    TrText(caption, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                    TrText(caption, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700))),
                     // The exact-date fields may be folded away, so say which date is wrong.
                     for (final key in const [_harvestStart, _harvestEnd])
                       if (_dateErrors[key] != null) ...[
                         const SizedBox(height: 4),
                         TrText(
                           '${_labelFor(key)}: ${_dateErrors[key]}',
-                          style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                          style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
                         ),
                       ],
                   ],
@@ -970,7 +971,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
           value == null ? 'Not set' : formatSheetDate(value),
           style: TextStyle(
             fontSize: 14,
-            color: value == null ? Colors.grey.shade500 : Colors.black87,
+            color: value == null ? Colors.grey.shade500 : AppColors.text,
             fontWeight: value == null ? FontWeight.normal : FontWeight.w600,
           ),
         ),

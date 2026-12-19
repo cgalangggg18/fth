@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../models/crop_opex.dart';
 import '../../providers/crop_opex_controller.dart';
 import '../../widgets/crop_opex_widgets.dart';
@@ -65,11 +66,11 @@ class CropOpexScreen extends StatelessWidget {
       builder: (context, _) {
         final crop = controller.cropById(cropId);
         return Scaffold(
-          backgroundColor: FarmerThemeColors.pageBg,
+          backgroundColor: AppColors.page,
           appBar: AppBar(
-            backgroundColor: Colors.white,
+            backgroundColor: AppColors.surface,
             elevation: 0,
-            foregroundColor: Colors.black87,
+            foregroundColor: AppColors.text,
             title: TrText(
               crop == null ? 'Crop expenses (OPEX)' : '${crop.emoji} ${crop.name}',
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
@@ -118,7 +119,7 @@ class CropOpexScreen extends StatelessWidget {
                 ? null
                 : Container(
                     padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                    decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
                     child: CropStageChip(stage: crop.stage!),
                   ),
           ),
@@ -150,7 +151,7 @@ class CropOpexScreen extends StatelessWidget {
                   TrText(
                     'Log seeds, fertilizer, inputs, fuel and labor to see what this crop costs you.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
                   ),
                 ],
               ),
@@ -200,7 +201,7 @@ class _Card extends StatelessWidget {
         width: double.infinity,
         padding: padding,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Colors.grey.shade200),
         ),
@@ -218,15 +219,15 @@ class _RetryCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.red.shade50,
+          color: AppColors.pale(Colors.red.shade50),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Colors.red.shade100),
         ),
         child: Row(
           children: [
-            Icon(Icons.error_outline, color: Colors.red.shade700),
+            Icon(Icons.error_outline, color: AppColors.ink(Colors.red.shade700)),
             const SizedBox(width: 10),
-            Expanded(child: TrText(message, style: TextStyle(color: Colors.red.shade800, fontSize: 13))),
+            Expanded(child: TrText(message, style: TextStyle(color: AppColors.ink(Colors.red.shade800), fontSize: 13))),
             TextButton(onPressed: onRetry, child: const TrText('Retry')),
           ],
         ),

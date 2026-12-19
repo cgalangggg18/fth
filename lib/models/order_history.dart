@@ -34,6 +34,7 @@ class OrderHistoryStep {
   String get label => switch (status) {
         'proposed' => 'Proposed',
         'accepted' => 'Accepted',
+        'chosen' => 'Delivery company chosen',
         'declined' => 'Declined',
         'withdrawn' => 'Withdrawn',
         'lapsed' => 'Lapsed',
@@ -55,6 +56,22 @@ class OrderHistoryStep {
         'system' => 'automatically',
         _ => '',
       };
+
+  /// [steps] plus "Delivery company chosen" right after Accepted when a
+  /// logistics company [moverName] carries the order. Choosing doesn't
+  /// change the order's status, so the server's history has no step for it
+  /// (and no time: the step shows without one).
+  static List<OrderHistoryStep> withMover(List<OrderHistoryStep> steps, String? moverName) {
+    final name = moverName?.trim();
+    if (name == null || name.isEmpty) return steps;
+    final accepted = steps.lastIndexWhere((s) => s.status == 'accepted');
+    if (accepted < 0) return steps;
+    return [
+      ...steps.take(accepted + 1),
+      OrderHistoryStep(status: 'chosen', by: '', note: name),
+      ...steps.skip(accepted + 1),
+    ];
+  }
 
   bool get isStop => const {'declined', 'withdrawn', 'lapsed', 'cancelled', 'unpaid'}.contains(status);
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -12,6 +13,7 @@ import 'sales_report_screen.dart';
 import '../../localization/app_phrases.dart';
 import '../../services/payout_service.dart';
 import '../payouts_screen.dart';
+export '../../widgets/needs_attention.dart';
 
 // Compact Home sections of the farmer dashboard. Everything shown here is
 // computed from the farmer's real listings, orders and crop calendars.
@@ -126,7 +128,7 @@ class SalesSummaryCard extends StatelessWidget {
 
         return Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(20),
             boxShadow: [
               BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 12, offset: const Offset(0, 4)),
@@ -204,7 +206,7 @@ class SalesSummaryCard extends StatelessWidget {
                           Expanded(
                             child: TrText(
                               'Couldn\'t load orders. ${controller.error}',
-                              style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -219,12 +221,12 @@ class SalesSummaryCard extends StatelessWidget {
                       const SizedBox(height: 6),
                       TrText(
                         'Last refresh failed. Showing your last loaded orders.',
-                        style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+                        style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.amber.shade900)),
                       ),
                     ],
                     for (final note in notes) ...[
                       const SizedBox(height: 4),
-                      TrText(note, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                      TrText(note, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
                     ],
                     const SizedBox(height: 12),
                     Padding(
@@ -245,7 +247,7 @@ class SalesSummaryCard extends StatelessWidget {
   /// to Home as it was. It shares this card's orders.
   Widget _buildReportButton(BuildContext context) {
     return Material(
-      color: _lightGreenBg,
+      color: AppColors.pale(_lightGreenBg),
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -269,7 +271,7 @@ class SalesSummaryCard extends StatelessWidget {
                     ),
                     TrText(
                       'Delivered or paid sales, top crops and net after expenses',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
                     ),
                   ],
                 ),
@@ -299,206 +301,10 @@ class SalesSummaryCard extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600), fontWeight: FontWeight.w600),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// --- Needs attention -------------------------------------------------------
-
-class AttentionItem {
-  /// Unique per item; used to show a spinner on the right row.
-  final String key;
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String subtitle;
-  final String actionLabel;
-
-  /// The button's work. The row shows a spinner until it completes.
-  final Future<void> Function() onAction;
-
-  const AttentionItem({
-    required this.key,
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.subtitle,
-    required this.actionLabel,
-    required this.onAction,
-  });
-}
-
-/// Things the farmer should act on. The caller hides it when [items] is empty.
-class NeedsAttentionSection extends StatefulWidget {
-  final List<AttentionItem> items;
-
-  /// Rows shown before "Show more".
-  final int collapsedCount;
-
-  const NeedsAttentionSection({super.key, required this.items, this.collapsedCount = 4});
-
-  @override
-  State<NeedsAttentionSection> createState() => _NeedsAttentionSectionState();
-}
-
-class _NeedsAttentionSectionState extends State<NeedsAttentionSection> {
-  final Set<String> _busy = {};
-  bool _expanded = false;
-
-  Future<void> _run(AttentionItem item) async {
-    if (_busy.contains(item.key)) return;
-    setState(() => _busy.add(item.key));
-    try {
-      await item.onAction();
-    } finally {
-      if (mounted) setState(() => _busy.remove(item.key));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final items = widget.items;
-    final hidden = items.length - widget.collapsedCount;
-    final shown = _expanded || hidden <= 0 ? items : items.take(widget.collapsedCount).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const TrText(
-              'Needs attention',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(10)),
-              child: TrText(
-                '${items.length}',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.orange.shade800),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.grey.shade200),
-          ),
-          child: Column(
-            children: [
-              for (var i = 0; i < shown.length; i++) ...[
-                if (i > 0) Divider(height: 1, color: Colors.grey.shade200),
-                _buildRow(shown[i]),
-              ],
-              if (hidden > 0) ...[
-                Divider(height: 1, color: Colors.grey.shade200),
-                TextButton(
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  child: TrText(
-                    _expanded ? 'Show less' : 'Show $hidden more',
-                    style: const TextStyle(color: _darkGreen, fontWeight: FontWeight.bold, fontSize: 12),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildRow(AttentionItem item) {
-    final busy = _busy.contains(item.key);
-    // With a large Font Size the button moves under the text, so the crop
-    // name in the title is not squeezed to "Sold out: Yel...".
-    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-
-    final icon = Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(color: item.color.withValues(alpha: 0.12), shape: BoxShape.circle),
-      child: Icon(item.icon, size: 18, color: item.color),
-    );
-    final text = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TrText(
-          item.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87),
-        ),
-        const SizedBox(height: 2),
-        TrText(item.subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.25)),
-      ],
-    );
-    // At least 48 px tall, so it is easy to hit with a thumb.
-    final action = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: busy
-          ? const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 18),
-              child: Center(
-                widthFactor: 1,
-                child: SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: _primaryGreen),
-                ),
-              ),
-            )
-          : OutlinedButton(
-              onPressed: () => _run(item),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: item.color,
-                side: BorderSide(color: item.color.withValues(alpha: 0.6)),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                minimumSize: const Size(64, 48),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              child: TrText(
-                item.actionLabel,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-              ),
-            ),
-    );
-
-    if (largeText) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [icon, const SizedBox(width: 10), Expanded(child: text)],
-            ),
-            const SizedBox(height: 8),
-            action,
-          ],
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
-      child: Row(
-        children: [
-          icon,
-          const SizedBox(width: 10),
-          Expanded(child: text),
-          const SizedBox(width: 6),
-          // The button never takes more than about a third of the row.
-          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 124), child: action),
-        ],
       ),
     );
   }
@@ -525,12 +331,12 @@ class UpcomingHarvestsStrip extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const TrText(
+        TrText(
           'Upcoming harvests',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.text),
         ),
         const SizedBox(height: 2),
-        TrText('From your crop calendars, next 60 days', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+        TrText('From your crop calendars, next 60 days', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
         const SizedBox(height: 10),
         SizedBox(
           // Taller and wider cards for large text, so nothing is cut off.
@@ -555,7 +361,7 @@ class UpcomingHarvestsStrip extends StatelessWidget {
     return SizedBox(
       width: width,
       child: Material(
-        color: underway ? _lightGreenBg : Colors.white,
+        color: underway ? _lightGreenBg : AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
@@ -578,7 +384,7 @@ class UpcomingHarvestsStrip extends StatelessWidget {
                         h.listing.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87),
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.text),
                       ),
                     ),
                   ],
@@ -595,7 +401,7 @@ class UpcomingHarvestsStrip extends StatelessWidget {
                   h.timing.dateLine,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
                 ),
               ],
             ),
@@ -623,7 +429,7 @@ class FarmFilterChip extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _darkGreen),
       ),
-      backgroundColor: _lightGreenBg,
+      backgroundColor: AppColors.pale(_lightGreenBg),
       side: BorderSide(color: _primaryGreen.withValues(alpha: 0.4)),
       deleteIcon: const Icon(Icons.close, size: 16, color: _darkGreen),
       deleteButtonTooltipMessage: 'Show all farms',
@@ -696,7 +502,7 @@ class _RestockDialogState extends State<_RestockDialog> {
         children: [
           TrText(
             'Currently ${_kg.format(l.availableStockKg)} kg available. Enter the total kg buyers can order now.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+            style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -797,7 +603,7 @@ class _PayoutsSummaryCardState extends State<PayoutsSummaryCard> {
     return Padding(
       padding: const EdgeInsets.only(top: 14),
       child: Material(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(20),
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
@@ -840,7 +646,7 @@ class _PayoutsSummaryCardState extends State<PayoutsSummaryCard> {
                   const SizedBox(height: 10),
                   TrText(
                     "Add your GCash number so buyers' payments can reach you.",
-                    style: TextStyle(fontSize: 12.5, color: Colors.orange.shade900, fontWeight: FontWeight.w600),
+                    style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.orange.shade900), fontWeight: FontWeight.w600),
                   ),
                 ],
               ],
@@ -854,7 +660,7 @@ class _PayoutsSummaryCardState extends State<PayoutsSummaryCard> {
   Widget _amount(String label, double value, Color color) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TrText(label, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          TrText(label, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           const SizedBox(height: 2),
           Text(_peso.format(value), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color)),
         ],

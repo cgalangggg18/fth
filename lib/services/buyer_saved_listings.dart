@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The crop listings a bulk buyer has saved (the heart on crop cards and the
@@ -189,7 +190,7 @@ class SaveListingButton extends StatelessWidget {
           );
         }
         return Material(
-          color: Colors.black45,
+          color: AppColors.textFaint,
           shape: const CircleBorder(),
           child: InkWell(
             customBorder: const CircleBorder(),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import '../models/crop_opex.dart';
 import '../utils/crop_icons.dart';
@@ -71,7 +72,7 @@ class OpexCropCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade200),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 8, offset: const Offset(0, 2))],
@@ -111,7 +112,7 @@ class OpexCropCard extends StatelessWidget {
                         children: [
                           if (crop.stage != null) CropStageChip(stage: crop.stage!),
                           if (!crop.isVisibleToBuyers)
-                            TrText('Hidden', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                            TrText('Hidden', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -142,7 +143,7 @@ class OpexCropCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        TrText('Total expenses', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+        TrText('Total expenses', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
         const SizedBox(height: 2),
         total == null
             ? (crop.isLoading
@@ -179,17 +180,17 @@ class OpexCropCard extends StatelessWidget {
         onTap: onRetry,
         child: Text(
           context.tr(onRetry != null ? 'Couldn\'t load expenses · Tap to retry' : 'Couldn\'t load expenses'),
-          style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+          style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
         ),
       );
     }
     if (!crop.expensesLoaded) {
-      return TrText('Loading expenses…', style: TextStyle(fontSize: 12, color: Colors.grey.shade600));
+      return TrText('Loading expenses…', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)));
     }
     return TrText(
       count == 0 ? 'No expenses yet' : (count == 1 ? '1 expense' : '{count} expenses'),
       values: {'count': count},
-      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+      style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
     );
   }
 }

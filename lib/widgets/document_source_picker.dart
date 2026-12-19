@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -55,7 +56,7 @@ class DocumentSourcePicker {
               TrText(
                 'JPG or PNG, up to 10 MB. Make sure the whole document is clear and readable.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
               ),
               const SizedBox(height: 8),
               ListTile(

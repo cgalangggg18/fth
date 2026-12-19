@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'logistics_signup/logistics_register_screen.dart';
 import 'package:flutter/services.dart';
@@ -423,7 +424,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
               style: TextButton.styleFrom(
-                foregroundColor: Colors.grey.shade700,
+                foregroundColor: AppColors.ink(Colors.grey.shade700),
                 minimumSize: const Size(double.infinity, 48),
               ),
               child: Text(dialogContext.loc('cancel')),
@@ -536,7 +537,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                             style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                             child: Text(
                               l10n.translate('forgot_password'),
-                              style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.w500),
+                              style: TextStyle(color: AppColors.text, fontWeight: FontWeight.w500),
                             ),
                           ),
                         ),
@@ -567,7 +568,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                             child: Text(
                               l10n.translate('login_slow_hint'),
                               textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.black54, fontSize: 13),
+                              style: TextStyle(color: AppColors.textMuted, fontSize: 13),
                             ),
                           ),
                         ],
@@ -640,7 +641,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
       children: [
         Text(
           label,
-          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87, fontSize: 12),
+          style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.text, fontSize: 12),
         ),
         const SizedBox(height: 8),
         TextField(

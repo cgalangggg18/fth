@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/farmer_registration_provider.dart';
@@ -133,7 +134,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
       canPop: !_isSubmitting,
       child: Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
@@ -181,7 +182,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.grey.shade200),
                   ),
@@ -208,7 +209,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.grey.shade200),
                   ),
@@ -230,7 +231,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.grey.shade200),
                   ),
@@ -286,7 +287,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
     String capitalizedTitle = title.isEmpty ? title : title[0].toUpperCase() + title.substring(1).toLowerCase();
     return Padding(
       padding: const EdgeInsets.only(bottom: 8.0),
-      child: Text(capitalizedTitle, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black87)),
+      child: Text(capitalizedTitle, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.text)),
     );
   }
 
@@ -299,10 +300,10 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
         children: [
           SizedBox(
             width: 120,
-            child: Text(capitalizedLabel, style: const TextStyle(fontSize: 13, color: Colors.black54)),
+            child: Text(capitalizedLabel, style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
           ),
           Expanded(
-            child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87)),
+            child: Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.text)),
           ),
         ],
       ),
@@ -314,7 +315,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
       padding: const EdgeInsets.symmetric(vertical: 4.0),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: const TextStyle(fontSize: 13, color: Colors.black54))),
+          Expanded(child: Text(label, style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
           Text(
             isUploaded ? l10n.translate('uploaded') : l10n.translate('not_uploaded'),
             style: TextStyle(

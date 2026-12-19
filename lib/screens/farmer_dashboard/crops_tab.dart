@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../providers/crop_opex_controller.dart';
 import '../../widgets/crop_opex_widgets.dart';
 import 'crop_opex_screen.dart';
@@ -73,7 +74,7 @@ class CropsTab extends StatelessWidget {
                       : 'Still loading some crops…',
                   trailing: IconButton.filled(
                     tooltip: 'Log an expense',
-                    style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: FarmerThemeColors.dark),
+                    style: IconButton.styleFrom(backgroundColor: AppColors.surface, foregroundColor: FarmerThemeColors.dark),
                     onPressed: () => _logExpense(context),
                     icon: const Icon(Icons.receipt_long_rounded),
                   ),
@@ -126,13 +127,13 @@ class CropsTab extends StatelessWidget {
   Widget _errorBanner(String error) => Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: AppColors.pale(Colors.orange.shade50), borderRadius: BorderRadius.circular(12)),
         child: Row(
           children: [
-            Icon(Icons.info_outline, color: Colors.orange.shade800, size: 18),
+            Icon(Icons.info_outline, color: AppColors.ink(Colors.orange.shade800), size: 18),
             const SizedBox(width: 8),
             Expanded(
-              child: TrText('Showing your last loaded crops. $error', style: TextStyle(fontSize: 12, color: Colors.orange.shade900)),
+              child: TrText('Showing your last loaded crops. $error', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.orange.shade900))),
             ),
           ],
         ),
@@ -146,7 +147,7 @@ class CropsTab extends StatelessWidget {
             const SizedBox(height: 12),
             TrText(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
-            TrText(body, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade700)),
+            TrText(body, textAlign: TextAlign.center, style: TextStyle(color: AppColors.ink(Colors.grey.shade700))),
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: onAction,

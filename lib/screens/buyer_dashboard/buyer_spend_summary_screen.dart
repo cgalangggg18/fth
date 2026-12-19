@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../models/buyer_order.dart';
@@ -37,12 +38,12 @@ class _BuyerSpendSummaryScreenState extends State<BuyerSpendSummaryScreen> {
   Widget build(BuildContext context) {
     final orders = context.watch<OrderProvider>();
     return Scaffold(
-      backgroundColor: BuyerColors.cream,
+      backgroundColor: AppColors.pale(BuyerColors.cream),
       appBar: AppBar(
         title: const TrText('Spend summary & watchlist'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
-        surfaceTintColor: Colors.white,
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.text,
+        surfaceTintColor: AppColors.surface,
         elevation: 0,
       ),
       body: RefreshIndicator(
@@ -243,7 +244,7 @@ class _WatchlistCard extends StatelessWidget {
         final names = CropWatchlist.instance.names;
         return Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -264,11 +265,11 @@ class _WatchlistCard extends StatelessWidget {
               TrText(
                 'You get an alert in the bell when a new On sale or Pre-order listing of a watched crop appears '
                 '(checked whenever the marketplace loads).',
-                style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
               ),
               const SizedBox(height: 10),
               if (names.isEmpty)
-                TrText('No watched crops yet.', style: TextStyle(color: Colors.grey[700]))
+                TrText('No watched crops yet.', style: TextStyle(color: AppColors.ink(Colors.grey.shade700)))
               else
                 Wrap(
                   spacing: 6,
@@ -277,7 +278,7 @@ class _WatchlistCard extends StatelessWidget {
                     for (final n in names)
                       InputChip(
                         label: TrText(n),
-                        backgroundColor: BuyerColors.cream,
+                        backgroundColor: AppColors.pale(BuyerColors.cream),
                         onDeleted: () => CropWatchlist.instance.remove(n),
                       ),
                   ],

@@ -54,7 +54,13 @@ class LogisticsAddress {
   final String? province;
   final String? postalCode;
 
-  const LogisticsAddress({this.street, this.barangay, this.city, this.province, this.postalCode});
+  /// The map pin, "lat,lng" (only on chosen Deliveries).
+  final String? gps;
+
+  const LogisticsAddress({this.street, this.barangay, this.city, this.province, this.postalCode, this.gps});
+
+  /// "Brgy. Calulut, San Fernando": short enough for a route stop.
+  String get shortPlace => [if (barangay != null) 'Brgy. $barangay', ?city].join(', ');
 
   static LogisticsAddress? tryParse(dynamic json) {
     if (json is! Map) return null;
@@ -64,6 +70,7 @@ class LogisticsAddress {
       city: _asText(json['municipality_city']),
       province: _asText(json['province']),
       postalCode: _asText(json['postal_code']),
+      gps: _asText(json['gps_coordinates']),
     );
     return address.oneLine.isEmpty ? null : address;
   }

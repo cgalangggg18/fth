@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
@@ -246,7 +247,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.text),
           ),
           const SizedBox(height: 8),
           TextFormField(

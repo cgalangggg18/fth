@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../utils/stable_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -248,8 +249,8 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
             ),
             if (hasPhoto)
               ListTile(
-                leading: Icon(Icons.delete_outline, color: Colors.red.shade700),
-                title: TrText('Remove photo', style: TextStyle(color: Colors.red.shade700)),
+                leading: Icon(Icons.delete_outline, color: AppColors.ink(Colors.red.shade700)),
+                title: TrText('Remove photo', style: TextStyle(color: AppColors.ink(Colors.red.shade700))),
                 onTap: () => Navigator.pop(ctx, 'remove'),
               ),
           ],
@@ -267,7 +268,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
             TextButton(
-              style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+              style: TextButton.styleFrom(foregroundColor: AppColors.ink(Colors.red.shade700)),
               onPressed: () => Navigator.pop(ctx, true),
               child: const TrText('Remove'),
             ),
@@ -441,14 +442,14 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                   _listing.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: Colors.black87),
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: AppColors.text),
                 ),
                 const SizedBox(height: 2),
                 TrText(
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
                 ),
               ],
             ),
@@ -477,25 +478,25 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
           if (_refreshing) ...[
             const LinearProgressIndicator(color: kSheetGreen, minHeight: 2),
             const SizedBox(height: 6),
-            TrText('Checking for the latest details…', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+            TrText('Checking for the latest details…', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
             const SizedBox(height: 10),
           ],
           if (_refreshError != null) ...[
             Container(
               padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
               decoration: BoxDecoration(
-                color: Colors.amber.shade50,
+                color: AppColors.pale(Colors.amber.shade50),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: Colors.amber.shade200),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.sync_problem, color: Colors.amber.shade900, size: 20),
+                  Icon(Icons.sync_problem, color: AppColors.ink(Colors.amber.shade900), size: 20),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TrText(
                       'Couldn\'t refresh this listing. $_refreshError\nShowing the details from your Home list.',
-                      style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+                      style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.amber.shade900)),
                     ),
                   ),
                   TextButton(onPressed: _refreshing ? null : _refreshListing, child: const TrText('Retry')),
@@ -518,7 +519,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                 child: _statCard(
                   label: 'AVAILABLE STOCK',
                   value: formatKg(listing.availableStockKg),
-                  color: soldOut ? Colors.red.shade700 : Colors.black87,
+                  color: soldOut ? Colors.red.shade700 : AppColors.text,
                   badge: soldOut ? 'Sold out' : null,
                 ),
               ),
@@ -527,7 +528,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
           const SizedBox(height: 14),
           Container(
             decoration: BoxDecoration(
-              color: const Color(0xFFFAFAFA),
+              color: AppColors.page,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Colors.grey.shade200),
             ),
@@ -617,13 +618,13 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: kSheetGreenLight,
+        color: AppColors.pale(kSheetGreenLight),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TrText(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black54)),
+          TrText(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted)),
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -635,10 +636,10 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: Colors.red.shade100,
+                color: AppColors.pale(Colors.red.shade100),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: TrText(badge, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.red.shade700)),
+              child: TrText(badge, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(Colors.red.shade700))),
             ),
           ],
         ],
@@ -654,7 +655,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
         children: [
           SizedBox(
             width: 110,
-            child: TrText(label, style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+            child: TrText(label, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade600))),
           ),
           Expanded(
             child: TrText(
@@ -662,7 +663,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: value == 'Not set' ? Colors.grey.shade500 : Colors.black87,
+                color: value == 'Not set' ? Colors.grey.shade500 : AppColors.text,
               ),
             ),
           ),
@@ -678,13 +679,13 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 8),
-      color: Colors.white,
+      color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: Colors.grey.shade200),
       ),
       child: ListTile(
-        leading: CircleAvatar(backgroundColor: kSheetGreenLight, child: Icon(icon, color: kSheetGreenDark)),
+        leading: CircleAvatar(backgroundColor: AppColors.pale(kSheetGreenLight), child: Icon(icon, color: kSheetGreenDark)),
         title: TrText(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         subtitle: TrText(subtitle, style: const TextStyle(fontSize: 12)),
         trailing: const Icon(Icons.chevron_right),
@@ -911,9 +912,9 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(Icons.lock_outline, size: 16, color: Colors.grey.shade600),
+        Icon(Icons.lock_outline, size: 16, color: AppColors.ink(Colors.grey.shade600)),
         const SizedBox(width: 6),
-        Expanded(child: TrText(text, style: TextStyle(fontSize: 12, color: Colors.grey.shade700))),
+        Expanded(child: TrText(text, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)))),
       ],
     );
   }

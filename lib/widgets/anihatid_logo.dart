@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../providers/user_provider.dart' show UserRole;
 
 /// The AniHatid logo: the leaf-and-arrow icon, with the name under it when
@@ -60,7 +61,7 @@ class AniHatidLogo extends StatelessWidget {
             Text(
               'Mula bukid, hatid sa negosyo',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade700, fontWeight: FontWeight.w500),
+              style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700), fontWeight: FontWeight.w500),
             ),
           ],
         ],

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/auth_service.dart';
@@ -45,6 +46,10 @@ class _LogisticsDashboardScreenState extends State<LogisticsDashboardScreen> wit
     AuthService.sessionExpired.addListener(_onSessionExpired);
     _refreshAll();
     _startTimer();
+    // The short guide, the first time this account opens Home here.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) FirstTimeGuide.showIfNew(context, GuideRole.logistics);
+    });
   }
 
   @override
@@ -122,6 +127,7 @@ class _LogisticsDashboardScreenState extends State<LogisticsDashboardScreen> wit
             LogisticsDeliveriesTab(
               onOpenVehicles: () => _select(_vehiclesTab),
               onOpenTrips: () => _select(_tripsTab),
+              onOpenMessages: () => _select(_messagesTab),
             ),
             const LogisticsTripsTab(),
             const _VehiclesTab(),
@@ -138,7 +144,7 @@ class _LogisticsDashboardScreenState extends State<LogisticsDashboardScreen> wit
               currentIndex: _index,
               onTap: _select,
               type: BottomNavigationBarType.fixed,
-              backgroundColor: Colors.white,
+              backgroundColor: AppColors.surface,
               selectedItemColor: LogisticsColors.dark,
               unselectedItemColor: Colors.grey.shade500,
               selectedFontSize: 12,
@@ -189,7 +195,7 @@ class _VehiclesTab extends StatelessWidget {
     final saved = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _VehicleSheet(vehicle: vehicle),
     );
@@ -204,7 +210,7 @@ class _VehiclesTab extends StatelessWidget {
     final saved = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _DriverSheet(driver: driver),
     );
@@ -221,7 +227,7 @@ class _VehiclesTab extends StatelessWidget {
     return ListenableBuilder(
       listenable: data,
       builder: (context, _) => Scaffold(
-        backgroundColor: LogisticsColors.background,
+        backgroundColor: AppColors.page,
         appBar: logisticsAppBar(title: 'Vehicles', subtitle: 'Your trucks and drivers'),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _edit(context),
@@ -258,7 +264,7 @@ class _VehiclesTab extends StatelessWidget {
                       onTap: () => _edit(context, v),
                       leading: Container(
                         padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(color: LogisticsColors.light, borderRadius: BorderRadius.circular(12)),
+                        decoration: BoxDecoration(color: AppColors.pale(LogisticsColors.light), borderRadius: BorderRadius.circular(12)),
                         child: const Icon(Icons.local_shipping, color: LogisticsColors.dark),
                       ),
                       title: TrText('${v.model} • ${v.plateNumber}', style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -280,10 +286,10 @@ class _VehiclesTab extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(4, 12, 0, 8),
                 child: Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: TrText(
                         'DRIVERS',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.8, color: Colors.black54),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.8, color: AppColors.textMuted),
                       ),
                     ),
                     TextButton.icon(
@@ -296,11 +302,11 @@ class _VehiclesTab extends StatelessWidget {
                 ),
               ),
               if (data.hasLoaded && data.drivers.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(left: 4, bottom: 8),
                   child: TrText(
                     'No drivers yet. Every trip needs a driver: add the people who drive your trucks.',
-                    style: TextStyle(fontSize: 13, color: Colors.black54),
+                    style: TextStyle(fontSize: 13, color: AppColors.textMuted),
                   ),
                 ),
               for (final dr in data.drivers)
@@ -316,8 +322,8 @@ class _VehiclesTab extends StatelessWidget {
                     child: ListTile(
                       contentPadding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
                       onTap: () => _editDriver(context, dr),
-                      leading: const CircleAvatar(
-                        backgroundColor: LogisticsColors.light,
+                      leading: CircleAvatar(
+                        backgroundColor: AppColors.pale(LogisticsColors.light),
                         child: Icon(Icons.badge_outlined, color: LogisticsColors.dark),
                       ),
                       title: Text(dr.fullName, style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -476,9 +482,9 @@ class _DriverSheetState extends State<_DriverSheet> {
                   ),
                 ],
               ),
-              const TrText(
+              TrText(
                 'Drivers are kept on your company\'s record. They don\'t log in; you plan their trips here.',
-                style: TextStyle(fontSize: 13, color: Colors.black54),
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted),
               ),
               const SizedBox(height: 14),
               TextField(
@@ -513,7 +519,7 @@ class _DriverSheetState extends State<_DriverSheet> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: 10),
-                TrText(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 13)),
+                TrText(_error!, style: TextStyle(color: AppColors.ink(Colors.red.shade700), fontSize: 13)),
               ],
               const SizedBox(height: 16),
               ElevatedButton(
@@ -531,7 +537,7 @@ class _DriverSheetState extends State<_DriverSheet> {
               if (widget.driver != null)
                 TextButton(
                   onPressed: _saving ? null : _delete,
-                  style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.ink(Colors.red.shade700)),
                   child: const TrText('Remove driver'),
                 ),
             ],
@@ -729,7 +735,7 @@ class _VehicleSheetState extends State<_VehicleSheet> {
                 value: _airCon,
                 onChanged: _saving ? null : (v) => setState(() => _airCon = v),
               ),
-              if (_error != null) TrText(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 13)),
+              if (_error != null) TrText(_error!, style: TextStyle(color: AppColors.ink(Colors.red.shade700), fontSize: 13)),
               const SizedBox(height: 12),
               ElevatedButton(
                 onPressed: _saving ? null : _save,
@@ -747,7 +753,7 @@ class _VehicleSheetState extends State<_VehicleSheet> {
               if (widget.vehicle != null)
                 TextButton(
                   onPressed: _saving ? null : _delete,
-                  style: TextButton.styleFrom(foregroundColor: Colors.red.shade600),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.ink(Colors.red.shade600)),
                   child: const TrText('Remove vehicle'),
                 ),
             ],
@@ -767,7 +773,7 @@ class _MessagesTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final inbox = LogisticsMessagesController.instance;
     return Scaffold(
-      backgroundColor: LogisticsColors.background,
+      backgroundColor: AppColors.page,
       appBar: logisticsAppBar(title: 'Messages', subtitle: 'Chats with farmers and buyers'),
       body: RefreshIndicator(
         color: LogisticsColors.dark,
@@ -801,20 +807,11 @@ class _MessagesTab extends StatelessWidget {
               separatorBuilder: (_, _) => Divider(height: 1, indent: 76, color: Colors.grey.shade200),
               itemBuilder: (context, i) {
                 final c = chats[i];
-                final name = c.participant.name;
                 return ConversationTile(
                   conversation: c,
                   palette: logisticsChatPalette,
-                  avatar: CircleAvatar(
-                    radius: 24,
-                    backgroundColor: LogisticsColors.light,
-                    child: TrText(
-                      name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-                      style: const TextStyle(color: LogisticsColors.dark, fontWeight: FontWeight.bold, fontSize: 18),
-                    ),
-                  ),
-                  subtitle: '${roleWord(c.participant) == 'user' ? '' : '${roleWord(c.participant)[0].toUpperCase()}${roleWord(c.participant).substring(1)} • '}'
-                      '${conversationSubtitle(c, blockedWord: roleWord(c.participant))}',
+                  avatar: ChatRoleAvatar(participant: c.participant),
+                  subtitle: conversationSubtitle(c, blockedWord: roleWord(c.participant)),
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => LogisticsChatScreen(conversation: c)),
@@ -871,7 +868,7 @@ class _ProfileTabState extends State<_ProfileTab> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => sheet,
     );
@@ -903,7 +900,7 @@ class _ProfileTabState extends State<_ProfileTab> {
         final missing = company == null && lines.isEmpty;
 
         return Scaffold(
-          backgroundColor: LogisticsColors.background,
+          backgroundColor: AppColors.page,
           appBar: logisticsAppBar(title: 'Profile', subtitle: 'Your logistics account'),
           body: RefreshIndicator(
             color: LogisticsColors.dark,
@@ -926,7 +923,7 @@ class _ProfileTabState extends State<_ProfileTab> {
                           Container(
                             width: 58,
                             height: 58,
-                            decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                            decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
                             child: const Icon(Icons.local_shipping, color: LogisticsColors.dark, size: 30),
                           ),
                           const SizedBox(width: 14),
@@ -973,7 +970,7 @@ class _ProfileTabState extends State<_ProfileTab> {
                           label: const TrText('Edit profile', style: TextStyle(fontWeight: FontWeight.bold)),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: LogisticsColors.dark,
-                            backgroundColor: Colors.white,
+                            backgroundColor: AppColors.surface,
                             side: BorderSide.none,
                             minimumSize: const Size(48, 46),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -998,7 +995,7 @@ class _ProfileTabState extends State<_ProfileTab> {
                   padding: const EdgeInsets.only(left: 4, bottom: 8),
                   child: TrText(
                     'ACCOUNT & SETTINGS',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey.shade600, letterSpacing: 1),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(Colors.grey.shade600), letterSpacing: 1),
                   ),
                 ),
                 _MenuCard(rows: [
@@ -1045,7 +1042,7 @@ class _ProfileTabState extends State<_ProfileTab> {
                   _MenuRow(
                     icon: Icons.help_outline,
                     title: 'Help',
-                    onTap: () => showHelpSheet(context, topic: 'logistics_dashboard', forLogistics: true),
+                    onTap: () => showHelpCenter(context, GuideRole.logistics),
                   ),
                 ]),
                 const SizedBox(height: 16),
@@ -1076,7 +1073,7 @@ class _Stat extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Material(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           onTap: onTap,
@@ -1091,7 +1088,7 @@ class _Stat extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TrText(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                TrText(label, style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
+                TrText(label, style: TextStyle(fontSize: 11.5, color: AppColors.ink(Colors.grey.shade600))),
               ],
             ),
           ),
@@ -1117,7 +1114,7 @@ class _MenuCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade200),
       ),
@@ -1139,7 +1136,7 @@ class _MenuCard extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: rows[i].danger ? Colors.red.shade50 : LogisticsColors.light,
+                            color: rows[i].danger ? Colors.red.shade50 : AppColors.pale(LogisticsColors.light),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(rows[i].icon, size: 20, color: rows[i].danger ? Colors.red.shade600 : LogisticsColors.dark),
@@ -1151,7 +1148,7 @@ class _MenuCard extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w600,
-                              color: rows[i].danger ? Colors.red.shade600 : Colors.black87,
+                              color: rows[i].danger ? Colors.red.shade600 : AppColors.text,
                             ),
                           ),
                         ),
@@ -1215,7 +1212,7 @@ Widget _sheetFrame(
             ...fields,
             if (error != null) ...[
               const SizedBox(height: 8),
-              TrText(error, style: TextStyle(color: Colors.red.shade700, fontSize: 13)),
+              TrText(error, style: TextStyle(color: AppColors.ink(Colors.red.shade700), fontSize: 13)),
             ],
             const SizedBox(height: 16),
             ElevatedButton(
@@ -1404,7 +1401,7 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
       fields: [
         TrText(
           'You stay logged in on this phone. Use the new password the next time you log in.',
-          style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+          style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700)),
         ),
         const SizedBox(height: 12),
         TextField(

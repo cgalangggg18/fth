@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../localization/app_phrases.dart';
@@ -57,7 +58,7 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
     final saved = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _NumberSheet(service: _service, current: _number?.gcashNumber, accent: widget.accent),
     );
@@ -81,11 +82,11 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
     final number = _number;
     final waitingForNumber = summary?.payouts.any((p) => p.needsNumber) ?? false;
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F8FA),
+      backgroundColor: AppColors.page,
       appBar: AppBar(
         title: const TrText('Payouts', style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.text,
         elevation: 0.5,
       ),
       body: RefreshIndicator(
@@ -104,12 +105,12 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
               Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline, color: Colors.red.shade700),
+                    Icon(Icons.error_outline, color: AppColors.ink(Colors.red.shade700)),
                     const SizedBox(width: 8),
-                    Expanded(child: TrText(_error!, style: TextStyle(color: Colors.red.shade800))),
+                    Expanded(child: TrText(_error!, style: TextStyle(color: AppColors.ink(Colors.red.shade800)))),
                     TextButton(onPressed: _loading ? null : _load, child: const TrText('Try again')),
                   ],
                 ),
@@ -119,7 +120,7 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.surface,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: number?.gcashNumber == null ? Colors.orange.shade300 : Colors.grey.shade200),
                 ),
@@ -129,7 +130,7 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
                     Row(
                       children: [
                         CircleAvatar(
-                          backgroundColor: widget.light,
+                          backgroundColor: AppColors.pale(widget.light),
                           child: Icon(Icons.account_balance_wallet_outlined, color: widget.accent),
                         ),
                         const SizedBox(width: 12),
@@ -137,7 +138,7 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const TrText('GCash payout number', style: TextStyle(fontSize: 12.5, color: Colors.black54)),
+                              TrText('GCash payout number', style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
                               Text(
                                 number?.gcashNumber ?? context.tr('Not set yet'),
                                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
@@ -158,23 +159,23 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
                         waitingForNumber
                             ? 'Some payouts are waiting for this number. Add it to receive them.'
                             : 'Add the GCash number where your money should go. It takes effect at once.',
-                        style: TextStyle(fontSize: 12.5, color: Colors.orange.shade900),
+                        style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.orange.shade900)),
                       )
                     else
-                      const TrText(
+                      TrText(
                         'Every payout goes to this number. Changing it is checked by the AniHatid team first.',
-                        style: TextStyle(fontSize: 12.5, color: Colors.black54),
+                        style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                       ),
                     if (number?.pendingNumber != null) ...[
                       const SizedBox(height: 8),
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(10)),
+                        decoration: BoxDecoration(color: AppColors.pale(Colors.amber.shade50), borderRadius: BorderRadius.circular(10)),
                         child: TrText(
                           'Waiting for approval: {number}. Payouts go to your current number until then.',
                           values: {'number': number!.pendingNumber},
-                          style: TextStyle(fontSize: 12.5, color: Colors.amber.shade900),
+                          style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.amber.shade900)),
                         ),
                       ),
                     ],
@@ -196,7 +197,7 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
                 padding: const EdgeInsets.only(left: 4, bottom: 8),
                 child: TrText(
                   'PAYOUTS',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey.shade600, letterSpacing: 1),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(Colors.grey.shade600), letterSpacing: 1),
                 ),
               ),
               if (summary.payouts.isEmpty)
@@ -207,7 +208,7 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
                         ? 'No payouts yet. When a buyer pays for an order, your share is sent to your GCash number.'
                         : 'No payouts yet. When a buyer pays for an order you delivered, the delivery fee is sent to your GCash number.',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.black54),
+                    style: TextStyle(color: AppColors.textMuted),
                   ),
                 ),
               for (final p in summary.payouts)
@@ -252,14 +253,14 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
   Widget _total(String label, double amount, Color color) => Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: Colors.grey.shade200),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TrText(label, style: const TextStyle(fontSize: 12.5, color: Colors.black54)),
+            TrText(label, style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
             const SizedBox(height: 4),
             Text(_peso.format(amount), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: color)),
           ],
@@ -339,7 +340,7 @@ class _NumberSheetState extends State<_NumberSheet> {
                 changing
                     ? 'The AniHatid team checks a new number before payouts go to it.'
                     : 'Payouts go to this number. Make sure it is a GCash account in your name.',
-                style: const TextStyle(fontSize: 13, color: Colors.black54),
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted),
               ),
               const SizedBox(height: 14),
               TextField(
