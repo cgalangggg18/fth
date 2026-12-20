@@ -214,7 +214,7 @@ class _Header extends StatelessWidget {
     } else if (crop.availableKg <= 0) {
       stockText = 'Sold out';
     } else {
-      stockText = '${BuyerFormat.kg(crop.availableKg)} available';
+      stockText = BuyerFormat.stock(crop.availableKg, preorder: crop.isPreorder);
     }
 
     return Column(

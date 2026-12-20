@@ -216,7 +216,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
     if (_controller.text.trim().isEmpty) return null;
     final v = _value;
     if (v == null || v <= 0) return 'Enter more than 0 kg';
-    if (v > _max) return 'Only ${BuyerFormat.kg(_max)} available';
+    if (v > _max) return BuyerFormat.onlyStock(_max, preorder: widget.crop.isPreorder);
     return null;
   }
 

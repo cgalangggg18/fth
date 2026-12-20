@@ -848,7 +848,7 @@ class _CartLineTileState extends State<_CartLineTile> {
     } else if (v == null || v <= 0) {
       error = 'Enter more than 0 kg';
     } else if (v > max) {
-      error = 'Only ${BuyerFormat.kg(max)} available';
+      error = BuyerFormat.onlyStock(max, preorder: widget.item.crop.isPreorder);
       widget.onQuantity(max);
     } else {
       widget.onQuantity(v);

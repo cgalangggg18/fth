@@ -136,6 +136,16 @@ class BuyerFormat {
   /// 1,250.5 kg
   static String kg(double value) => '${_kg.format(value)} kg';
 
+  /// "150 kg available", or "150 kg estimated" for a Preorder: what can be
+  /// pre-ordered comes from the farmer's expected harvest (80% of it, less
+  /// accepted Preorders), not from stock already harvested.
+  static String stock(double value, {bool preorder = false}) =>
+      '${kg(value)} ${preorder ? 'estimated' : 'available'}';
+
+  /// "Only 150 kg available", or for a Preorder "Only 150 kg (estimated) can be pre-ordered".
+  static String onlyStock(double value, {bool preorder = false}) =>
+      preorder ? 'Only ${kg(value)} (estimated) can be pre-ordered' : 'Only ${kg(value)} available';
+
   /// 1,250.5 (no unit), for text fields.
   static String kgNumber(double value) => _kg.format(value).replaceAll(',', '');
 

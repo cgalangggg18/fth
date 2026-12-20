@@ -208,7 +208,7 @@ class _ComparisonRow extends StatelessWidget {
         crop.farmerName ?? crop.farmName ?? (crop.farmerVerified ? 'Verified farmer' : 'Farmer');
     final String? description = crop.buyerDescription;
     final String? unavailable = CartProvider.unavailableLabel(crop);
-    final String stock = unavailable ?? '${BuyerFormat.kg(crop.availableKg)} available';
+    final String stock = unavailable ?? BuyerFormat.stock(crop.availableKg, preorder: crop.isPreorder);
     final String price = crop.price > 0 ? BuyerFormat.pricePerKg(crop.price) : 'Price not set';
 
     return Material(

@@ -552,7 +552,7 @@ class CropCard extends StatelessWidget {
     final inCartKg = Provider.of<CartProvider>(context).quantityFor(crop.listingId);
     final stockText = !crop.hasAvailableKg
         ? 'Stock not set'
-        : (crop.availableKg <= 0 ? 'Sold out' : '${BuyerFormat.kg(crop.availableKg)} available');
+        : (crop.availableKg <= 0 ? 'Sold out' : BuyerFormat.stock(crop.availableKg, preorder: crop.isPreorder));
 
     return GestureDetector(
       onTap: () {
