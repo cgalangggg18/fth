@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:flutter/services.dart';
+import '../localization/app_phrases.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -13,6 +15,8 @@ import '../widgets/password_strength_indicator.dart';
 import '../widgets/sign_up_back_guard.dart';
 import 'bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
 import '../utils/age_validator.dart';
+import '../widgets/birthdate_picker.dart';
+import '../widgets/signup_style.dart';
 import '../widgets/document_source_picker.dart';
 
 class BuyerRegisterScreen extends StatefulWidget {
@@ -136,30 +140,16 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
   }
 
   void _chooseCity(Region3AddressForm form, Region3City city) {
-    setState(() => form.chooseCity(city, _catalogue?.postalCodeFor(city)));
+    setState(() => form.chooseCity(
+          city,
+          _catalogue?.postalCodeFor(city),
+          suggestedPostalCode: _catalogue?.suggestedPostalCodeFor(city),
+        ));
   }
 
   Future<void> _selectDateOfBirth() async {
     // 18+ cutoff is recomputed from today's date on every open (AgeValidator).
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: AgeValidator.pickerInitialDate(_dobController.text),
-      firstDate: AgeValidator.earliestBirthDate,
-      lastDate: AgeValidator.latestAllowedBirthDate(),
-      helpText: 'You must be at least ${AgeValidator.minimumAge} years old',
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            // The phone's light or dark scheme, in the buyer orange.
-            colorScheme: Theme.of(context).colorScheme.copyWith(
-              primary: primaryOrange,
-              onPrimary: Colors.white,
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
+    final picked = await showBirthdatePicker(context, current: _dobController.text, accent: primaryOrange);
 
     if (picked != null) {
       setState(() {
@@ -247,8 +237,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     // Exactly the fields the backend's address check reads. gps_coordinates
     // is a point inside the chosen barangay (see Region3AddressForm.pin), so the
     // backend's "Confirm pin" rule passes without a map.
-    final Map<String, String>? personalAddressObj = _home.toPayload();
-    final Map<String, String>? businessAddressObj =
+    final Map<String, Object>? personalAddressObj = _home.toPayload();
+    final Map<String, Object>? businessAddressObj =
         _sameAsPersonalAddress ? personalAddressObj : _business.toPayload();
     if (personalAddressObj == null || businessAddressObj == null) {
       setState(() {
@@ -456,29 +446,17 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       color: primaryOrange,
       child: Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
-        ),
-        title: Text(
-          'Step $_currentStep of 4 . Buyer Registration',
-          style: const TextStyle(color: primaryOrange, fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          TextButton(
-            // Step 4 is the document photos; the other steps are the form.
-            onPressed: () => showHelpSheet(
-              context,
-              topic: _currentStep == 4 ? 'documents' : 'signup',
-              forBuyer: true,
-            ),
-            child: const Text('Help', style: TextStyle(color: primaryOrange, fontWeight: FontWeight.bold)),
-          ),
-        ],
+      appBar: signUpAppBar(
+        context,
+        accent: primaryOrange,
+        role: 'Buyer',
+        step: _currentStep,
+        total: 4,
+        onBack: () {
+          if (!_isSubmitting) Navigator.maybePop(context);
+        },
+        // Step 4 is the document photos; the other steps are the form.
+        onHelp: () => showHelpSheet(context, topic: _currentStep == 4 ? 'documents' : 'signup', forBuyer: true),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
@@ -487,52 +465,33 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Step Progress Indicator Bar
-              Row(
-                children: List.generate(4, (index) {
-                  return Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(right: index == 3 ? 0 : 4),
-                      child: Divider(
-                        color: index < _currentStep ? primaryOrange : const Color(0xFFE0E0E0),
-                        thickness: 4,
-                      ),
-                    ),
-                  );
-                }),
-              ),
-              const SizedBox(height: 24),
+              SignUpStepBar(step: _currentStep, total: 4, accent: primaryOrange),
 
               if (_currentStep == 1) ...[
-                const Text('Business & Personal Info', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                const Text('Register your business to source directly from verified local produce farms.', style: TextStyle(fontSize: 14, color: Colors.grey)),
-                const SizedBox(height: 24),
-                _buildTextField(l10n.translate('business_name').toUpperCase(), _businessNameController, Icons.business_outlined, hint: 'e.g. Metro Fresh Wholesalers Inc.'),
+                const SignUpTitle('Business & Personal Info', 'Register your business to source directly from verified local produce farms.'),
+                _buildTextField(l10n.translate('business_name'), _businessNameController, Icons.business_outlined, hint: 'e.g. Metro Fresh Wholesalers Inc.'),
                 _buildDropdownField<String>(
-                  'BUSINESS CATEGORY',
+                  'Business category',
                   TextEditingController(text: _businessType),
                   Icons.category_outlined,
                   items: _businessTypeOptions,
                   itemLabel: (type) => type,
                   onChanged: (type) => setState(() => _businessType = type),
                 ),
-                _buildTextField(l10n.translate('first_name').toUpperCase(), _firstNameController, Icons.person_outline, hint: 'e.g. Maria'),
-                _buildTextField(l10n.translate('middle_name').toUpperCase(), _middleNameController, Icons.person_outline, hint: 'e.g. Santos', isOptional: true),
-                _buildTextField(l10n.translate('last_name').toUpperCase(), _lastNameController, Icons.person, hint: 'e.g. Dela Cruz'),
-                _buildDateField('${l10n.translate('dob').toUpperCase()} (YYYY-MM-DD)',_dobController, Icons.cake_outlined, onTap: _selectDateOfBirth),
+                _buildTextField(l10n.translate('first_name'), _firstNameController, Icons.person_outline, hint: 'e.g. Maria'),
+                _buildTextField(l10n.translate('middle_name'), _middleNameController, Icons.person_outline, hint: 'e.g. Santos', isOptional: true),
+                _buildTextField(l10n.translate('last_name'), _lastNameController, Icons.person, hint: 'e.g. Dela Cruz'),
+                _buildDateField(l10n.translate('dob'),_dobController, Icons.cake_outlined, onTap: _selectDateOfBirth),
               ] else if (_currentStep == 2) ...[
-                const Text('Account Credentials', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                const Text('Set up your login details and contact info for order updates.', style: TextStyle(fontSize: 14, color: Colors.grey)),
-                const SizedBox(height: 24),
+                const SignUpTitle('Your account', 'Set up your login details and contact info for order updates.'),
                 _buildTextField(l10n.translate('username_caps'), _usernameController, Icons.alternate_email, hint: 'e.g. metro_fresh_buyer'),
-                _buildTextField(l10n.translate('email_address').toUpperCase(), _emailController, Icons.email_outlined, hint: 'e.g. procurement@metrofresh.ph', keyboardType: TextInputType.emailAddress),
-                _buildTextField(l10n.translate('phone_caps'), _phoneController, Icons.phone_android_outlined, hint: '9XXXXXXXXX', keyboardType: TextInputType.phone, maxLength: 10),
+                _buildTextField(l10n.translate('email_address'), _emailController, Icons.email_outlined, hint: 'e.g. procurement@metrofresh.ph', keyboardType: TextInputType.emailAddress),
+                _buildTextField(l10n.translate('phone_caps'), _phoneController, Icons.phone_android_outlined, hint: 'e.g. 09171234567', keyboardType: TextInputType.phone, inputFormatters: SignUpStyle.mobileDigits),
                 _buildTextField(
                   l10n.translate('password_caps'),
                   _passwordController,
                   Icons.lock_outline,
+                  hint: 'Create a password',
                   obscureText: _obscurePassword,
                   onChanged: (_) => setState(() {}),
                   suffixIcon: IconButton(
@@ -547,6 +506,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   l10n.translate('re_enter_password_caps'),
                   _confirmPasswordController,
                   Icons.lock_reset,
+                  hint: 'Type the password again',
                   obscureText: _obscureConfirmPassword,
                   suffixIcon: IconButton(
                     icon: Icon(_obscureConfirmPassword ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
@@ -555,11 +515,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   ),
                 ),
               ] else if (_currentStep == 3) ...[
-                const Text('Business Location', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                const Text('Provide your registered business and delivery address.', style: TextStyle(fontSize: 14, color: Colors.grey)),
-                const SizedBox(height: 24),
-                _buildTextField(l10n.translate('region').toUpperCase(), _regionController, Icons.layers_outlined, readOnly: true),
+                const SignUpTitle('Business Location', 'Provide your registered business and delivery address.'),
+                _buildTextField(l10n.translate('region'), _regionController, Icons.layers_outlined, readOnly: true),
                 if (_catalogue == null)
                   _buildCatalogueStatus()
                 else
@@ -583,13 +540,10 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   const SizedBox(height: 16),
                   const Text('SEPARATE BUSINESS ADDRESS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: primaryOrange)),
                   const SizedBox(height: 12),
-                  ..._buildAddressFields(_business, l10n, labelPrefix: 'BUSINESS '),
+                  ..._buildAddressFields(_business, l10n, labelPrefix: 'Business '),
                 ],
               ] else if (_currentStep == 4) ...[
-                const Text('Upload Documents', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                const Text('Capture or attach commercial buyer permits to verify your business account.', style: TextStyle(fontSize: 14, color: Colors.grey)),
-                const SizedBox(height: 30),
+                const SignUpTitle('Documents', 'Capture or attach commercial buyer permits to verify your business account.'),
                 GridView.count(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
@@ -649,15 +603,11 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                           _submitBuyerRegistration();
                         }
                       },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: primaryOrange,
-                  minimumSize: const Size(double.infinity, 56),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
+                style: SignUpStyle.button(primaryOrange),
                 child: _isSubmitting
                     ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                     : Text(
-                        _currentStep < 4 ? 'Continue' : 'Register Business Account',
+                        _currentStep < 4 ? 'Continue' : 'Submit application',
                         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
                       ),
               ),
@@ -665,7 +615,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               Center(
                 child: TextButton(
                   onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
-                  child: Text(_currentStep > 1 ? 'Back to Previous Step' : 'Cancel Registration', style: const TextStyle(color: Colors.grey)),
+                  child: Text(_currentStep > 1 ? 'Back' : 'Cancel', style: const TextStyle(color: Colors.grey)),
                 ),
               ),
             ],
@@ -687,6 +637,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     TextInputType? keyboardType,
     ValueChanged<String>? onChanged,
     int? maxLength,
+    List<TextInputFormatter>? inputFormatters,
     bool isOptional = false,
   }) {
     final l10n = AppLocalizations.of(context)!;
@@ -695,7 +646,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.text)),
+          Text(signUpLabel(label), style: SignUpStyle.labelStyle),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
@@ -704,17 +655,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
             keyboardType: keyboardType,
             onChanged: onChanged,
             maxLength: maxLength,
-            decoration: InputDecoration(
-              prefixIcon: Icon(icon, color: primaryOrange),
-              suffixIcon: suffixIcon,
-              hintText: hint,
-              hintStyle: TextStyle(color: Colors.grey.shade400),
-              filled: readOnly,
-              fillColor: readOnly ? Colors.grey.shade100 : null,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-              counterText: "",
-            ),
+            inputFormatters: inputFormatters,
+            decoration: SignUpStyle.decoration(accent: primaryOrange, hint: hint == null ? null : context.tr(hint), suffix: suffixIcon, enabled: !readOnly),
             validator: (value) {
               if (isOptional) return null;
               if (value == null || value.trim().isEmpty) return l10n.translate('required');
@@ -724,7 +666,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               }
               
               if (controller == _phoneController) {
-                if (value.length < 10) return l10n.translate('invalid_phone');
+                final problem = SignUpStyle.checkMobile(value);
+                if (problem != null) return context.tr(problem);
               }
 
               if (controller == _passwordController) {
@@ -757,7 +700,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     final barangays = form.city?.barangays ?? const <Region3Place>[];
     return [
       _buildDropdownField<Region3Province>(
-        '$labelPrefix${l10n.translate('province').toUpperCase()}',
+        '$labelPrefix${l10n.translate('province')}',
         form.provinceText,
         Icons.map_outlined,
         items: provinces,
@@ -766,7 +709,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
         hint: l10n.translate('select_province_hint'),
       ),
       _buildDropdownField<Region3City>(
-        '$labelPrefix${l10n.translate('municipality_city').toUpperCase()}',
+        '$labelPrefix${l10n.translate('municipality_city')}',
         form.cityText,
         Icons.location_city_outlined,
         items: cities,
@@ -776,23 +719,27 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
         enabled: cities.isNotEmpty,
       ),
       _buildDropdownField<Region3Place>(
-        '$labelPrefix${l10n.translate('barangay').toUpperCase()}',
+        '$labelPrefix${l10n.translate('barangay')}',
         form.barangayText,
         Icons.location_on_outlined,
         items: barangays,
         itemLabel: (b) => b.name,
-        onChanged: (b) => setState(() => form.chooseBarangay(b, _catalogue?.pinFor(b))),
+        onChanged: (b) => setState(() => form.chooseBarangay(
+              b,
+              _catalogue?.pinFor(b),
+              suggestedPostalCode: form.city == null ? null : _catalogue?.suggestedPostalCodeFor(form.city!, barangay: b),
+            )),
         hint: l10n.translate('select_barangay_hint'),
         enabled: barangays.isNotEmpty,
       ),
       _buildTextField(
-        '$labelPrefix${l10n.translate('street_address').toUpperCase()}',
+        '$labelPrefix${l10n.translate('street_address')}',
         form.street,
         Icons.add_road_outlined,
         hint: l10n.translate('street_landmark_hint'),
       ),
       _buildTextField(
-        '$labelPrefix${l10n.translate('postal_code').toUpperCase()}',
+        '$labelPrefix${l10n.translate('postal_code')}',
         form.postal,
         Icons.markunread_mailbox_outlined,
         // A known code is filled in and locked: the backend rejects any other.
@@ -845,18 +792,13 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.text)),
+          Text(signUpLabel(label), style: SignUpStyle.labelStyle),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
             readOnly: true,
             onTap: onTap,
-            decoration: InputDecoration(
-              prefixIcon: Icon(icon, color: primaryOrange),
-              suffixIcon: const Icon(Icons.calendar_month_outlined, color: primaryOrange),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-            ),
+            decoration: SignUpStyle.decoration(accent: primaryOrange, hint: context.tr('Choose your birthday'), suffix: const Icon(Icons.calendar_month_outlined)),
             validator: (value) => AgeValidator.validate(value, requiredMessage: l10n.translate('required')),
           ),
         ],
@@ -880,7 +822,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.text)),
+          Text(signUpLabel(label), style: SignUpStyle.labelStyle),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
@@ -922,16 +864,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                     );
                   }
                 : null,
-            decoration: InputDecoration(
-              prefixIcon: Icon(icon, color: enabled ? primaryOrange : Colors.grey),
-              suffixIcon: const Icon(Icons.keyboard_arrow_down, color: Colors.grey),
-              hintText: hint,
-              hintStyle: TextStyle(color: Colors.grey.shade400),
-              filled: !enabled,
-              fillColor: enabled ? null : AppColors.pale(Colors.grey.shade100),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-            ),
+            decoration: SignUpStyle.decoration(accent: primaryOrange, hint: hint, suffix: const Icon(Icons.keyboard_arrow_down, color: Colors.grey), enabled: enabled),
             validator: (value) => value == null || value.trim().isEmpty ? l10n.translate('required') : null,
           ),
         ],

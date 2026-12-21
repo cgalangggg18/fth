@@ -642,6 +642,26 @@ class FarmerService {
     return _v3Action(orderId, 'accept', body: {'pickup_date': day}, failed: 'Couldn\'t accept the order.');
   }
 
+  /// Shared pickup (capstone ticket 12): the Farmer is open to sharing a
+  /// pickup with nearby Farms. Only an Accepted Order a Mover carries.
+  Future<({FarmerOrderModel? order, String? error})> setSharedPickup(String orderId, bool open) async {
+    final url = Uri.parse('${ApiConstants.baseUrl}/api/farmers/v3/orders/$orderId/shared-pickup/');
+    try {
+      final response = await _send(
+        () => http.put(url, headers: AuthService.authenticatedHeaders, body: jsonEncode({'open_to_shared_pickup': open})),
+      );
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        if (decoded is Map) return (order: FarmerOrderModel.fromJson(Map<String, dynamic>.from(decoded)), error: null);
+        return (order: null, error: null);
+      }
+      return (order: null, error: ApiErrors.fromResponse(response, 'Couldn\'t change shared pickup.'));
+    } catch (e) {
+      debugPrint('PUT shared-pickup failed: ${e.runtimeType}');
+      return (order: null, error: _connectionError(e));
+    }
+  }
+
   /// Declines a Proposed Order. The Buyer sees [reason].
   Future<({FarmerOrderModel? order, String? error})> declineV3Order(String orderId, {String reason = ''}) {
     return _v3Action(orderId, 'decline', body: {'reason': reason.trim()}, failed: 'Couldn\'t decline the order.');

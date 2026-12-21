@@ -161,6 +161,9 @@ class FarmerRegistrationModel {
       'farm_house_number': farmHouseNumber,
       'farm_street': farmStreetAddress,
       'farm_postal_code': farmPostalCode,
+      // For the map pins only (taken out before sending).
+      if (userBarangayCode.isNotEmpty) 'app_barangay_code': userBarangayCode,
+      if (farmBarangayCode.isNotEmpty) 'app_farm_barangay_code': farmBarangayCode,
       // Guarantee valid http/https URLs in documents array and separate local file paths
       'documents': httpDocUrls,
       'document_paths': localDocPaths,

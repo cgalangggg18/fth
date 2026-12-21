@@ -1,4 +1,6 @@
 import 'dart:async' show Timer;
+import '../../widgets/map_pin_banner.dart';
+import '../../services/ratings_service.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
@@ -12,7 +14,6 @@ import 'package:farmm/utils/delivery_estimate.dart' show SeenListings, orderAwai
 import '../../services/auth_service.dart';
 import '../../services/buyer_saved_farmers.dart';
 import '../../services/buyer_saved_listings.dart';
-import '../../services/buyer_order_ratings.dart';
 import 'buyer_blocked_farmers.dart';
 import 'crop_watchlist.dart';
 import '../../services/notification_service.dart';
@@ -33,6 +34,7 @@ import 'buyer_profile_tab.dart';
 import '../../localization/app_phrases.dart';
 import '../../providers/order_provider.dart';
 import '../../widgets/needs_attention.dart';
+import '../../services/phone_alerts.dart';
 
 class BuyerDashboardScreen extends StatefulWidget {
   const BuyerDashboardScreen({super.key});
@@ -72,6 +74,10 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
   @override
   void initState() {
     super.initState();
+    // Ratings Due: rate or skip first (opens the rating screen when due).
+    RatingsDue.check(force: true);
+    // Order updates in the phone's notification bar (asks once).
+    PhoneAlerts.instance.askPermission();
     // The short guide, the first time this account opens Home here.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) FirstTimeGuide.showIfNew(context, GuideRole.buyer);
@@ -87,7 +93,6 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
     _listingsFuture = _loadListings();
     SavedFarmers.instance.attach(buyerAccountId()); // saved farmers of this account (safe to repeat)
     SavedListings.instance.attach(buyerAccountId()); // saved crops of this account (safe to repeat)
-    OrderRatings.instance.attach(buyerAccountId()); // farmer ratings this buyer gave
     CropWatchlist.instance.attach(buyerAccountId()); // crops watched by name
     // Listings of farmers this buyer blocked are dropped from every feed.
     CropService.hiddenFarmerIds = BlockedFarmers.ids;
@@ -445,6 +450,11 @@ class _BrowseCropsTabState extends State<BrowseCropsTab> {
             ),
             // Orders to pay, deliveries nobody chose, unread messages.
             const _BuyerNeedsAttention(),
+            // No Delivery quote without the Business's map pin (ticket 48).
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: MapPinBanner(accent: BuyerColors.orange),
+            ),
             Expanded(
               child: RefreshIndicator(
                 color: Colors.orange,

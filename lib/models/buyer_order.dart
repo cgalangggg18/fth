@@ -1,3 +1,5 @@
+import 'freshness.dart';
+import '../services/ratings_service.dart' show RatingSummary;
 import 'order_history.dart';
 // Bulk buyer order models, parsed defensively: the business order JSON has
 // not been verified against the live server yet, so every field is optional
@@ -109,6 +111,13 @@ class BuyerOrder {
 
   /// Who carries it: `mover`, `farmer_delivers` or `buyer_pickup`.
   final String? fulfilment;
+
+  /// The harvest's Freshness and the server's ETA (v3; estimates).
+  final Freshness? freshness;
+  final ServerEta? eta;
+
+  /// The Mover's rating summary (`mover.rating`), information only.
+  final RatingSummary? moverRating;
   final double? listingPricePerKg;
   final double? produceTotal;
   final double? deliveryFee;
@@ -126,6 +135,11 @@ class BuyerOrder {
   final DateTime? payBy;
   final DateTime? paymentRequestedAt;
   final bool hasArrivalPhoto;
+
+  /// When the produce left the farm, and when it reached the buyer (the
+  /// arrival photo's time): for the proof of delivery.
+  final DateTime? pickedUpAt;
+  final DateTime? arrivedAt;
 
   /// The Mover holding the delivery (name and user id, for chat).
   final String? moverName;
@@ -176,6 +190,9 @@ class BuyerOrder {
     this.farmerId,
     this.version = 1,
     this.fulfilment,
+    this.freshness,
+    this.eta,
+    this.moverRating,
     this.listingPricePerKg,
     this.produceTotal,
     this.deliveryFee,
@@ -187,6 +204,8 @@ class BuyerOrder {
     this.payBy,
     this.paymentRequestedAt,
     this.hasArrivalPhoto = false,
+    this.pickedUpAt,
+    this.arrivedAt,
     this.moverName,
     this.moverUserId,
     this.unchosenChoiceOpen = false,
@@ -349,6 +368,9 @@ class BuyerOrder {
       raw: json,
       version: isV3 ? 3 : 1,
       fulfilment: isV3 ? _asText(json['fulfilment']) : null,
+      freshness: isV3 ? Freshness.tryParse(json['freshness']) : null,
+      eta: isV3 ? ServerEta.tryParse(json['eta']) : null,
+      moverRating: isV3 && json['mover'] is Map ? RatingSummary.tryParse((json['mover'] as Map)['rating']) : null,
       listingPricePerKg: isV3 ? _asDouble(json['listing_price_per_kg']) : null,
       produceTotal: isV3 ? _asDouble(json['produce_total']) : null,
       deliveryFee: isV3 ? _asDouble(json['delivery_fee']) : null,
@@ -360,6 +382,8 @@ class BuyerOrder {
       payBy: when('pay_by'),
       paymentRequestedAt: when('payment_requested_at'),
       hasArrivalPhoto: json['has_arrival_photo'] == true,
+      pickedUpAt: when('picked_up_at'),
+      arrivedAt: when('arrived_at'),
       moverName: _asText(mover?['name']),
       moverUserId: _asText(mover?['user_id']),
       unchosenChoiceOpen: json['unchosen_choice_open'] == true,

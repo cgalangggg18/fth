@@ -6,7 +6,6 @@ import '../../providers/user_provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/buyer_saved_farmers.dart';
 import '../../services/buyer_saved_listings.dart';
-import '../../services/buyer_order_ratings.dart';
 import '../../services/crop_service.dart' show CropService;
 import '../../services/notification_service.dart';
 import '../../utils/delivery_estimate.dart' show SeenListings;
@@ -87,7 +86,6 @@ class BuyerSession {
       // Saved farmers and watched crops stay stored under this account's id.
       SavedFarmers.instance.reset();
       SavedListings.instance.reset();
-      OrderRatings.instance.reset();
       CropWatchlist.instance.reset();
       FarmerAutoReply.reset();
       CropService.hiddenFarmerIds = null;

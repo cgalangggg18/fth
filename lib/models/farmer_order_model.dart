@@ -1,3 +1,5 @@
+import 'freshness.dart';
+import '../services/ratings_service.dart' show RatingSummary;
 import 'order_history.dart';
 // A buyer order as the farmer sees it (GET /api/farmers/orders/).
 //
@@ -190,6 +192,22 @@ class FarmerOrderModel {
   final int? buyerStrikes;
   final int? buyerCompletedOrders;
 
+  /// The Buyer's rating summary (`buyer_rating`), null below 3 Ratings, and
+  /// the Mover's (`mover.rating`), information only.
+  final RatingSummary? buyerRating;
+  final RatingSummary? moverRating;
+
+  /// The harvest's Freshness and the server's ETA (v3; estimates).
+  final Freshness? freshness;
+  final ServerEta? eta;
+
+  /// Shared pickup (capstone ticket 12): the Farmer said yes, and how many
+  /// other Farms in the same town ship to the same area in this window
+  /// (counts only; never who). [poolingFarms] is null when none.
+  final bool openToSharedPickup;
+  final int? poolingFarms;
+  final double? poolingKg;
+
   /// Every status change, oldest first (v3 only).
   final List<OrderHistoryStep> history;
 
@@ -227,6 +245,13 @@ class FarmerOrderModel {
     this.moverUserId,
     this.buyerStrikes,
     this.buyerCompletedOrders,
+    this.buyerRating,
+    this.moverRating,
+    this.freshness,
+    this.eta,
+    this.openToSharedPickup = false,
+    this.poolingFarms,
+    this.poolingKg,
     this.history = const [],
   });
 
@@ -240,6 +265,9 @@ class FarmerOrderModel {
 
   bool get farmerDelivers => fulfilment == 'farmer_delivers';
   bool get isBuyerPickup => fulfilment == 'buyer_pickup';
+
+  /// Shared pickup can be changed: an Accepted Order a Mover carries.
+  bool get canSharePickup => v3Status == 'accepted' && fulfilment == 'mover';
 
   /// The Farmer marks it Picked Up: they set off with it (Farmer delivers),
   /// or the Buyer collected it at the Farm (Buyer Pickup).
@@ -371,6 +399,13 @@ class FarmerOrderModel {
       moverUserId: moverUserId,
       buyerStrikes: buyerStrikes,
       buyerCompletedOrders: buyerCompletedOrders,
+      buyerRating: buyerRating,
+      moverRating: moverRating,
+      freshness: freshness,
+      eta: eta,
+      openToSharedPickup: openToSharedPickup,
+      poolingFarms: poolingFarms,
+      poolingKg: poolingKg,
       history: history,
     );
   }
@@ -592,6 +627,13 @@ class FarmerOrderModel {
       moverUserId: mover is Map ? _idStr(mover['user_id']) : null,
       buyerStrikes: recordInt('strikes'),
       buyerCompletedOrders: recordInt('completed_orders'),
+      buyerRating: RatingSummary.tryParse(json['buyer_rating']),
+      moverRating: mover is Map ? RatingSummary.tryParse(mover['rating']) : null,
+      freshness: Freshness.tryParse(json['freshness']),
+      eta: ServerEta.tryParse(json['eta']),
+      openToSharedPickup: json['open_to_shared_pickup'] == true,
+      poolingFarms: json['pooling'] is Map ? _toDouble((json['pooling'] as Map)['nearby_farms'])?.toInt() : null,
+      poolingKg: json['pooling'] is Map ? _toDouble((json['pooling'] as Map)['total_kg']) : null,
     );
   }
 }

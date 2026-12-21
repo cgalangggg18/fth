@@ -253,7 +253,12 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (context) => MailboxVerificationScreen(phoneNumber: phone, fromLogin: true),
+          builder: (context) => MailboxVerificationScreen(
+            phoneNumber: phone,
+            fromLogin: true,
+            username: identifier,
+            password: password,
+          ),
         ),
       );
       return;

@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart' show IOClient;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'api_constants.dart';
 import 'auth_service.dart';
+import 'ratings_service.dart';
 
 /// Weak-signal mode: the last answer of each list (orders, listings,
 /// deliveries, chats, notifications, profile) is kept on the phone. When the
@@ -139,6 +141,9 @@ class OfflineCachingClient extends http.BaseClient {
     if (!cacheable) {
       final response = await _inner.send(request);
       if (response.statusCode < 500) OfflineStatus._online();
+      if (response.statusCode == 403 && request.url.toString().startsWith(ApiConstants.baseUrl)) {
+        return _watchRatingsPending(request, response);
+      }
       return response;
     }
     try {
@@ -174,6 +179,25 @@ class OfflineCachingClient extends http.BaseClient {
         },
       );
     }
+  }
+
+  /// A `403 ratings_pending` answer (Ratings Due, capstone ticket 40)
+  /// opens the rating screen wherever it came from. The answer is passed
+  /// on unchanged, so the screen that sent it can say why it failed.
+  static Future<http.StreamedResponse> _watchRatingsPending(http.BaseRequest request, http.StreamedResponse response) async {
+    final bytes = await response.stream.toBytes();
+    try {
+      final body = utf8.decode(bytes, allowMalformed: true);
+      if (RatingsDue.isRatingsPending(body)) RatingsDue.blocked(body);
+    } catch (_) {}
+    return http.StreamedResponse(
+      Stream<List<int>>.value(bytes),
+      response.statusCode,
+      contentLength: bytes.length,
+      request: request,
+      headers: response.headers,
+      reasonPhrase: response.reasonPhrase,
+    );
   }
 
   static bool _isNoConnection(Exception e) =>

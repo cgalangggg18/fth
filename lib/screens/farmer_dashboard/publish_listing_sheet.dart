@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/crop_type_picker.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/crop_service.dart';
@@ -10,6 +11,7 @@ import '../../utils/number_input.dart';
 import 'crop_sheet_common.dart';
 import 'farm_form_sheet.dart';
 import 'form_back_guard.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../localization/app_phrases.dart';
 
 /// Opens the sheet for publishing a new listing. Returns the message to show
@@ -131,7 +133,9 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       _selectedFarm = farms.length == 1 ? farms.first : FarmService.instance.selectedFarm;
       if (_selectedFarm != null && !farms.any((f) => f.id == _selectedFarm!.id)) _selectedFarm = null;
       if (types.isEmpty) {
-        _optionsError = 'Couldn\'t load crop types from the server. Check your connection and try again.';
+        _optionsError = CropService.cropTypesEmptyOnServer
+            ? 'No crop types can be listed yet. The AniHatid team still has to set a category for each crop type. Please try again later.'
+            : 'Couldn\'t load crop types from the server. Check your connection and try again.';
       }
     });
   }
@@ -157,10 +161,13 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
   Future<void> _submit() async {
     final typedTitle = CustomCrop.clean(_titleCtrl.text);
     final price = DecimalInput.parse(_priceCtrl.text);
-    final stock = DecimalInput.parse(_stockCtrl.text);
+    // Blank stock = not harvested yet: 0 kg, and the crop calendar makes it a
+    // Preorder later.
+    final stockText = _stockCtrl.text.trim().isEmpty ? '0' : _stockCtrl.text;
+    final stock = DecimalInput.parse(stockText);
     // Price must be more than 0, stock 0 or more (both in kg, 2 decimals).
     final priceError = DecimalInput.check(_priceCtrl.text, fieldName: 'Price per kg');
-    final stockError = DecimalInput.check(_stockCtrl.text, fieldName: 'Available stock', allowZero: true);
+    final stockError = DecimalInput.check(stockText, fieldName: 'Available stock', allowZero: true);
     final nameError = _isCustom ? CustomCrop.validateName(_customNameCtrl.text) : null;
     final titleError = _needsTitle ? CustomCrop.validateTitle(typedTitle, customCrop: true) : null;
     final choice = (_isCustom && nameError == null) ? _customChoice() : null;
@@ -344,24 +351,38 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
             : (id) => setState(() => _selectedFarm = _farms.firstWhere((f) => f.id == id)),
       ),
       const SizedBox(height: 12),
-      DropdownButtonFormField<String>(
-        initialValue: _selectedCropType,
-        decoration: _decoration('Crop type'),
-        isExpanded: true,
-        items: [
-          for (final type in _cropTypes) DropdownMenuItem(value: type, child: TrText(type, overflow: TextOverflow.ellipsis)),
-          // Last, for a crop that is not in the list.
-          const DropdownMenuItem(
-            value: _otherChoice,
-            child: TrText(
-              'Other (type your crop)',
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: FontWeight.w600, color: kSheetGreenDark),
-            ),
-          ),
-        ],
-        onChanged: _isSubmitting ? null : _onCropTypeChanged,
+      // A search box and one group per Produce Category (128 crop types).
+      InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: _isSubmitting
+            ? null
+            : () async {
+                final picked = await showCropTypePicker(
+                  context,
+                  types: _cropTypes,
+                  otherValue: _otherChoice,
+                  accent: kSheetGreenDark,
+                  // A waiting proposal shows in the list once loaded again.
+                  onProposed: _loadOptions,
+                );
+                if (picked != null && mounted) _onCropTypeChanged(picked);
+              },
+        child: InputDecorator(
+          decoration: _decoration('Crop type').copyWith(suffixIcon: const Icon(Icons.arrow_drop_down)),
+          isEmpty: _selectedCropType == null,
+          child: _selectedCropType == null
+              ? const SizedBox.shrink()
+              : TrText(
+                  _isCustom ? 'Other (type your crop)' : _selectedCropType!,
+                  overflow: TextOverflow.ellipsis,
+                ),
+        ),
       ),
+      if (!_isCustom && _selectedCropType != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: ReferencePriceNote(price: CropService.cropTypeInfo[_selectedCropType!.toLowerCase()]?.referencePrice),
+        ),
       if (_isCustom) ...[
         const SizedBox(height: 12),
         _buildCustomNameField(),
@@ -389,10 +410,17 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
               enabled: !_isSubmitting,
               keyboardType: DecimalInput.keyboard,
               inputFormatters: [DecimalInput.formatter(decimals: 2, maxIntegerDigits: 10)],
-              decoration: _decoration('Available stock', suffix: 'kg'),
+              decoration: _decoration('Available stock', hint: '0', suffix: 'kg'),
             ),
           ),
         ],
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: 6, left: 4, right: 4),
+        child: TrText(
+          'Not harvested yet? Leave stock empty (0 kg). After publishing, set the crop calendar so buyers can pre-order.',
+          style: TextStyle(fontSize: 12.5, color: AppColors.textMuted, height: 1.3),
+        ),
       ),
       const SizedBox(height: 12),
       TextField(

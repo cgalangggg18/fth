@@ -176,6 +176,11 @@ class NotificationService extends ChangeNotifier {
 
   static const int _maxStoredReadIds = 500;
 
+  /// Notifications deleted on this phone (the server keeps its inbox; there
+  /// is no delete there). Stored per account, oldest first.
+  final List<String> _deletedIds = [];
+  final Set<String> _deletedSet = {};
+
   final Map<String, List<NotificationModel>> _bySource = {};
   final Map<String, String> _sourceErrors = {};
   final List<String> _readIds = [];
@@ -232,6 +237,7 @@ class NotificationService extends ChangeNotifier {
     for (final e in _bySource.entries) {
       for (final n in e.value) {
         if (_serverActive && e.key == sourceOrders && n.type == AlertType.order) continue;
+        if (_deletedSet.contains(n.id)) continue;
         yield n;
       }
     }
@@ -252,11 +258,35 @@ class NotificationService extends ChangeNotifier {
 
   Future<List<NotificationModel>>? _serverInFlight;
 
+  /// Called with the new unread inbox items of a role (set by PhoneAlerts,
+  /// which shows them in the phone's notification bar).
+  static void Function(String role, List<NotificationModel> fresh)? onFreshServerItems;
+
   String get _serverBase => switch (role) {
         roleBuyer => '${ApiConstants.baseUrl}/api/businesses/notifications/',
         roleMover => '${ApiConstants.baseUrl}/api/movers/notifications/',
         _ => '${ApiConstants.baseUrl}/api/farmers/notifications/',
       };
+
+  /// The number of unread inbox items (GET {role}/notifications/unread-count/),
+  /// or null when the server could not be asked. A small request, used to
+  /// check for news while the app is in the background.
+  Future<int?> fetchUnreadCount() async {
+    if (!AuthService.isAuthenticated) return null;
+    try {
+      final response = await AuthService.sendAuthorized(
+        () => http
+            .get(Uri.parse('${_serverBase}unread-count/'), headers: AuthService.authenticatedHeaders)
+            .timeout(const Duration(seconds: 20)),
+      );
+      if (response.statusCode != 200) return null;
+      final decoded = jsonDecode(response.body);
+      final n = decoded is Map ? decoded['unread'] : null;
+      return n is int ? n : int.tryParse('${n ?? ''}');
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Loads the server inbox (newest 100). Returns the unread items that are
   /// new since the last load (none on the first load, so logging in doesn't
@@ -287,6 +317,7 @@ class NotificationService extends ChangeNotifier {
           if (!firstLoad && !n.isRead && !_knownServerIds.contains(n.id) && !_readSet.contains(n.id)) n,
       ];
       _knownServerIds.addAll(items.map((n) => n.id));
+      if (fresh.isNotEmpty) onFreshServerItems?.call(role, fresh);
       _serverRead
         ..clear()
         ..addAll([for (final n in items) if (n.isRead) n.id]);
@@ -335,6 +366,7 @@ class NotificationService extends ChangeNotifier {
   // The farmer keys are the same as before, so earlier read marks carry over.
   String _readKey(String userId) => '${role}_alert_read_ids_v1_$userId';
   String _ordersKey(String userId) => '${role}_order_updates_v1_$userId';
+  String _deletedKey(String userId) => '${role}_alert_deleted_ids_v1_$userId';
 
   /// Loads the stored read state and order updates of [userId]. Call it
   /// before pushing alerts; calls for the same account share one load.
@@ -355,6 +387,8 @@ class NotificationService extends ChangeNotifier {
     _userId = userId;
     _readIds.clear();
     _readSet.clear();
+    _deletedIds.clear();
+    _deletedSet.clear();
     _readLoaded = false;
     _clearOrderState();
     if (userId != null) {
@@ -369,6 +403,13 @@ class NotificationService extends ChangeNotifier {
         _readSet
           ..clear()
           ..addAll(stored);
+        final deleted = prefs.getStringList(_deletedKey(userId)) ?? const [];
+        _deletedIds
+          ..clear()
+          ..addAll(deleted);
+        _deletedSet
+          ..clear()
+          ..addAll(deleted);
         _loadOrderRecord(prefs.getString(_ordersKey(userId)));
       } catch (e) {
         debugPrint('Couldn\'t read stored alert state: $e');
@@ -426,6 +467,16 @@ class NotificationService extends ChangeNotifier {
         _readSet.removeAll(resolved);
         _saveRead();
       }
+      // A deleted alert that resolved shows again if the problem comes back.
+      final gone = (_bySource[source] ?? const <NotificationModel>[])
+          .map((a) => a.id)
+          .where((id) => !newIds.contains(id) && _deletedSet.contains(id))
+          .toSet();
+      if (gone.isNotEmpty) {
+        _deletedIds.removeWhere(gone.contains);
+        _deletedSet.removeAll(gone);
+        _saveDeleted();
+      }
     }
     _bySource[source] = List.unmodifiable(alerts);
     _sourceErrors.remove(source);
@@ -441,6 +492,43 @@ class NotificationService extends ChangeNotifier {
   }
 
   Future<void> markAsRead(String id) => _markRead([id]);
+
+  /// Deletes notifications from this phone's list (they are marked read
+  /// first, so the server's unread count drops too). The server keeps them:
+  /// they come back on another phone.
+  Future<void> delete(Iterable<String> ids) async {
+    final idList = ids.toList();
+    if (idList.isEmpty) return;
+    await _markRead(idList);
+    var changed = false;
+    for (final id in idList) {
+      if (_deletedSet.add(id)) {
+        _deletedIds.add(id);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    notifyListeners();
+    await _saveDeleted();
+  }
+
+  Future<void> deleteAll() => delete([for (final n in _visible) n.id]);
+
+  Future<void> _saveDeleted() async {
+    final userId = _userId;
+    if (userId == null) return;
+    if (_deletedIds.length > _maxStoredReadIds) {
+      final drop = _deletedIds.sublist(0, _deletedIds.length - _maxStoredReadIds);
+      _deletedIds.removeRange(0, drop.length);
+      _deletedSet.removeAll(drop);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_deletedKey(userId), List.of(_deletedIds));
+    } catch (e) {
+      debugPrint('Couldn\'t store deleted notifications: $e');
+    }
+  }
 
   Future<void> markAllAsRead() => _markRead([for (final n in _visible) n.id]);
 
@@ -500,6 +588,8 @@ class NotificationService extends ChangeNotifier {
     _sourceErrors.clear();
     _readIds.clear();
     _readSet.clear();
+    _deletedIds.clear();
+    _deletedSet.clear();
     _clearOrderState();
     _userId = null;
     _readLoaded = false;
@@ -652,11 +742,17 @@ class NotificationService extends ChangeNotifier {
   static final NumberFormat _kg = NumberFormat.decimalPattern('en_PH');
   static final NumberFormat _peso = NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 2);
 
-  /// Sold-out listings and visible listings running low.
-  static List<NotificationModel> alertsFromListings(List<FarmerListingModel> listings) {
+  /// Sold-out listings and visible listings running low. A listing with no
+  /// stock whose calendar takes Preorders ([preorderListingIds]) isn't sold
+  /// out: buyers can pre-order it.
+  static List<NotificationModel> alertsFromListings(
+    List<FarmerListingModel> listings, {
+    Set<String> preorderListingIds = const {},
+  }) {
     final alerts = <NotificationModel>[];
     for (final l in listings) {
       if (l.listingId.isEmpty) continue;
+      if (l.isSoldOut && preorderListingIds.contains(l.listingId)) continue;
       if (l.isSoldOut) {
         alerts.add(NotificationModel(
           id: '${AlertType.soldOut}:${l.listingId}',

@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../widgets/signup_style.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -280,7 +281,7 @@ class _NumberSheet extends StatefulWidget {
 }
 
 class _NumberSheetState extends State<_NumberSheet> {
-  late final TextEditingController _number = TextEditingController(text: widget.current ?? '');
+  late final TextEditingController _number = TextEditingController(text: SignUpStyle.localMobile(widget.current));
   bool _saving = false;
   String? _error;
 
@@ -298,8 +299,8 @@ class _NumberSheetState extends State<_NumberSheet> {
 
   Future<void> _save() async {
     final text = _number.text.trim();
-    if (!looksLikeGcash(text)) {
-      setState(() => _error = 'Enter a GCash mobile number, such as 0917 123 4567.');
+    if (!looksLikeGcash(text) || SignUpStyle.checkMobile(text) != null) {
+      setState(() => _error = SignUpStyle.mobileError);
       return;
     }
     setState(() {
@@ -348,9 +349,10 @@ class _NumberSheetState extends State<_NumberSheet> {
                 enabled: !_saving,
                 keyboardType: TextInputType.phone,
                 autofocus: true,
+                inputFormatters: SignUpStyle.mobileDigits,
                 decoration: InputDecoration(
                   labelText: context.tr('GCash mobile number'),
-                  hintText: '0917 123 4567',
+                  hintText: '09171234567',
                   errorText: _error == null ? null : context.tr(_error!),
                   prefixIcon: const Icon(Icons.phone_android),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),

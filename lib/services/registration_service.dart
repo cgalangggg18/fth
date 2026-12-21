@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'region3_address_service.dart';
 import '../models/farmer_registration_model.dart';
 import 'api_constants.dart';
 
@@ -59,6 +60,58 @@ class RegistrationService {
   }
 
   /// V2 registration: presigned uploads of every required document, then
+  /// Farmer V2 registration needs a map pin for the residence and for the
+  /// Farm (`personal_gps_coordinates`, `farm_gps_coordinates`; capstone
+  /// ticket 22), each inside its barangay. The app has no map, so it sends
+  /// the barangay's pin from the Region III list, as Buyer and Logistics
+  /// sign-up do. A pin that can't be found is left out; the server then
+  /// says which address needs one.
+  static Future<void> _addFarmerPins(Map<String, dynamic> payload) async {
+    final homeCode = payload.remove('app_barangay_code')?.toString();
+    final farmCode = payload.remove('app_farm_barangay_code')?.toString();
+    try {
+      final catalogue = await Region3AddressService.load();
+      String? pin(String prefix, String? code) {
+        // By the barangay's code first (the picker's 9-digit PSGC code,
+        // or the 10-digit one the server uses), then by its name.
+        final byCode = catalogue.pins[psgc10(code)];
+        if (byCode != null) return byCode;
+        return catalogue.pinForNames(
+          province: '${payload['${prefix}province'] ?? ''}',
+          city: '${payload['${prefix}municipality'] ?? payload['${prefix}city'] ?? ''}',
+          barangay: '${payload['${prefix}barangay'] ?? payload['${prefix}baranggay'] ?? ''}',
+        );
+      }
+
+      final home = pin('', homeCode);
+      final farm = pin('farm_', farmCode);
+      debugPrint('RegistrationService: farmer pins home=${home != null} farm=${farm != null}');
+      // No pin in the list: register without one (capstone ticket 48); the
+      // Farmer adds it later with "Add map pin".
+      if (home != null) {
+        payload['personal_gps_coordinates'] = home;
+      } else {
+        payload['personal_no_pin'] = true;
+      }
+      if (farm != null) {
+        payload['farm_gps_coordinates'] = farm;
+      } else {
+        payload['farm_no_pin'] = true;
+      }
+    } catch (e) {
+      debugPrint('RegistrationService: Region III pins not loaded: ${e.runtimeType}');
+    }
+  }
+
+  /// A barangay's PSGC code in the server's 10-digit form: "035402001"
+  /// (region 03, province 54, town 02, barangay 001) becomes "0305402001".
+  @visibleForTesting
+  static String psgc10(String? code) {
+    final c = (code ?? '').trim();
+    if (c.length == 9 && RegExp(r'^\d{9}$').hasMatch(c)) return '${c.substring(0, 2)}0${c.substring(2)}';
+    return c;
+  }
+
   /// POST .../v2/register/ with one upload token per document type.
   static Future<bool> _submitViaV2({required Map<String, dynamic> data, required _V2Kind kind}) async {
     // Set just before the register request goes out: only a timeout after
@@ -164,6 +217,7 @@ class RegistrationService {
         ..remove('document_types');
       v2Payload['uploads'] = pending.map((p) => tokensByType[p.docType]!).toList();
       v2Payload['password_confirm'] = data['password_confirm'] ?? data['password'];
+      if (kind == _V2Kind.farmer) await _addFarmerPins(v2Payload);
 
       _logV2Payload(v2RegisterUri, v2Payload, tokensByType);
       registerSent = true;

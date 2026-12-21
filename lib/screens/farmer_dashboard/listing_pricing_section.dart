@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/crop_type_picker.dart' show ReferencePriceNote;
 import 'package:farmm/theme/app_theme.dart';
 
 import '../../models/opex_item.dart';
@@ -301,6 +302,11 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
           const SheetSectionTitle('Suggested price'),
           const SizedBox(height: 10),
           _buildPricingCard(),
+          // Staff's market price for this crop type, beside the suggestion.
+          if (_pricing?.referencePrice != null) ...[
+            const SizedBox(height: 10),
+            ReferencePriceNote(price: _pricing!.referencePrice),
+          ],
           if (_pricing != null) ...[
             const SizedBox(height: 20),
             const SheetSectionTitle('Profit estimate'),

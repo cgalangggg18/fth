@@ -1,4 +1,8 @@
 import 'dart:async';
+import '../sms_settings_screen.dart';
+import '../../widgets/signup_style.dart';
+import '../ratings/my_ratings_screen.dart';
+import '../../services/ratings_service.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +19,7 @@ import '../../utils/password_validator.dart';
 import '../../widgets/help_sheet.dart';
 import '../../widgets/password_strength_indicator.dart';
 import '../../localization/app_phrases.dart';
+import '../../services/phone_alerts.dart';
 
 /// Home of a logged-in logistics manager: Deliveries, Trips, Vehicles,
 /// Messages and Profile, in the logistics light blue. Everything comes from
@@ -42,6 +47,10 @@ class _LogisticsDashboardScreenState extends State<LogisticsDashboardScreen> wit
   @override
   void initState() {
     super.initState();
+    // Ratings Due: rate or skip first (opens the rating screen when due).
+    RatingsDue.check(force: true);
+    // Order updates in the phone's notification bar (asks once).
+    PhoneAlerts.instance.askPermission();
     WidgetsBinding.instance.addObserver(this);
     AuthService.sessionExpired.addListener(_onSessionExpired);
     _refreshAll();
@@ -329,7 +338,7 @@ class _VehiclesTab extends StatelessWidget {
                       title: Text(dr.fullName, style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: TrText(
                         [
-                          'Licence ${dr.licenceNumber}',
+                          'License ${dr.licenceNumber}',
                           if (dr.licenceExpiry != null) 'expires ${formatDay(dr.licenceExpiry)}',
                           trip == null ? 'Available' : 'On trip #${trip.tripId}',
                         ].join(' • '),
@@ -346,7 +355,7 @@ class _VehiclesTab extends StatelessWidget {
   }
 }
 
-/// Add or change a Driver: name, phone, licence number and expiry.
+/// Add or change a Driver: name, phone, license number and expiry.
 class _DriverSheet extends StatefulWidget {
   final LogisticsDriver? driver;
   const _DriverSheet({this.driver});
@@ -357,7 +366,7 @@ class _DriverSheet extends StatefulWidget {
 
 class _DriverSheetState extends State<_DriverSheet> {
   late final TextEditingController _name = TextEditingController(text: widget.driver?.fullName ?? '');
-  late final TextEditingController _phone = TextEditingController(text: widget.driver?.phoneNumber ?? '');
+  late final TextEditingController _phone = TextEditingController(text: SignUpStyle.localMobile(widget.driver?.phoneNumber));
   late final TextEditingController _licence = TextEditingController(text: widget.driver?.licenceNumber ?? '');
   late DateTime? _expiry = widget.driver?.licenceExpiry;
   bool _saving = false;
@@ -386,8 +395,14 @@ class _DriverSheetState extends State<_DriverSheet> {
   Future<void> _save() async {
     final errors = <String, String>{
       if (_name.text.trim().isEmpty) 'full_name': 'Enter the driver\'s name.',
-      if (_phone.text.trim().isEmpty) 'phone_number': 'Enter the driver\'s phone number.',
-      if (_licence.text.trim().isEmpty) 'licence_number': 'Enter the licence number.',
+      if (_phone.text.trim().isEmpty)
+        'phone_number': 'Enter the driver\'s phone number.'
+      else if (SignUpStyle.checkMobile(_phone.text) != null)
+        'phone_number': SignUpStyle.mobileError,
+      if (_licence.text.trim().isEmpty)
+        'licence_number': 'Enter the license number.'
+      else if (SignUpStyle.checkLicense(_licence.text) != null)
+        'licence_number': SignUpStyle.licenseError,
     };
     if (errors.isNotEmpty) {
       setState(() => _fieldErrors = errors);
@@ -450,9 +465,13 @@ class _DriverSheetState extends State<_DriverSheet> {
     });
   }
 
-  InputDecoration _field(String label, String key, {IconData? icon}) => InputDecoration(
+  InputDecoration _field(String label, String key, {IconData? icon, String? hint}) => InputDecoration(
         labelText: context.tr(label),
-        errorText: _fieldErrors[key] == null ? null : context.tr(_fieldErrors[key]!),
+        hintText: hint == null ? null : context.tr(hint),
+        // The server spells it "licence"; the app says "license".
+        errorText: _fieldErrors[key] == null
+            ? null
+            : context.tr(_fieldErrors[key]!).replaceAll('licence', 'license').replaceAll('Licence', 'License'),
         prefixIcon: icon == null ? null : Icon(icon),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       );
@@ -496,21 +515,27 @@ class _DriverSheetState extends State<_DriverSheet> {
               TextField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
+                inputFormatters: SignUpStyle.mobileDigits,
                 decoration: _field('Phone number', 'phone_number', icon: Icons.phone_outlined),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _licence,
                 textCapitalization: TextCapitalization.characters,
-                decoration: _field('Driver\'s licence number', 'licence_number', icon: Icons.badge_outlined),
+                // Letters first, then digits: the keyboard shows letters.
+                keyboardType: TextInputType.visiblePassword,
+                autocorrect: false,
+                enableSuggestions: false,
+                inputFormatters: SignUpStyle.licenseDigits,
+                decoration: _field('Driver\'s license number', 'licence_number', icon: Icons.badge_outlined, hint: 'e.g. N01-23-456789'),
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: _saving ? null : _pickExpiry,
                 icon: const Icon(Icons.event_outlined),
-                label: TrText(
-                  _expiry == null ? 'Licence expiry (optional)' : 'Licence expires ${formatDay(_expiry)}',
-                ),
+                label: _expiry == null
+                    ? const TrText('License expiry (optional)')
+                    : TrText('License expires {date}', values: {'date': formatDay(_expiry)}),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: LogisticsColors.dark,
                   minimumSize: const Size(48, 48),
@@ -1015,6 +1040,22 @@ class _ProfileTabState extends State<_ProfileTab> {
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(builder: (_) => const LogisticsStrikesScreen()),
+                    ),
+                  ),
+                  _MenuRow(
+                    icon: Icons.sms_outlined,
+                    title: 'Text messages and alerts',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const SmsSettingsScreen()),
+                    ),
+                  ),
+                  _MenuRow(
+                    icon: Icons.star_outline_rounded,
+                    title: 'Ratings',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const MyRatingsScreen()),
                     ),
                   ),
                   _MenuRow(

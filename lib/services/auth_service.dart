@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'map_pins_service.dart';
+import 'phone_alerts.dart';
+import 'ratings_service.dart';
 import 'dart:convert';
 import 'dart:io' show SocketException;
 import 'package:flutter/foundation.dart';
@@ -131,6 +134,9 @@ class AuthService {
   /// and to log out on the server. Also saved on the device (see
   /// [restoreSession]) so closing the app or browser tab keeps the login.
   static String? _refreshToken;
+
+  /// `/api/farmers`, `/api/businesses` or `/api/movers` for the signed-in role.
+  static String get rolePrefix => _rolePrefix;
 
   static String get _rolePrefix =>
       isLogisticsSession ? '/api/movers' : (isBusinessSession ? '/api/businesses' : '/api/farmers');
@@ -425,6 +431,9 @@ class AuthService {
     final headers = Map<String, String>.from(authenticatedHeaders);
     final prefix = _rolePrefix;
     _clearSession();
+    RatingsDue.reset();
+    MapPinsService.reset();
+    unawaited(PhoneAlerts.instance.clear());
 
     if (refresh != null && headers.containsKey('Authorization')) {
       try {

@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import '../../widgets/freshness_chip.dart';
+import '../../widgets/map_pin_banner.dart';
+import '../ratings/rate_orders_screen.dart' show RatingSummaryLine;
 import 'package:farmm/theme/app_theme.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/auth_service.dart';
 import '../../services/logistics_service.dart';
 import 'logistics_common.dart';
 import 'job_filters.dart';
+import '../../widgets/delivery_qr.dart';
 import 'route_plan_screen.dart';
-import '../../services/route_planner.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import '../../localization/app_phrases.dart';
 import 'logistics_navigation.dart';
@@ -52,79 +55,57 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
   /// Job selection preferences for open deliveries (saved per account).
   JobFilters _jobs = const JobFilters();
 
-  /// Dispatch once a load fills this % of its truck (saved per account).
-  int _thresholdPct = RouteAssumptions.defaultThresholdPct;
-
   @override
   void initState() {
     super.initState();
     JobFilters.load().then((saved) {
-      if (mounted) setState(() => _jobs = saved);
-    });
-    WeightThreshold.load().then((pct) {
-      if (mounted) setState(() => _thresholdPct = pct);
+      if (!mounted) return;
+      setState(() => _jobs = saved);
+      _applyServerFilters(saved);
     });
   }
 
-  /// Truck loads the waiting v3 Deliveries could make, on free trucks.
-  List<SuggestedTrip> _suggestions(List<LogisticsDelivery> waiting) {
-    final trucks = <TruckCapacity>[
-      for (final v in _data.vehicles)
-        if ((v.maxWeightKg ?? 0) > 0 && _data.activeTripOf(v.id) == null) (id: v.id, maxKg: v.maxWeightKg!),
-    ];
-    final v3 = [for (final d in waiting) if (d.isV3) planDeliveryOf(d)];
-    if (v3.length < 2 || trucks.isEmpty) return const [];
-    return suggestTrips(v3, trucks, thresholdPct: _thresholdPct);
+  /// Straight-line km filters are worked out by the server: load the list
+  /// again when they change.
+  void _applyServerFilters(JobFilters f) {
+    if (_data.openQuery == f.serverQuery) return;
+    _data.openQuery = f.serverQuery;
+    _data.refresh();
   }
 
-  void _planSuggested(SuggestedTrip s) {
-    setState(() {
-      _selected
-        ..clear()
-        ..addAll(s.orderIds);
-    });
-    _createTrip(vehicleId: s.vehicleId);
-  }
-
-  Future<void> _changeThreshold() async {
-    var pct = _thresholdPct.toDouble();
-    final picked = await showDialog<int>(
+  /// Chooses a whole Consolidation Group (all of its Deliveries or none).
+  Future<void> _chooseGroup(ConsolidationGroup g) async {
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const TrText('Weight threshold'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const TrText('Send a truck once its load reaches this share of its capacity.'),
-              const SizedBox(height: 12),
-              Text('${pct.round()}%', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: LogisticsColors.dark)),
-              Slider(
-                value: pct,
-                min: 30,
-                max: 100,
-                divisions: 14,
-                label: '${pct.round()}%',
-                activeColor: LogisticsColors.dark,
-                onChanged: (v) => setLocal(() => pct = v),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const TrText('Cancel')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: LogisticsColors.dark, foregroundColor: Colors.white),
-              onPressed: () => Navigator.pop(ctx, pct.round()),
-              child: const TrText('Save'),
-            ),
-          ],
+      builder: (ctx) => AlertDialog(
+        title: TrText(
+          'Choose all {n} deliveries?',
+          values: {'n': g.orderIds.length},
         ),
+        content: TrText(
+          'They go to {to}. You can give each one back on its own later.',
+          values: {'to': g.dropoffArea ?? '—'},
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: LogisticsColors.dark, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const TrText('Choose all'),
+          ),
+        ],
       ),
     );
-    if (picked == null || !mounted) return;
-    setState(() => _thresholdPct = picked);
-    await WeightThreshold.save(picked);
+    if (ok != true || !mounted) return;
+    setState(() => _busy.addAll(g.orderIds));
+    final result = await LogisticsService.instance.chooseGroup(g.orderIds);
+    if (!mounted) return;
+    setState(() => _busy.removeAll(g.orderIds));
+    if (result.authExpired) AuthService.sessionExpired.value = true;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: TrText(result.success ? 'Chosen. They are now under Waiting for a trip.' : result.message),
+    ));
+    await _data.refresh();
   }
 
   double? get _biggestTruckKg {
@@ -365,6 +346,10 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
   }
 
   Future<void> _pickedUp(LogisticsDelivery d) async {
+    // The farmer's pickup QR first: the right order from the right farm.
+    final check = await scanPickupQr(context, orderId: d.orderId, accent: LogisticsColors.dark);
+    if (check == null || !mounted) return;
+    if (check == DeliveryQrCheck.matched) _snack('QR matches Order #{id}.', values: {'id': d.orderId});
     await _run(
       d.orderId,
       () => LogisticsService.instance.markPickedUp(d.orderId),
@@ -373,6 +358,10 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
   }
 
   Future<void> _arrived(LogisticsDelivery d) async {
+    // Order receipt QR first: the right order at the right buyer.
+    final check = await scanDeliveryQr(context, orderId: d.orderId, accent: LogisticsColors.dark);
+    if (check == null || !mounted) return;
+    if (check == DeliveryQrCheck.matched) _snack('QR matches Order #{id}.', values: {'id': d.orderId});
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       showDragHandle: true,
@@ -425,6 +414,7 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
   Future<void> _createTrip({int? vehicleId}) async {
     final ticked = [for (final id in _selected) ?_data.deliveryById(id)];
     var orderIds = List.of(_selected);
+    var pickupIds = <int>[];
     DateTime? eta;
     if (ticked.any((d) => planDeliveryOf(d).hasPins)) {
       final plan = await Navigator.push<RoutePlanResult>(
@@ -433,6 +423,7 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
       );
       if (plan == null || !mounted) return;
       orderIds = plan.orderIds;
+      pickupIds = plan.pickupOrderIds;
       eta = plan.eta;
       // Show the planned drop-off numbers on the cards too.
       setState(() {
@@ -457,6 +448,15 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
     );
     if (trip == null || !mounted) return;
     setState(_selected.clear);
+    // The planned farm order is the company's own stop order (ticket 31).
+    if (trip.isV3 && pickupIds.isNotEmpty) {
+      final pickups = [for (final id in pickupIds) if (trip.orderIds.contains(id)) id];
+      for (final id in trip.orderIds) {
+        if (!pickups.contains(id)) pickups.add(id);
+      }
+      final saved = await LogisticsService.instance.saveStops(trip.tripId, pickupOrderIds: pickups);
+      if (!saved.success) debugPrint('Saving the stop order failed: ${saved.message}');
+    }
     await _data.refresh();
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -510,6 +510,8 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                   )
                 else ...[
                   if (_data.error != null) _ErrorBanner(message: _data.error!, onRetry: _data.refresh),
+                  // The distance filters wait for the company's map pin (ticket 48).
+                  const MapPinBanner(accent: LogisticsColors.dark),
                   ListenableBuilder(
                     listenable: LogisticsMessagesController.instance,
                     builder: (context, _) {
@@ -586,6 +588,7 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                             onChanged: (f) {
                               setState(() => _jobs = f);
                               f.save();
+                              _applyServerFilters(f);
                             },
                           ),
                           if (jobs.isEmpty)
@@ -602,23 +605,12 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                       );
                     }),
                   ],
-                  if (!_searching)
-                    Builder(builder: (context) {
-                      final loads = _suggestions(waiting);
-                      if (loads.isEmpty) return const SizedBox.shrink();
-                      return _SuggestedLoads(
-                        loads: loads,
-                        thresholdPct: _thresholdPct,
-                        vehicleName: (id) {
-                          for (final v in _data.vehicles) {
-                            if (v.id == id) return '${v.model} (${v.plateNumber})';
-                          }
-                          return '';
-                        },
-                        onPlan: _planSuggested,
-                        onChangeThreshold: _changeThreshold,
-                      );
-                    }),
+                  if (!_searching && _data.groups.isNotEmpty)
+                    _ReadyLoads(
+                      groups: _data.groups,
+                      busy: _busy,
+                      onChoose: _chooseGroup,
+                    ),
                   if (waiting.any(_shows)) ...[
                     _SectionTitle('Waiting for a trip', hint: 'Tick the orders to put on one vehicle.', key: _waitingKey),
                     for (final d in waiting.where(_shows))
@@ -683,23 +675,16 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
   }
 }
 
-/// Suggested truck loads: waiting deliveries that can share a truck
-/// (pickup dates within three days, farms near each other, buyers near each
-/// other), with how full the truck would be against the weight threshold.
-class _SuggestedLoads extends StatelessWidget {
-  final List<SuggestedTrip> loads;
-  final int thresholdPct;
-  final String Function(int id) vehicleName;
-  final ValueChanged<SuggestedTrip> onPlan;
-  final VoidCallback onChangeThreshold;
+/// Ready Loads (capstone tickets 10, 11 and 34): Open Deliveries AniHatid
+/// suggests carrying together (same drop-off town, pickups in one province
+/// within a few days). A group is a Ready Load once it reaches Staff's
+/// Weight Threshold for its province; one under it can still be chosen.
+class _ReadyLoads extends StatelessWidget {
+  final List<ConsolidationGroup> groups;
+  final Set<int> busy;
+  final ValueChanged<ConsolidationGroup> onChoose;
 
-  const _SuggestedLoads({
-    required this.loads,
-    required this.thresholdPct,
-    required this.vehicleName,
-    required this.onPlan,
-    required this.onChangeThreshold,
-  });
+  const _ReadyLoads({required this.groups, required this.busy, required this.onChoose});
 
   @override
   Widget build(BuildContext context) {
@@ -708,33 +693,17 @@ class _SuggestedLoads extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const _SectionTitle(
-          'Suggested truck loads',
-          hint: 'Deliveries that can share one truck: pickups within 3 days, farms and buyers near each other.',
+          'Ready loads',
+          hint: 'Open deliveries AniHatid suggests carrying together: same drop-off town, pickups in one province within a few days.',
         ),
-        Row(
-          children: [
-            Expanded(
-              child: TrText(
-                'Weight threshold: {pct}% of the truck',
-                values: {'pct': thresholdPct},
-                style: TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w600),
-              ),
-            ),
-            TextButton(
-              onPressed: onChangeThreshold,
-              style: TextButton.styleFrom(foregroundColor: LogisticsColors.dark, minimumSize: const Size(48, 44)),
-              child: const TrText('Change'),
-            ),
-          ],
-        ),
-        for (final load in loads.take(5))
+        for (final g in groups.take(6))
           Container(
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: AppColors.surface,
               borderRadius: BorderRadius.circular(16),
-              border: Border(left: BorderSide(color: load.ready ? const Color(0xFF2E7D32) : const Color(0xFFF9A825), width: 4)),
+              border: Border(left: BorderSide(color: g.ready ? const Color(0xFF2E7D32) : const Color(0xFFF9A825), width: 4)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -746,51 +715,80 @@ class _SuggestedLoads extends StatelessWidget {
                   children: [
                     TrText(
                       '{n} deliveries • {kg}',
-                      values: {'n': load.deliveries.length, 'kg': formatKg(load.kg)},
+                      values: {'n': g.orderIds.length, 'kg': formatKg(g.totalKg)},
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.text),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: load.ready ? const Color(0xFFE8F5E9) : const Color(0xFFFFF8E1),
+                        color: g.ready ? const Color(0xFFE8F5E9) : const Color(0xFFFFF8E1),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: TrText(
-                        load.ready ? 'Ready to dispatch' : 'Needs {kg} more',
-                        values: {'kg': formatKg(load.kgToThreshold)},
+                        g.ready ? 'Ready load' : 'Needs {kg} more',
+                        values: {'kg': formatKg(g.kgToThreshold)},
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: load.ready ? const Color(0xFF2E7D32) : const Color(0xFFE65100),
+                          color: g.ready ? const Color(0xFF2E7D32) : const Color(0xFFE65100),
                         ),
                       ),
                     ),
+                    if (g.openToSharedPickup)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: LogisticsColors.light, borderRadius: BorderRadius.circular(10)),
+                        child: const TrText(
+                          'Farmer open to shared pickup',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: LogisticsColors.dark),
+                        ),
+                      ),
                   ],
                 ),
+                if (g.thresholdKg != null && g.thresholdKg! > 0) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: (g.totalKg / g.thresholdKg!).clamp(0.0, 1.0),
+                      minHeight: 6,
+                      backgroundColor: Colors.grey.shade200,
+                      color: g.ready ? const Color(0xFF2E7D32) : const Color(0xFFF9A825),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  TrText(
+                    '{kg} of the {threshold} weight threshold',
+                    values: {'kg': formatKg(g.totalKg), 'threshold': formatKg(g.thresholdKg!)},
+                    style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                  ),
+                ],
                 const SizedBox(height: 6),
-                if (load.vehicleId != null && load.loadPct != null)
-                  TrText(
-                    '{pct}% of {truck}',
-                    values: {'pct': load.loadPct!.round(), 'truck': vehicleName(load.vehicleId!)},
-                    style: TextStyle(fontSize: 13.5, color: AppColors.text),
+                IconLine(
+                  icon: Icons.agriculture_outlined,
+                  text: 'Pickup: ${g.pickupAreas.isEmpty ? '—' : g.pickupAreas.join(' • ')}',
+                ),
+                IconLine(icon: Icons.storefront_outlined, text: 'Drop-off: ${g.dropoffArea ?? '—'}'),
+                if (g.pickupFrom != null)
+                  IconLine(
+                    icon: Icons.event_outlined,
+                    text: g.pickupFrom == g.pickupTo || g.pickupTo == null
+                        ? 'Pickup ${dates.format(g.pickupFrom!)}'
+                        : 'Pickups ${dates.format(g.pickupFrom!)} to ${dates.format(g.pickupTo!)} (estimate)',
                   ),
-                if (load.firstDate != null)
-                  TrText(
-                    load.firstDate == load.lastDate ? 'Pickup {from}' : 'Pickups {from} to {to}',
-                    values: {'from': dates.format(load.firstDate!), 'to': dates.format(load.lastDate ?? load.firstDate!)},
-                    style: TextStyle(fontSize: 13.5, color: AppColors.textMuted),
-                  ),
+                IconLine(icon: Icons.payments_outlined, text: 'Delivery fees ${formatPeso(g.totalDeliveryFee)}'),
+                _FitsLine(fits: g.fitsVehicles),
                 Text(
-                  load.orderIds.map((id) => '#$id').join(', '),
+                  g.orderIds.map((id) => '#$id').join(', '),
                   style: TextStyle(fontSize: 13, color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 8),
                 Align(
                   alignment: Alignment.centerRight,
                   child: ElevatedButton.icon(
-                    onPressed: () => onPlan(load),
-                    icon: const Icon(Icons.route_rounded, size: 20),
-                    label: const TrText('Plan this trip'),
+                    onPressed: g.orderIds.any(busy.contains) ? null : () => onChoose(g),
+                    icon: const Icon(Icons.add_task, size: 20),
+                    label: TrText('Choose all {n}', values: {'n': g.orderIds.length}),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: LogisticsColors.dark,
                       foregroundColor: Colors.white,
@@ -802,6 +800,28 @@ class _SuggestedLoads extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// "Fits your Isuzu Elf: 100 of 2,000 kg", or that it fits none of the
+/// company's Vehicles (it can still be chosen).
+class _FitsLine extends StatelessWidget {
+  final List<VehicleFit>? fits;
+
+  const _FitsLine({required this.fits});
+
+  @override
+  Widget build(BuildContext context) {
+    final list = fits;
+    if (list == null) return const SizedBox.shrink();
+    if (list.isEmpty) {
+      return const IconLine(icon: Icons.warning_amber_rounded, text: 'Too heavy for your vehicles');
+    }
+    final f = list.first;
+    return IconLine(
+      icon: Icons.local_shipping_outlined,
+      text: 'Fits your ${f.name}: ${formatKg(f.loadKg)} of ${formatKg(f.capacityKg)}',
     );
   }
 }
@@ -1005,6 +1025,12 @@ class _DeliveryCard extends StatelessWidget {
                 text: 'Drop-off: ${d.destination?.oneLine ?? 'buyer address missing'}',
                 muted: d.destination == null,
               ),
+              if (d.eta != null) EtaLine(eta: d.eta),
+              if (d.freshness != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: FreshnessChip(freshness: d.freshness),
+                ),
               const SizedBox(height: 4),
               if (!d.isDelivered)
                 Wrap(
@@ -1146,6 +1172,24 @@ class _OpenDeliveryCard extends StatelessWidget {
               icon: warn ? Icons.warning_amber_rounded : Icons.person_outline,
               text: 'Buyer record: ${d.buyerCompletedOrders ?? 0} completed orders • ${d.buyerStrikes ?? 0} strikes',
             ),
+          _FitsLine(fits: d.fitsVehicles),
+          if (d.eta != null) EtaLine(eta: d.eta),
+          if (d.freshness != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: FreshnessChip(freshness: d.freshness),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Wrap(
+              spacing: 14,
+              runSpacing: 4,
+              children: [
+                RatingSummaryLine(summary: d.buyerRating, who: 'Buyer rating'),
+                RatingSummaryLine(summary: d.farmerRating, who: 'Farmer rating'),
+              ],
+            ),
+          ),
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
@@ -1338,7 +1382,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                           ),
                           title: Text(dr.fullName),
                           subtitle: TrText(
-                            busyTrip != null ? 'On trip #${busyTrip.tripId}' : 'Licence ${dr.licenceNumber}',
+                            busyTrip != null ? 'On trip #${busyTrip.tripId}' : 'License ${dr.licenceNumber}',
                             style: TextStyle(color: busyTrip != null ? Colors.red.shade400 : AppColors.ink(Colors.grey.shade700)),
                           ),
                         ),
@@ -1490,6 +1534,25 @@ class _LogisticsTripsTabState extends State<LogisticsTripsTab> {
     await _data.refresh();
   }
 
+  /// The server's Suggested Stop Order (capstone ticket 13): every pickup
+  /// first, then the drop-offs, from road travel times. An estimate.
+  Future<void> _suggestStops(LogisticsTrip trip) async {
+    setState(() => _busyTripId = trip.tripId);
+    final result = await LogisticsService.instance.optimizeTrip(trip.tripId);
+    if (!mounted) return;
+    setState(() => _busyTripId = null);
+    if (result.authExpired) AuthService.sessionExpired.value = true;
+    final data = result.data;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: TrText(data == null
+            ? result.message
+            : (data.optimized ? 'Stop order suggested. Check it before you leave.' : (data.detail ?? 'Your stop order was kept.'))),
+      ));
+    await _data.refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -1528,7 +1591,12 @@ class _LogisticsTripsTabState extends State<LogisticsTripsTab> {
                   const _SectionTitle('Active'),
                   for (final t in active)
                     // A v3 trip follows its deliveries: no Start / Complete.
-                    _TripCard(trip: t, busy: _busyTripId == t.tripId, onAdvance: t.isV3 ? null : () => _advance(t)),
+                    _TripCard(
+                      trip: t,
+                      busy: _busyTripId == t.tripId,
+                      onAdvance: t.isV3 ? null : () => _advance(t),
+                      onSuggest: t.isV3 && t.status == TripStatus.planned ? () => _suggestStops(t) : null,
+                    ),
                 ],
                 if (done.isNotEmpty) ...[
                   const _SectionTitle('Completed'),
@@ -1548,7 +1616,10 @@ class _TripCard extends StatelessWidget {
   final bool busy;
   final VoidCallback? onAdvance;
 
-  const _TripCard({required this.trip, required this.busy, required this.onAdvance});
+  /// Planned v3 Trip: ask the server for a Suggested Stop Order.
+  final VoidCallback? onSuggest;
+
+  const _TripCard({required this.trip, required this.busy, required this.onAdvance, this.onSuggest});
 
   @override
   Widget build(BuildContext context) {
@@ -1596,6 +1667,32 @@ class _TripCard extends StatelessWidget {
             text: '${formatKg(kg > 0 ? kg : null)}'
                 '${trip.weightUtilizationPct != null ? ' • ${trip.weightUtilizationPct!.toStringAsFixed(0)}% of the truck' : ''}',
           ),
+          if (trip.stopOrderSource != null)
+            IconLine(
+              icon: Icons.alt_route_rounded,
+              text: trip.stopOrderSource == 'suggested'
+                  ? [
+                      'Stop order suggested by AniHatid',
+                      if (trip.routeKm != null) '${trip.routeKm!.toStringAsFixed(0)} km',
+                      if (trip.routeMinutes != null) 'about ${trip.routeMinutes! ~/ 60} h ${trip.routeMinutes! % 60} min driving (estimate)',
+                    ].join(' • ')
+                  : 'Your own stop order',
+            ),
+          if (trip.isV3 && trip.pickupOrderIds.isNotEmpty)
+            IconLine(
+              icon: Icons.agriculture_outlined,
+              text: 'Pickups: ${trip.pickupOrderIds.map((id) => '#$id').join(' → ')}',
+            ),
+          if (onSuggest != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: busy ? null : onSuggest,
+                icon: const Icon(Icons.auto_fix_high_rounded, color: LogisticsColors.dark),
+                label: const TrText('Suggest stop order', style: TextStyle(color: LogisticsColors.dark, fontWeight: FontWeight.bold)),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 44)),
+              ),
+            ),
           const SizedBox(height: 8),
           for (var i = 0; i < trip.orderIds.length; i++)
             Builder(builder: (context) {

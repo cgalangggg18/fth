@@ -37,6 +37,16 @@ class JobFilters {
   /// Lead time: at least this many days until the pickup date.
   final int? minLeadDays;
 
+  /// Straight-line km from the company's registered address to the pickup
+  /// area / the drop-off area (worked out by the server, capstone ticket 09;
+  /// needs the company address's map pin).
+  final double? maxKmToPickup;
+  final double? maxKmFromDropoff;
+
+  /// Pickup Date on or after / on or before.
+  final DateTime? pickupFrom;
+  final DateTime? pickupTo;
+
   const JobFilters({
     this.sort = JobSort.soonest,
     this.maxKm,
@@ -44,10 +54,27 @@ class JobFilters {
     this.maxKg,
     this.fitsTruck = false,
     this.minLeadDays,
+    this.maxKmToPickup,
+    this.maxKmFromDropoff,
+    this.pickupFrom,
+    this.pickupTo,
   });
 
   /// How many filters are on (sorting doesn't count).
-  int get activeCount => [maxKm, withinDays, maxKg, minLeadDays].where((v) => v != null).length + (fitsTruck ? 1 : 0);
+  int get activeCount =>
+      [maxKm, withinDays, maxKg, minLeadDays, maxKmToPickup, maxKmFromDropoff].where((v) => v != null).length +
+      (fitsTruck ? 1 : 0) +
+      (pickupFrom != null || pickupTo != null ? 1 : 0);
+
+  /// The filters only the server can apply (straight-line km from the
+  /// company address), as query parameters for `GET open-deliveries/`.
+  String get serverQuery => [
+        if (maxKmToPickup != null) 'max_km_to_pickup=${maxKmToPickup!.toStringAsFixed(2)}',
+        if (maxKmFromDropoff != null) 'max_km_from_dropoff=${maxKmFromDropoff!.toStringAsFixed(2)}',
+      ].join('&');
+
+  static String _day(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   JobFilters copyWith({
     JobSort? sort,
@@ -56,6 +83,10 @@ class JobFilters {
     double? Function()? maxKg,
     bool? fitsTruck,
     int? Function()? minLeadDays,
+    double? Function()? maxKmToPickup,
+    double? Function()? maxKmFromDropoff,
+    DateTime? Function()? pickupFrom,
+    DateTime? Function()? pickupTo,
   }) =>
       JobFilters(
         sort: sort ?? this.sort,
@@ -64,6 +95,10 @@ class JobFilters {
         maxKg: maxKg == null ? this.maxKg : maxKg(),
         fitsTruck: fitsTruck ?? this.fitsTruck,
         minLeadDays: minLeadDays == null ? this.minLeadDays : minLeadDays(),
+        maxKmToPickup: maxKmToPickup == null ? this.maxKmToPickup : maxKmToPickup(),
+        maxKmFromDropoff: maxKmFromDropoff == null ? this.maxKmFromDropoff : maxKmFromDropoff(),
+        pickupFrom: pickupFrom == null ? this.pickupFrom : pickupFrom(),
+        pickupTo: pickupTo == null ? this.pickupTo : pickupTo(),
       );
 
   /// Whole days from [today] to [date] (negative when past).
@@ -84,6 +119,9 @@ class JobFilters {
     final kg = o.weightKg;
     if (maxKg != null && (kg == null || kg > maxKg!)) return false;
     if (fitsTruck && biggestTruckKg != null && (kg == null || kg > biggestTruckKg)) return false;
+    final day = o.pickupDate == null ? null : DateTime(o.pickupDate!.year, o.pickupDate!.month, o.pickupDate!.day);
+    if (pickupFrom != null && (day == null || day.isBefore(pickupFrom!))) return false;
+    if (pickupTo != null && (day == null || day.isAfter(pickupTo!))) return false;
     return true;
   }
 
@@ -116,6 +154,10 @@ class JobFilters {
         'maxKg': maxKg,
         'fitsTruck': fitsTruck,
         'minLeadDays': minLeadDays,
+        'maxKmToPickup': maxKmToPickup,
+        'maxKmFromDropoff': maxKmFromDropoff,
+        'pickupFrom': pickupFrom == null ? null : _day(pickupFrom!),
+        'pickupTo': pickupTo == null ? null : _day(pickupTo!),
       };
 
   static JobFilters fromJson(Map<String, dynamic> json) => JobFilters(
@@ -125,6 +167,10 @@ class JobFilters {
         maxKg: (json['maxKg'] as num?)?.toDouble(),
         fitsTruck: json['fitsTruck'] == true,
         minLeadDays: (json['minLeadDays'] as num?)?.toInt(),
+        maxKmToPickup: (json['maxKmToPickup'] as num?)?.toDouble(),
+        maxKmFromDropoff: (json['maxKmFromDropoff'] as num?)?.toDouble(),
+        pickupFrom: json['pickupFrom'] is String ? DateTime.tryParse(json['pickupFrom'] as String) : null,
+        pickupTo: json['pickupTo'] is String ? DateTime.tryParse(json['pickupTo'] as String) : null,
       );
 
   static String _key() {
@@ -132,7 +178,56 @@ class JobFilters {
     return 'job_filters:${(user?['user_id'] ?? user?['id'])?.toString() ?? ''}';
   }
 
+  /// The filters as the server saves them (`open-deliveries/filters/`,
+  /// capstone ticket 09): shared by every manager and phone of the company,
+  /// and `load.ready` notifications follow them.
+  Map<String, Object?> toServer() => {
+        'max_km': ?maxKm,
+        'max_lead_days': ?withinDays,
+        'min_lead_days': ?minLeadDays,
+        'max_kg': ?maxKg,
+        'max_km_to_pickup': ?maxKmToPickup,
+        'max_km_from_dropoff': ?maxKmFromDropoff,
+        if (pickupFrom != null) 'pickup_from': _day(pickupFrom!),
+        if (pickupTo != null) 'pickup_to': _day(pickupTo!),
+        if (fitsTruck) 'fits_my_vehicles': true,
+        'sort': switch (sort) {
+          JobSort.soonest => 'pickup_date',
+          JobSort.shortest => 'distance',
+          JobSort.heaviest => '-weight',
+          JobSort.highestFee => '-fee',
+        },
+      };
+
+  static JobFilters fromServer(Map<String, dynamic> json) {
+    double? number(dynamic v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
+    int? whole(dynamic v) => number(v)?.toInt();
+    return JobFilters(
+      sort: switch (json['sort']) {
+        'distance' => JobSort.shortest,
+        '-weight' => JobSort.heaviest,
+        '-fee' => JobSort.highestFee,
+        _ => JobSort.soonest,
+      },
+      maxKm: number(json['max_km']),
+      withinDays: whole(json['max_lead_days']),
+      minLeadDays: whole(json['min_lead_days']),
+      maxKg: number(json['max_kg']),
+      fitsTruck: json['fits_my_vehicles'] == true,
+      maxKmToPickup: number(json['max_km_to_pickup']),
+      maxKmFromDropoff: number(json['max_km_from_dropoff']),
+      pickupFrom: json['pickup_from'] is String ? DateTime.tryParse(json['pickup_from'] as String) : null,
+      pickupTo: json['pickup_to'] is String ? DateTime.tryParse(json['pickup_to'] as String) : null,
+    );
+  }
+
+  /// The company's saved filters from the server, else this phone's copy.
   static Future<JobFilters> load() async {
+    final server = await LogisticsService.instance.fetchSavedFilters();
+    final saved = server.data;
+    if (server.success && saved != null && saved.values.any((v) => v != null)) {
+      return fromServer(saved);
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_key());
@@ -143,11 +238,14 @@ class JobFilters {
     }
   }
 
+  /// Saved on the phone and on the server (for the whole company).
   Future<void> save() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_key(), jsonEncode(toJson()));
     } catch (_) {}
+    final r = await LogisticsService.instance.saveFilters(toServer());
+    if (!r.success) debugPrint('Saving filters on the server failed: ${r.message}');
   }
 }
 
@@ -277,9 +375,57 @@ class _JobFiltersSheetState extends State<_JobFiltersSheet> {
             _title('Distance (farm to buyer)'),
             _choices<double>([(null, 'Any'), (10.0, 'Up to 10 km'), (25.0, 'Up to 25 km'), (50.0, 'Up to 50 km'), (100.0, 'Up to 100 km')],
                 _f.maxKm, (v) => setState(() => _f = _f.copyWith(maxKm: () => v))),
+            _title('From your company address (straight line)'),
+            TrText('Pickup area within', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+            const SizedBox(height: 6),
+            _choices<double>([(null, 'Any'), (10.0, '10 km'), (25.0, '25 km'), (50.0, '50 km')], _f.maxKmToPickup,
+                (v) => setState(() => _f = _f.copyWith(maxKmToPickup: () => v))),
+            const SizedBox(height: 8),
+            TrText('Drop-off area within', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+            const SizedBox(height: 6),
+            _choices<double>([(null, 'Any'), (10.0, '10 km'), (25.0, '25 km'), (50.0, '50 km')], _f.maxKmFromDropoff,
+                (v) => setState(() => _f = _f.copyWith(maxKmFromDropoff: () => v))),
+            const SizedBox(height: 4),
+            TrText(
+              'As the crow flies, shorter than the road. Needs the map pin of your company address.',
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
             _title('Pickup date'),
             _choices<int>([(null, 'Any'), (0, 'Today'), (2, 'Within 3 days'), (6, 'Within 7 days')], _f.withinDays,
                 (v) => setState(() => _f = _f.copyWith(withinDays: () => v))),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final now = DateTime.now();
+                    final range = await showDateRangePicker(
+                      context: context,
+                      firstDate: DateTime(now.year, now.month, now.day),
+                      lastDate: DateTime(now.year + 1, now.month, now.day),
+                      initialDateRange: _f.pickupFrom != null && _f.pickupTo != null
+                          ? DateTimeRange(start: _f.pickupFrom!, end: _f.pickupTo!)
+                          : null,
+                    );
+                    if (range != null) {
+                      setState(() => _f = _f.copyWith(pickupFrom: () => range.start, pickupTo: () => range.end));
+                    }
+                  },
+                  style: OutlinedButton.styleFrom(foregroundColor: LogisticsColors.dark, minimumSize: const Size(48, 44)),
+                  icon: const Icon(Icons.date_range),
+                  label: Text(_f.pickupFrom == null
+                      ? context.tr('Choose dates')
+                      : '${JobFilters._day(_f.pickupFrom!)} – ${JobFilters._day(_f.pickupTo ?? _f.pickupFrom!)}'),
+                ),
+                if (_f.pickupFrom != null)
+                  TextButton(
+                    onPressed: () => setState(() => _f = _f.copyWith(pickupFrom: () => null, pickupTo: () => null)),
+                    child: const TrText('Any date'),
+                  ),
+              ],
+            ),
             _title('Weight'),
             Wrap(
               spacing: 8,

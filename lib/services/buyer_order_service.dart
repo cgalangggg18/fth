@@ -39,6 +39,31 @@ enum OrderCreateOutcome {
   other,
 }
 
+/// The answer to [BuyerOrderService.proposeBatch].
+class BatchOrderResult {
+  final bool success;
+
+  /// 200: every item was an earlier proposal (nothing new).
+  final bool replayed;
+  final List<BuyerOrder> orders;
+  final String message;
+
+  /// Per item, in the order sent: its own error, or null.
+  final List<String?> itemErrors;
+  final bool authExpired;
+  final bool network;
+
+  const BatchOrderResult({
+    required this.success,
+    this.replayed = false,
+    this.orders = const [],
+    this.message = '',
+    this.itemErrors = const [],
+    this.authExpired = false,
+    this.network = false,
+  });
+}
+
 class OrderCreateResult {
   final OrderCreateOutcome outcome;
   final int statusCode;
@@ -305,6 +330,15 @@ class BuyerOrderService {
       );
     }
 
+    // Ratings Due (capstone ticket 40): the rating screen opens by itself;
+    // the cart is kept so the order can be sent again after rating.
+    if (code == 403 && decoded is Map && decoded['code'] == 'ratings_pending') {
+      return OrderCreateResult(
+        outcome: OrderCreateOutcome.validation,
+        statusCode: code,
+        message: 'Rate or skip the people on your Completed Orders first, then send your order again.',
+      );
+    }
     if (code == 401 || code == 403) {
       return OrderCreateResult(
         outcome: OrderCreateOutcome.authExpired,
@@ -586,6 +620,83 @@ class BuyerOrderService {
       );
     }
     return OrderCreateResult(outcome: OrderCreateOutcome.other, statusCode: code, message: serverMessage(decoded, code));
+  }
+
+  /// POST v3/orders/batch/ (capstone ticket 07): several proposals, maybe
+  /// from different Farms, all or nothing. Each item keeps its own
+  /// idempotency key, so a retry returns the same Orders. When it fails,
+  /// [BatchOrderResult.itemErrors] holds each item's own message (null for an
+  /// item that would have gone through) and no Order was made.
+  Future<BatchOrderResult> proposeBatch(
+    List<({int listingId, double quantityKg, double agreedPricePerKg, String idempotencyKey})> items,
+  ) async {
+    final url = _url('${_v3OrdersPath}batch/');
+    final body = jsonEncode({
+      'items': [
+        for (final it in items)
+          {
+            'listing_id': it.listingId,
+            'quantity_kg': _decimal(it.quantityKg),
+            'agreed_price_per_kg': _decimal(it.agreedPricePerKg),
+            'idempotency_key': it.idempotencyKey,
+            'delivery_choice': 'delivery',
+          },
+      ],
+    });
+    final http.Response response;
+    try {
+      response = await AuthService.sendAuthorized(
+        () => http.post(url, headers: AuthService.authenticatedHeaders, body: body).timeout(_timeout),
+      );
+    } catch (e) {
+      debugPrint('POST v3 batch failed: ${e.runtimeType}');
+      return BatchOrderResult(
+        success: false,
+        network: true,
+        message: e is TimeoutException
+            ? 'The server took too long to answer. Your orders may or may not have been sent; '
+                'trying again is safe and will not create duplicates.'
+            : _networkMessage,
+      );
+    }
+    final decoded = _decode(response.body);
+    final code = response.statusCode;
+    debugPrint('POST v3 batch status: $code');
+    if ((code == 200 || code == 201) && decoded is Map && decoded['orders'] is List) {
+      return BatchOrderResult(
+        success: true,
+        replayed: code == 200,
+        orders: [
+          for (final o in decoded['orders'] as List)
+            if (o is Map<String, dynamic>) BuyerOrder.fromJson(o),
+        ],
+      );
+    }
+    if (code == 401) {
+      return BatchOrderResult(success: false, authExpired: true, message: serverMessage(decoded, code, fallback: _sessionMessage));
+    }
+    if (code == 403 && decoded is Map && decoded['code'] == 'ratings_pending') {
+      return const BatchOrderResult(
+        success: false,
+        message: 'Rate or skip the people on your Completed Orders first, then send your order again.',
+      );
+    }
+    final errors = <String?>[];
+    final rows = decoded is Map ? decoded['items'] : null;
+    if (rows is List) {
+      for (final row in rows) {
+        if (row is Map && row.isNotEmpty) {
+          errors.add(_friendlyQuoteError(serverMessage(row, code)));
+        } else {
+          errors.add(null);
+        }
+      }
+    }
+    return BatchOrderResult(
+      success: false,
+      message: _friendlyQuoteError(serverMessage(decoded, code, fallback: 'No order was sent. Please try again.')),
+      itemErrors: errors,
+    );
   }
 
   /// POST v3/orders/{id}/withdraw/. [strike] is true when withdrawing this

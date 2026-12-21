@@ -41,7 +41,44 @@ class Region3Catalogue {
 
   const Region3Catalogue(this.provinces, this.postalCodes, this.pins);
 
-  String? postalCodeFor(Region3City city) => postalCodes[city.code];
+  /// The city's one postal code: from the backend, else from
+  /// [region3PostalCodesMissing]. Filled in and locked on the form.
+  String? postalCodeFor(Region3City city) => postalCodes[city.code] ?? region3PostalCodesMissing[city.code];
+
+  /// For a city with several postal codes ([region3PostalCodesSeveral]):
+  /// the one for [barangay] when it has its own, else the main one. Filled
+  /// in but left editable, as the backend accepts any 4 digits there.
+  String? suggestedPostalCodeFor(Region3City city, {Region3Place? barangay}) {
+    final several = region3PostalCodesSeveral[city.code];
+    if (several == null) return null;
+    if (barangay != null) {
+      final own = several.byBarangay[_plain(barangay.name)];
+      if (own != null) return own;
+    }
+    return several.main;
+  }
+
+  /// The postal code of the city named [city] (in [province] when given):
+  /// for screens that know only names. ([locked] is false for a city with
+  /// several codes.) Null when the name matches no single city.
+  ({String code, bool locked})? postalCodeForNames({required String city, String province = ''}) {
+    final c = _plain(city), p = _plain(province);
+    if (c.isEmpty) return null;
+    Region3City? found;
+    for (final prov in provinces) {
+      if (p.isNotEmpty && _plain(prov.name) != p) continue;
+      for (final town in prov.cities) {
+        if (_plain(town.name) != c) continue;
+        if (found != null) return null;
+        found = town;
+      }
+    }
+    if (found == null) return null;
+    final exact = postalCodeFor(found);
+    if (exact != null) return (code: exact, locked: true);
+    final suggested = suggestedPostalCodeFor(found);
+    return suggested == null ? null : (code: suggested, locked: false);
+  }
 
   String? pinFor(Region3Place barangay) => pins[barangay.code];
 
@@ -81,8 +118,32 @@ class Region3Catalogue {
 bool looksLikeMapPin(String text) =>
     RegExp(r'^\s*-?\d{1,2}(\.\d+)?\s*,\s*-?\d{1,3}(\.\d+)?\s*$').hasMatch(text);
 
+/// Region III cities and towns the backend's postal code list leaves out
+/// although they have one ZIP code each (PHLPost; checked against
+/// worldpostalcode.com and Wikipedia). City code (PSGC, 10 digits) -> ZIP.
+const Map<String, String> region3PostalCodesMissing = {
+  '0304905000': '3123', // Carranglan, Nueva Ecija
+  '0304909000': '3125', // General Mamerto Natividad, Nueva Ecija
+  '0304931000': '3118', // Talugtug, Nueva Ecija
+};
+
+/// Cities with several ZIP codes, which the backend's list leaves out (it
+/// then accepts any 4 digits): the main one, and the barangays with their
+/// own. Barangay names are in [Region3Catalogue]'s plain form.
+const Map<String, ({String main, Map<String, String> byBarangay})> region3PostalCodesSeveral = {
+  // Science City of Muñoz: 3119; Central Luzon State University is 3120.
+  '0304917000': (main: '3119', byBarangay: {}),
+  // City of Angeles: 2009; Balibago 2024 (Clark Freeport areas use 2023).
+  '0330100000': (main: '2009', byBarangay: {'balibago': '2024'}),
+  // City of Olongapo: 2200 (Subic Bay Freeport areas use 2222).
+  '0331400000': (main: '2200', byBarangay: {}),
+};
+
 /// Loads the Region III address list from the backend, once per app run.
 class Region3AddressService {
+  /// The list once loaded (null before), for screens that can't wait.
+  static Region3Catalogue? get cached => _cached;
+
   static const String _pinsAsset = 'assets/data/region3_pins.json';
   static Region3Catalogue? _cached;
   static Future<Region3Catalogue>? _inFlight;

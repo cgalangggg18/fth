@@ -1,10 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:farmm/theme/app_theme.dart';
 import '../../localization/app_phrases.dart';
-import '../../services/auth_service.dart';
 import '../../services/highway_entrances.dart';
 import '../../services/logistics_service.dart';
 import '../../services/route_planner.dart';
@@ -26,35 +24,6 @@ PlanDelivery planDeliveryOf(LogisticsDelivery d) => PlanDelivery(
       buyerLabel: d.destination?.shortPlace ?? '',
     );
 
-/// The company's weight threshold: dispatch once a load fills this share of
-/// the truck (paper: "scheduled trucking with weight thresholds"). The paper
-/// has the admin set it; until the server keeps it, each company sets its
-/// own, saved on the phone.
-class WeightThreshold {
-  WeightThreshold._();
-
-  static String _key() {
-    final user = AuthService.currentUserData;
-    return 'weight_threshold:${(user?['user_id'] ?? user?['id'])?.toString() ?? ''}';
-  }
-
-  static Future<int> load() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getInt(_key()) ?? RouteAssumptions.defaultThresholdPct;
-    } catch (_) {
-      return RouteAssumptions.defaultThresholdPct;
-    }
-  }
-
-  static Future<void> save(int pct) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(_key(), pct);
-    } catch (_) {}
-  }
-}
-
 /// What the route plan hands to the trip sheet.
 class RoutePlanResult {
   /// Drop-off order for the server.
@@ -63,7 +32,11 @@ class RoutePlanResult {
   /// Estimated arrival at the last buyer.
   final DateTime? eta;
 
-  const RoutePlanResult({required this.orderIds, this.eta});
+  /// Pickup order (farms), saved on a v3 Trip as the company's own stop
+  /// order (capstone ticket 31).
+  final List<int> pickupOrderIds;
+
+  const RoutePlanResult({required this.orderIds, this.eta, this.pickupOrderIds = const []});
 }
 
 /// Route optimization for the ticked deliveries: farms first, ending near
@@ -142,13 +115,47 @@ class _RoutePlanScreenState extends State<RoutePlanScreen> {
     final hasRoute = _route.stops.isNotEmpty;
     Navigator.pop(
       context,
-      RoutePlanResult(orderIds: _route.dropOffOrder, eta: hasRoute ? _route.arrival(_departure) : null),
+      RoutePlanResult(
+        orderIds: _route.dropOffOrder,
+        eta: hasRoute ? _route.arrival(_departure) : null,
+        pickupOrderIds: [for (final s in _route.farms) ...s.orderIds],
+      ),
     );
+  }
+
+  /// Road km and minutes along [_route] from the server's road router
+  /// (OpenStreetMap; capstone ticket 32), or null while unknown. The
+  /// straight-line estimate stays when the router can't answer.
+  ({double km, int minutes})? _road;
+  PlannedRoute? _roadFor;
+
+  Future<void> _loadRoad(PlannedRoute route) async {
+    _roadFor = route;
+    final points = [for (final s in route.stops) (lat: s.point.lat, lng: s.point.lng)];
+    if (points.length < 2 || points.length > 25) return;
+    final r = await LogisticsService.instance.roadMatrix(points);
+    if (!mounted || !identical(_roadFor, route)) return;
+    final m = r.data;
+    if (m == null) return;
+    double km = 0;
+    int minutes = 0;
+    for (var i = 0; i + 1 < points.length; i++) {
+      final k = m.km.length > i && m.km[i].length > i + 1 ? m.km[i][i + 1] : null;
+      final t = m.minutes.length > i && m.minutes[i].length > i + 1 ? m.minutes[i][i + 1] : null;
+      if (k == null || t == null) return;
+      km += k;
+      minutes += t;
+    }
+    setState(() => _road = (km: km, minutes: minutes));
   }
 
   @override
   Widget build(BuildContext context) {
     final route = _route;
+    if (!identical(_roadFor, route)) {
+      _road = null;
+      _loadRoad(route);
+    }
     final noPins = route.stops.isEmpty;
     final time = DateFormat('MMM d, h:mm a');
     return Scaffold(
@@ -199,6 +206,16 @@ class _RoutePlanScreenState extends State<RoutePlanScreen> {
                       ),
                     ],
                   ),
+                  if (_road != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      context.trf('By road: {km} km, about {time} of driving (estimate) · © OpenStreetMap contributors', {
+                        'km': _road!.km.toStringAsFixed(0),
+                        'time': _duration(Duration(minutes: _road!.minutes)),
+                      }),
+                      style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   InkWell(
                     onTap: _pickDeparture,

@@ -268,6 +268,18 @@ class ConversationService {
     return _conversationFrom(data);
   }
 
+  /// DELETE messages/{id}/: unsends one of this user's own messages (only
+  /// until its `unsend_until`). Returns the message, now unsent.
+  Future<ChatMessage> unsend(int conversationId, int messageId) async {
+    final data = await _request('DELETE', _url('$conversationId/messages/$messageId/'), what: 'unsend the message');
+    if (data is! Map) throw const ConversationException('The server sent an unexpected answer.');
+    try {
+      return ChatMessage.fromJson(Map<String, dynamic>.from(data));
+    } on FormatException {
+      throw const ConversationException('The server sent an unexpected answer.');
+    }
+  }
+
   /// DELETE block/: lifts this user's block. Returns the updated chat.
   Future<ChatConversation> unblock(int conversationId) async {
     final data = await _request('DELETE', _url('$conversationId/block/'), what: 'unblock this user');

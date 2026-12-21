@@ -2,16 +2,20 @@ import 'dart:io';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../localization/app_phrases.dart';
 import '../../services/region3_address_service.dart';
 import '../../services/registration_service.dart';
 import '../../utils/age_validator.dart';
+import '../../widgets/birthdate_picker.dart';
 import '../../utils/password_validator.dart';
 import '../../widgets/document_source_picker.dart';
 import '../../widgets/password_strength_indicator.dart';
 import '../../widgets/region3_address_form.dart';
 import '../../widgets/sign_up_back_guard.dart';
 import '../bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
+import '../../widgets/help_sheet.dart';
+import '../../widgets/signup_style.dart';
 
 /// Logistics (Mover Manager) sign-up on the v2 API
 /// (POST /api/movers/v2/register/upload-urls/, then v2/register/):
@@ -296,13 +300,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
   // --- Pickers -------------------------------------------------------------
 
   Future<void> _pickDob() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: AgeValidator.pickerInitialDate(_dob.text),
-      firstDate: AgeValidator.earliestBirthDate,
-      lastDate: AgeValidator.latestAllowedBirthDate(),
-      helpText: context.trf('You must be at least {age} years old', {'age': AgeValidator.minimumAge}),
-    );
+    final picked = await showBirthdatePicker(context, current: _dob.text, accent: _blue);
     if (picked != null) setState(() => _dob.text = AgeValidator.format(picked));
   }
 
@@ -317,13 +315,10 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
 
   // --- UI --------------------------------------------------------------------
 
-  InputDecoration _decoration(String label, IconData icon, {String? hint, Widget? suffix}) => InputDecoration(
-        labelText: context.tr(label),
-        hintText: hint == null ? null : context.tr(hint),
-        prefixIcon: Icon(icon, color: _blue),
-        suffixIcon: suffix,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-      );
+  /// The box of a field (the label goes above it: [SignUpLabeled]). [icon]
+  /// is kept in the calls but not shown: one sign-up look for every role.
+  InputDecoration _decoration(String label, IconData icon, {String? hint, Widget? suffix}) =>
+      SignUpStyle.decoration(accent: _blue, hint: hint == null ? null : context.tr(hint), suffix: suffix);
 
   Widget _field(
     TextEditingController c,
@@ -337,11 +332,15 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
     bool obscure = false,
     Widget? suffix,
     ValueChanged<String>? onChanged,
+    List<TextInputFormatter>? formatters,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+    return SignUpLabeled(
+      label: label,
       child: TextFormField(
         controller: c,
+        inputFormatters: formatters,
+        // A field with a rule says what's wrong while typing.
+        autovalidateMode: check == null ? AutovalidateMode.disabled : AutovalidateMode.onUserInteraction,
         keyboardType: keyboard,
         textCapitalization: caps,
         obscureText: obscure,
@@ -357,23 +356,12 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
     );
   }
 
-  Widget _title(String title, String subtitle) => Padding(
-        padding: const EdgeInsets.only(bottom: 18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TrText(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            TrText(subtitle, style: TextStyle(fontSize: 13.5, color: AppColors.ink(Colors.grey.shade700))),
-          ],
-        ),
-      );
+  Widget _title(String title, String subtitle) => SignUpTitle(title, subtitle);
 
   static String? _checkEmail(String v) =>
       RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v) ? null : 'Enter a valid email address.';
 
-  static String? _checkMobile(String v) =>
-      RegistrationService.isPhMobileNumber(v) ? null : 'Enter a mobile number such as 0917 123 4567.';
+  static String? _checkMobile(String v) => SignUpStyle.checkMobile(v);
 
   static String? _checkAmount(String v) {
     final n = double.tryParse(v.replaceAll(',', ''));
@@ -384,26 +372,27 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
 
   List<Widget> _stepYou() => [
         _title('About you', 'The person who manages the logistics account.'),
-        _field(_first, 'First name', Icons.person_outline, caps: TextCapitalization.words),
-        _field(_middle, 'Middle name (optional)', Icons.person_outline, optional: true, caps: TextCapitalization.words),
-        _field(_last, 'Last name', Icons.person_outline, caps: TextCapitalization.words),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+        _field(_first, 'First name', Icons.person_outline, hint: 'e.g. Juan', caps: TextCapitalization.words),
+        _field(_middle, 'Middle name (optional)', Icons.person_outline, hint: 'e.g. Santos', optional: true, caps: TextCapitalization.words),
+        _field(_last, 'Last name', Icons.person_outline, hint: 'e.g. Dela Cruz', caps: TextCapitalization.words),
+        SignUpLabeled(
+          label: 'Date of birth',
           child: TextFormField(
             controller: _dob,
             readOnly: true,
             onTap: _pickDob,
-            decoration: _decoration('Date of birth', Icons.cake_outlined, suffix: const Icon(Icons.calendar_month_outlined)),
+            decoration: _decoration('Date of birth', Icons.cake_outlined, hint: 'Choose your birthday', suffix: const Icon(Icons.calendar_month_outlined)),
             validator: (v) {
               final problem = AgeValidator.validate(v, requiredMessage: 'Required');
               return problem == null ? null : context.tr(problem);
             },
           ),
         ),
-        _field(_phone, 'Mobile number', Icons.phone_android, keyboard: TextInputType.phone, hint: '0917 123 4567', check: _checkMobile),
-        _field(_username, 'Username', Icons.alternate_email, check: (v) => v.contains(' ') ? 'No spaces in the username.' : null),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
+        _field(_phone, 'Mobile number', Icons.phone_android, keyboard: TextInputType.phone, hint: 'e.g. 09171234567', check: _checkMobile, formatters: SignUpStyle.mobileDigits),
+        _field(_username, 'Username', Icons.alternate_email, hint: 'e.g. juan_trucking', check: (v) => v.contains(' ') ? 'No spaces in the username.' : null),
+        SignUpLabeled(
+          label: 'Password',
+          bottom: 4,
           child: TextFormField(
             controller: _password,
             obscureText: _hidePassword,
@@ -411,6 +400,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
             decoration: _decoration(
               'Password',
               Icons.lock_outline,
+              hint: 'Create a password',
               suffix: IconButton(
                 icon: Icon(_hidePassword ? Icons.visibility_off : Icons.visibility),
                 onPressed: () => setState(() => _hidePassword = !_hidePassword),
@@ -424,12 +414,12 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
         ),
         PasswordStrengthIndicator(password: _password.text),
         const SizedBox(height: 14),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+        SignUpLabeled(
+          label: 'Confirm password',
           child: TextFormField(
             controller: _confirm,
             obscureText: _hidePassword,
-            decoration: _decoration('Confirm password', Icons.lock_outline),
+            decoration: _decoration('Confirm password', Icons.lock_outline, hint: 'Type the password again'),
             validator: (v) => v != _password.text ? context.tr('The passwords do not match.') : null,
           ),
         ),
@@ -472,9 +462,9 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
         ),
         const SizedBox(height: 18),
         if (_isCompany) ...[
-          _field(_companyName, 'Company name', Icons.business_outlined, caps: TextCapitalization.words),
-          _field(_companyPhone, 'Company phone', Icons.phone_outlined, keyboard: TextInputType.phone),
-          _field(_email, 'Company email', Icons.email_outlined, keyboard: TextInputType.emailAddress, check: _checkEmail),
+          _field(_companyName, 'Company name', Icons.business_outlined, hint: 'e.g. Pampanga Haulers', caps: TextCapitalization.words),
+          _field(_companyPhone, 'Company phone', Icons.phone_outlined, hint: 'e.g. 09171234567', keyboard: TextInputType.phone, check: _checkMobile, formatters: SignUpStyle.mobileDigits),
+          _field(_email, 'Company email', Icons.email_outlined, hint: 'e.g. dispatch@company.ph', keyboard: TextInputType.emailAddress, check: _checkEmail),
         ] else ...[
           Container(
             padding: const EdgeInsets.all(12),
@@ -485,7 +475,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
               style: TextStyle(fontSize: 13, color: _blue),
             ),
           ),
-          _field(_email, 'Email', Icons.email_outlined, keyboard: TextInputType.emailAddress, check: _checkEmail),
+          _field(_email, 'Email', Icons.email_outlined, hint: 'e.g. juan@gmail.com', keyboard: TextInputType.emailAddress, check: _checkEmail),
         ],
       ];
 
@@ -536,8 +526,9 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
   List<Widget> _stepVehicle() => [
         _title('Your first vehicle', 'You can add more vehicles and your drivers after you are approved.'),
         _field(_vehicleModel, 'Brand and model', Icons.local_shipping_outlined, hint: 'e.g. Isuzu Elf', caps: TextCapitalization.words),
-        _field(_plate, 'Plate number', Icons.pin_outlined, caps: TextCapitalization.characters),
+        _field(_plate, 'Plate number', Icons.pin_outlined, hint: 'e.g. ABC 1234', caps: TextCapitalization.characters),
         _field(_maxKg, 'Maximum load (kg)', Icons.scale_outlined,
+            hint: 'e.g. 3000',
             keyboard: const TextInputType.numberWithOptions(decimal: true), check: _checkAmount),
         _field(_maxM3, 'Cargo space (cubic meters)', Icons.view_in_ar_outlined,
             hint: 'Length × width × height of the cargo area',
@@ -605,19 +596,16 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
       color: _blue,
       child: Scaffold(
         backgroundColor: AppColors.surface,
-        appBar: AppBar(
-          backgroundColor: AppColors.surface,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: _submitting ? null : () => Navigator.maybePop(context),
-          ),
-          title: TrText(
-            'Step {step} of {total} · Logistics sign-up',
-            values: {'step': _step, 'total': _steps},
-            style: const TextStyle(color: _blue, fontSize: 14, fontWeight: FontWeight.bold),
-          ),
+        appBar: signUpAppBar(
+          context,
+          accent: _blue,
+          role: 'Logistics',
+          step: _step,
+          total: _steps,
+          onBack: () {
+            if (!_submitting) Navigator.maybePop(context);
+          },
+          onHelp: () => showHelpSheet(context, topic: _step == _steps ? 'documents' : 'signup', forLogistics: true),
         ),
         body: SafeArea(
           child: Form(
@@ -629,22 +617,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
               child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    for (int i = 1; i <= _steps; i++)
-                      Expanded(
-                        child: Container(
-                          height: 4,
-                          margin: EdgeInsets.only(right: i == _steps ? 0 : 4),
-                          decoration: BoxDecoration(
-                            color: i <= _step ? _blue : Colors.grey.shade300,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 20),
+                SignUpStepBar(step: _step, total: _steps, accent: _blue),
                 ...body,
                 if (_error != null)
                   Container(
@@ -656,12 +629,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
                 const SizedBox(height: 10),
                 ElevatedButton(
                   onPressed: _submitting ? null : (_step < _steps ? _next : _submit),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _blue,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 54),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
+                  style: SignUpStyle.button(_blue),
                   child: _submitting
                       ? const Row(
                           mainAxisSize: MainAxisSize.min,
@@ -672,7 +640,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
                           ],
                         )
                       : TrText(
-                          _step < _steps ? 'Next' : 'Submit application',
+                          _step < _steps ? 'Continue' : 'Submit application',
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                 ),

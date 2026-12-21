@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../models/freshness.dart';
+import 'ratings_service.dart' show RatingSummary;
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -109,6 +111,10 @@ class LogisticsDelivery {
   final double? deliveryFee;
   final double? distanceKm;
 
+  /// The harvest's Freshness and the server's ETA (estimates).
+  final Freshness? freshness;
+  final ServerEta? eta;
+
   const LogisticsDelivery({
     required this.orderId,
     required this.status,
@@ -123,6 +129,8 @@ class LogisticsDelivery {
     this.cropName,
     this.deliveryFee,
     this.distanceKm,
+    this.freshness,
+    this.eta,
   });
 
   /// Delivered: an old order marked delivered, or a v3 Delivery that arrived
@@ -173,6 +181,119 @@ class LogisticsDelivery {
       cropName: _asText(json['crop_name']),
       deliveryFee: _asDouble(json['delivery_fee']),
       distanceKm: _asDouble(json['distance_km']),
+      freshness: Freshness.tryParse(json['freshness']),
+      eta: ServerEta.tryParse(json['eta']),
+    );
+  }
+}
+
+/// One of the company's Vehicles a load fits (`fits_vehicles`, capstone
+/// ticket 34): the snuggest fit comes first.
+class VehicleFit {
+  final int vehicleId;
+  final String name;
+  final String? plateNumber;
+  final double capacityKg;
+  final double loadKg;
+
+  const VehicleFit({required this.vehicleId, required this.name, required this.capacityKg, required this.loadKg, this.plateNumber});
+
+  static VehicleFit? tryParse(dynamic json) {
+    if (json is! Map) return null;
+    final id = _asInt(json['vehicle_id']);
+    final cap = _asDouble(json['max_weight_capacity_kg']);
+    if (id == null || cap == null) return null;
+    return VehicleFit(
+      vehicleId: id,
+      name: _asText(json['name']) ?? _asText(json['plate_number']) ?? 'Vehicle',
+      plateNumber: _asText(json['plate_number']),
+      capacityKg: cap,
+      loadKg: _asDouble(json['load_kg']) ?? 0,
+    );
+  }
+
+  static List<VehicleFit>? listFrom(dynamic json) =>
+      json is List ? json.map(VehicleFit.tryParse).whereType<VehicleFit>().toList() : null;
+}
+
+/// A Consolidation Group (capstone tickets 10 and 11): Open Deliveries to
+/// the same drop-off town, picked up in one province within a few days.
+/// Suggested by AniHatid; a Ready Load once [totalKg] reaches [thresholdKg]
+/// (Staff's Weight Threshold for the destination province).
+class ConsolidationGroup {
+  final List<int> orderIds;
+  final List<OpenDelivery> deliveries;
+  final double totalKg;
+  final double totalDeliveryFee;
+  final DateTime? pickupFrom;
+  final DateTime? pickupTo;
+  final int? windowDays;
+  final List<String> pickupAreas;
+  final String? dropoffArea;
+  final double? thresholdKg;
+  final bool ready;
+  final double kgToThreshold;
+  final bool openToSharedPickup;
+  final List<VehicleFit> fitsVehicles;
+
+  const ConsolidationGroup({
+    required this.orderIds,
+    this.deliveries = const [],
+    this.totalKg = 0,
+    this.totalDeliveryFee = 0,
+    this.pickupFrom,
+    this.pickupTo,
+    this.windowDays,
+    this.pickupAreas = const [],
+    this.dropoffArea,
+    this.thresholdKg,
+    this.ready = false,
+    this.kgToThreshold = 0,
+    this.openToSharedPickup = false,
+    this.fitsVehicles = const [],
+  });
+
+  static String? _town(dynamic area) {
+    if (area is! Map) return null;
+    final parts = [_asText(area['municipality_city']), _asText(area['province'])].whereType<String>();
+    return parts.isEmpty ? null : parts.join(', ');
+  }
+
+  static ConsolidationGroup? tryParse(dynamic json) {
+    if (json is! Map) return null;
+    final ids = json['order_ids'];
+    final orderIds = [
+      if (ids is List)
+        for (final o in ids)
+          if (_asInt(o) != null) _asInt(o)!,
+    ];
+    if (orderIds.length < 2) return null;
+    final rows = json['deliveries'];
+    final areas = json['pickup_areas'];
+    DateTime? day(dynamic v) {
+      final t = _asText(v);
+      return t == null ? null : DateTime.tryParse(t);
+    }
+
+    return ConsolidationGroup(
+      orderIds: orderIds,
+      deliveries: rows is List ? rows.map(OpenDelivery.tryParse).whereType<OpenDelivery>().toList() : const [],
+      totalKg: _asDouble(json['total_kg']) ?? 0,
+      totalDeliveryFee: _asDouble(json['total_delivery_fee']) ?? 0,
+      pickupFrom: day(json['pickup_from']),
+      pickupTo: day(json['pickup_to']),
+      windowDays: _asInt(json['window_days']),
+      pickupAreas: [
+        if (areas is List)
+          for (final a in areas)
+            if (_town(a) != null) _town(a)!,
+      ],
+      dropoffArea: _town(json['dropoff_area']),
+      thresholdKg: _asDouble(json['threshold_kg']),
+      ready: json['ready'] == true,
+      kgToThreshold: _asDouble(json['kg_to_threshold']) ?? 0,
+      openToSharedPickup: json['open_to_shared_pickup'] == true,
+      fitsVehicles: VehicleFit.listFrom(json['fits_vehicles']) ?? const [],
     );
   }
 }
@@ -209,6 +330,13 @@ class LogisticsTrip {
   /// `v3`: it follows its Deliveries (no Start / Complete buttons).
   final String flow;
 
+  /// Whose stop order the Trip has: `suggested` (the server's Suggested Stop
+  /// Order, with [routeKm] and [routeMinutes]) or `mover` (the company's own).
+  final String? stopOrderSource;
+  final List<int> pickupOrderIds;
+  final double? routeKm;
+  final int? routeMinutes;
+
   const LogisticsTrip({
     required this.tripId,
     required this.status,
@@ -219,6 +347,10 @@ class LogisticsTrip {
     this.driverId,
     this.driverName,
     this.flow = 'v1',
+    this.stopOrderSource,
+    this.pickupOrderIds = const [],
+    this.routeKm,
+    this.routeMinutes,
   });
 
   bool get isV3 => flow == 'v3';
@@ -231,7 +363,17 @@ class LogisticsTrip {
     if (id == null) return null;
     final eta = _asText(json['eta']);
     final orders = json['order_ids'];
+    final pickups = json['pickup_order_ids'];
+    final route = json['route'];
     return LogisticsTrip(
+      stopOrderSource: _asText(json['stop_order_source']),
+      pickupOrderIds: [
+        if (pickups is List)
+          for (final o in pickups)
+            if (_asInt(o) != null) _asInt(o)!,
+      ],
+      routeKm: route is Map ? _asDouble(route['total_km']) : null,
+      routeMinutes: route is Map ? _asInt(route['total_minutes']) : null,
       tripId: id,
       vehicleId: _asInt(json['vehicle_id']),
       status: _asInt(json['trip_status']) ?? 0,
@@ -337,6 +479,16 @@ class OpenDelivery {
   final int? buyerStrikes;
   final int? buyerCompletedOrders;
 
+  /// Rating summaries (null below 3 revealed Ratings).
+  final RatingSummary? buyerRating;
+  final RatingSummary? farmerRating;
+
+  final Freshness? freshness;
+  final ServerEta? eta;
+
+  /// This company's Vehicles it fits (null when the server didn't say).
+  final List<VehicleFit>? fitsVehicles;
+
   const OpenDelivery({
     required this.orderId,
     this.pickupDate,
@@ -349,6 +501,11 @@ class OpenDelivery {
     this.routeAttribution,
     this.buyerStrikes,
     this.buyerCompletedOrders,
+    this.buyerRating,
+    this.farmerRating,
+    this.freshness,
+    this.eta,
+    this.fitsVehicles,
   });
 
   static String? _area(dynamic json) {
@@ -379,6 +536,11 @@ class OpenDelivery {
       routeAttribution: _asText(json['route_attribution']),
       buyerStrikes: record is Map ? _asInt(record['strikes']) : null,
       buyerCompletedOrders: record is Map ? _asInt(record['completed_orders']) : null,
+      buyerRating: RatingSummary.tryParse(json['buyer_rating']),
+      farmerRating: RatingSummary.tryParse(json['farmer_rating']),
+      freshness: Freshness.tryParse(json['freshness']),
+      eta: ServerEta.tryParse(json['eta']),
+      fitsVehicles: VehicleFit.listFrom(json['fits_vehicles']),
     );
   }
 }
@@ -469,6 +631,8 @@ class LogisticsService {
             request = http.post(url, headers: headers, body: encoded);
           case 'PATCH':
             request = http.patch(url, headers: headers, body: encoded);
+          case 'PUT':
+            request = http.put(url, headers: headers, body: encoded);
           case 'DELETE':
             request = http.delete(url, headers: headers);
           default:
@@ -494,6 +658,11 @@ class LogisticsService {
     }
     final code = response.statusCode;
     if (code >= 200 && code < 300) return LogisticsResult.ok(decoded);
+    // Ratings Due (capstone ticket 40): the rating screen opens by itself
+    // (see RatingsDue); this is not a sign-in problem.
+    if (code == 403 && decoded is Map && decoded['code'] == 'ratings_pending') {
+      return const LogisticsResult.failed('Rate or skip the people on your Completed Orders first, then try again.');
+    }
     if (code == 401 || code == 403) {
       return const LogisticsResult.failed('Your session has expired. Please log in again.', authExpired: true);
     }
@@ -538,10 +707,98 @@ class LogisticsService {
   }
 
   /// v3 Deliveries no company has chosen yet, by pickup date.
-  Future<LogisticsResult<List<OpenDelivery>>> fetchOpenDeliveries() async {
-    final r = await _send('GET', 'open-deliveries/?limit=100', what: 'load the open deliveries');
+  /// [query]: filters only the server can apply (straight-line km from the
+  /// company address), e.g. `max_km_to_pickup=25`.
+  Future<LogisticsResult<List<OpenDelivery>>> fetchOpenDeliveries({String query = ''}) async {
+    final r = await _send('GET', 'open-deliveries/?limit=100${query.isEmpty ? '' : '&$query'}', what: 'load the open deliveries');
     if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
     return LogisticsResult.ok(_list(r.data, OpenDelivery.tryParse));
+  }
+
+  /// The company's saved Open Delivery filters (shared by every manager and
+  /// device; `load.ready` notifications follow them). Query-parameter names.
+  Future<LogisticsResult<Map<String, dynamic>>> fetchSavedFilters() async {
+    final r = await _send('GET', 'open-deliveries/filters/', what: 'load your saved filters');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    return LogisticsResult.ok(r.data is Map ? Map<String, dynamic>.from(r.data as Map) : <String, dynamic>{});
+  }
+
+  /// Replaces the saved filters (`{}` clears them).
+  Future<LogisticsResult<Map<String, dynamic>>> saveFilters(Map<String, Object?> filters) async {
+    final r = await _send('PUT', 'open-deliveries/filters/', body: filters, what: 'save your filters');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired, fieldErrors: r.fieldErrors);
+    return LogisticsResult.ok(r.data is Map ? Map<String, dynamic>.from(r.data as Map) : <String, dynamic>{});
+  }
+
+  /// Consolidation Groups among the Open Deliveries (Ready Loads first).
+  Future<LogisticsResult<List<ConsolidationGroup>>> fetchGroups() async {
+    final r = await _send('GET', 'open-deliveries/groups/', what: 'load the suggested groups');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    return LogisticsResult.ok(_list(r.data, ConsolidationGroup.tryParse));
+  }
+
+  /// Chooses a whole group: all of its Deliveries or none.
+  Future<LogisticsResult<List<LogisticsDelivery>>> chooseGroup(List<int> orderIds) async {
+    final r = await _send('POST', 'open-deliveries/groups/choose/', body: {'order_ids': orderIds}, what: 'choose the group');
+    if (!r.success) {
+      final message = r.message.contains('no longer open')
+          ? '${r.message} Pull down to see the ones still open.'
+          : r.message;
+      return LogisticsResult.failed(message, authExpired: r.authExpired);
+    }
+    final data = r.data;
+    return LogisticsResult.ok(_list(data is Map ? data['deliveries'] : null, LogisticsDelivery.tryParse));
+  }
+
+  /// Asks the server to suggest a Planned v3 Trip's stop order (all pickups,
+  /// then the drop-offs). [detail] says why nothing changed, if so.
+  Future<LogisticsResult<({LogisticsTrip trip, bool optimized, String? detail})>> optimizeTrip(int tripId) async {
+    final r = await _send('POST', 'v3/trips/$tripId/optimize/', what: 'suggest a stop order');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    final trip = LogisticsTrip.tryParse(r.data);
+    if (trip == null) return const LogisticsResult.failed('The server did not send the trip back.');
+    final data = r.data as Map;
+    return LogisticsResult.ok((trip: trip, optimized: data['optimized'] == true, detail: _asText(data['optimize_detail'])));
+  }
+
+  /// Saves the company's own stop order on a Planned v3 Trip.
+  Future<LogisticsResult<LogisticsTrip>> saveStops(int tripId, {required List<int> pickupOrderIds, List<int>? dropoffOrderIds}) async {
+    final r = await _send(
+      'PUT',
+      'v3/trips/$tripId/stops/',
+      body: {
+        'pickup_order_ids': pickupOrderIds,
+        'order_ids': ?dropoffOrderIds,
+      },
+      what: 'save the stop order',
+    );
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    final trip = LogisticsTrip.tryParse(r.data);
+    return trip == null ? const LogisticsResult.failed('The server did not send the trip back.') : LogisticsResult.ok(trip);
+  }
+
+  /// Road km and driving minutes between every pair of [stops] ("lat,lng"
+  /// order kept). A cell is null where no road joins them. Estimates.
+  Future<LogisticsResult<({List<List<double?>> km, List<List<int?>> minutes})>> roadMatrix(
+    List<({double lat, double lng})> stops,
+  ) async {
+    final r = await _send(
+      'POST',
+      'v3/road-matrix/',
+      body: {
+        'stops': [for (final s in stops) {'latitude': s.lat, 'longitude': s.lng}],
+      },
+      what: 'get road distances',
+    );
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    final data = r.data;
+    if (data is! Map || data['km'] is! List || data['minutes'] is! List) {
+      return const LogisticsResult.failed('The server sent no road distances.');
+    }
+    return LogisticsResult.ok((
+      km: [for (final row in data['km'] as List) [if (row is List) for (final v in row) _asDouble(v)]],
+      minutes: [for (final row in data['minutes'] as List) [if (row is List) for (final v in row) _asInt(v)]],
+    ));
   }
 
   /// Takes an Open Delivery for this company.

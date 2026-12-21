@@ -130,13 +130,28 @@ class ChatMessage {
   final DateTime? createdAt;
   final List<int> imageIds;
 
+  /// The sender unsent it: it keeps its place, with no text or photos.
+  final bool unsent;
+
+  /// Until when the sender may unsend it (null once unsent, or from an
+  /// older server).
+  final DateTime? unsendUntil;
+
   const ChatMessage({
     required this.id,
     this.senderId,
     this.body = '',
     this.createdAt,
     this.imageIds = const [],
+    this.unsent = false,
+    this.unsendUntil,
   });
+
+  /// True while the sender can still unsend it.
+  bool get canUnsend {
+    final until = unsendUntil;
+    return !unsent && until != null && DateTime.now().isBefore(until);
+  }
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
     final id = _intOf(json['message_id'] ?? json['id']);
@@ -148,6 +163,8 @@ class ChatMessage {
       senderId: (sender == null || sender.isEmpty) ? null : sender,
       body: json['body']?.toString() ?? '',
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '')?.toLocal(),
+      unsent: json['unsent'] == true,
+      unsendUntil: DateTime.tryParse(json['unsend_until']?.toString() ?? '')?.toLocal(),
       imageIds: images is List
           ? images
               .map((image) => _intOf(image is Map ? image['image_id'] : image))

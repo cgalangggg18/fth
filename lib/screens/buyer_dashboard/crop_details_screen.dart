@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../ratings/rate_orders_screen.dart' show RatingSummaryLine;
+import '../../widgets/freshness_chip.dart';
 import 'package:farmm/theme/app_theme.dart';
 import '../../utils/stable_network_image.dart';
 import 'package:provider/provider.dart';
@@ -222,6 +224,20 @@ class _Header extends StatelessWidget {
       children: [
         // "On sale" or "Pre-order · Harvest Jan 10" (shrinks at large text).
         SaleStatusBadge(crop: crop),
+        // "Good until Thu, Dec 24 · estimate" and the Farmer's ratings.
+        if (crop.freshness != null) ...[
+          const SizedBox(height: 6),
+          FreshnessChip(freshness: crop.freshness),
+        ],
+        if (crop.isPreorder && crop.regionalSeason != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            '${context.tr(crop.regionalSeason!)} ${context.tr('A typical season, not a guarantee of the harvest.')}',
+            style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+          ),
+        ],
+        const SizedBox(height: 6),
+        RatingSummaryLine(summary: crop.farmerRating, who: 'Farmer rating'),
         const SizedBox(height: 8),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,

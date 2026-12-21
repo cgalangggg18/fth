@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../localization/app_phrases.dart';
+import '../../widgets/signup_style.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -11,6 +13,7 @@ import '../../widgets/sign_up_back_guard.dart';
 import '../authentication_screen.dart';
 import 'approval_success_screen.dart';
 import 'request_code_button.dart';
+import 'document_requests_screen.dart';
 
 class MailboxVerificationScreen extends StatefulWidget {
   final bool isLogistics;
@@ -26,6 +29,11 @@ class MailboxVerificationScreen extends StatefulWidget {
   /// still waiting for its mailed code), not at the end of a sign-up.
   final bool fromLogin;
 
+  /// The login typed on the login screen, so "Requested documents" opens
+  /// without asking again.
+  final String? username;
+  final String? password;
+
   const MailboxVerificationScreen({
     super.key,
     this.isLogistics = false,
@@ -33,6 +41,8 @@ class MailboxVerificationScreen extends StatefulWidget {
     this.phoneNumber,
     this.email,
     this.fromLogin = false,
+    this.username,
+    this.password,
   });
 
   @override
@@ -81,7 +91,6 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
 
   // Farmer Theme Colors (Green System)
   static const Color primaryGreen = Color(0xFF4CAF50);
-  static const Color bannerGreen = Color(0xFF388E3C);
 
   /// The code is looked up by mobile number, so when the number passed in is
   /// not a mobile number the user types it here.
@@ -214,74 +223,26 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
       color: primaryGreen,
       child: Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        // Opened from login there are no sign-up steps to count.
-        title: Text(
-          widget.fromLogin
-              ? (l10n?.translate('enter_verification_code') ?? 'Enter verification code')
-              : '${l10n?.translate('step_x_of_y').replaceAll('{current}', '4').replaceAll('{total}', '5') ?? 'Step 4 of 5'} . ${l10n?.translate('step_farmers') ?? 'Farmers'}',
-          style: const TextStyle(color: primaryGreen, fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => showHelpSheet(context, topic: 'verification'),
-            child: Text(l10n?.translate('help') ?? 'Help', style: const TextStyle(color: primaryGreen, fontWeight: FontWeight.bold)),
-          ),
-        ],
+      appBar: signUpAppBar(
+        context,
+        accent: primaryGreen,
+        role: 'Farmer',
+        stepText: 'Verification code',
+        onHelp: () => showHelpSheet(context, topic: 'verification'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Farmer Progress Bar (Green)
-            Row(
-              children: List.generate(5, (index) => 
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(right: index == 4 ? 0 : 4),
-                    child: Divider(
-                      color: index <= 3 ? primaryGreen : const Color(0xFFE0E0E0),
-                      thickness: 4,
-                    ),
-                  ),
-                ),
-              ),
+            // Every sign-up step is done; opened from login there are no steps.
+            if (!widget.fromLogin) const SignUpStepBar(step: 5, total: 5, accent: primaryGreen),
+            SignUpTitle(
+              l10n?.translate('check_mailbox') ?? 'Check your mailbox',
+              widget.fromLogin
+                ? (l10n?.translate('verify_from_login_note') ?? 'If your account is waiting for verification, enter the code we mailed you.')
+                : (l10n?.translate('mailbox_sub') ?? 'After the AniHatid team reviews your registration, an 8-character verification code is mailed to your registered address. Enter it here when it arrives.'),
             ),
-            const SizedBox(height: 32),
-
-            // Farmer Green Banner Box
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: bannerGreen,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    l10n?.translate('check_mailbox') ?? 'Check your mailbox',
-                    style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    widget.fromLogin
-                        ? (l10n?.translate('verify_from_login_note') ?? 'If your account is waiting for verification, enter the code we mailed you.')
-                        : (l10n?.translate('mailbox_sub') ?? 'After the AniHatid team reviews your registration, an 8-character verification code is mailed to your registered address. Enter it here when it arrives.'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 32),
-
             if (_askPhone) ...[
               SignUpPhoneField(
                 controller: _phoneController,
@@ -293,12 +254,9 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
 
             Align(
               alignment: Alignment.centerLeft,
-              child: Text(
-                l10n?.translate('enter_verification_code') ?? 'ENTER VERIFICATION CODE',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.text),
-              ),
+              child: TrText('Verification code', style: SignUpStyle.labelStyle),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
 
             // FittedBox: on a narrow phone the eight boxes shrink together
             // instead of running off the screen.
@@ -344,11 +302,7 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
 
             ElevatedButton(
               onPressed: _isLoading ? null : _handleVerify,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: primaryGreen,
-                minimumSize: const Size(double.infinity, 56),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
+              style: SignUpStyle.button(primaryGreen),
               child: _isLoading
                   ? const SizedBox(
                       height: 20,
@@ -365,6 +319,20 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
               color: primaryGreen,
               onConfirm: _confirmNewCode,
               onSend: _sendNewCodeRequest,
+            ),
+            // Staff may ask for a clearer or missing document during review.
+            TextButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DocumentRequestsScreen(username: widget.username, password: widget.password),
+                ),
+              ),
+              icon: const Icon(Icons.upload_file, color: primaryGreen),
+              label: const TrText(
+                'Did Staff ask for more documents?',
+                style: TextStyle(color: primaryGreen, fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),

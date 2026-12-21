@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../widgets/help_sheet.dart';
+import '../../widgets/signup_style.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
@@ -133,23 +135,16 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
     return PopScope(
       canPop: !_isSubmitting,
       child: Scaffold(
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
-        ),
-        title: Text(
-          '${l10n.translate('step_x_of_y').replaceAll('{current}', '4').replaceAll('{total}', '5')} . ${l10n.translate('step_farmers')}',
-          style: const TextStyle(color: Color(0xFF4CAF50), fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {},
-            child: Text(l10n.translate('help'), style: const TextStyle(color: Color(0xFF4CAF50), fontWeight: FontWeight.bold)),
-          ),
-        ],
+      appBar: signUpAppBar(
+        context,
+        accent: const Color(0xFF4CAF50),
+        role: 'Farmer',
+        step: 5,
+        total: 5,
+        onBack: () {
+          if (!_isSubmitting) Navigator.maybePop(context);
+        },
+        onHelp: () => showHelpSheet(context, topic: 'signup'),
       ),
       body: Stack(
         children: [
@@ -158,24 +153,8 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
-                  children: [
-                    Expanded(child: Divider(color: Color(0xFF4CAF50), thickness: 4)),
-                    SizedBox(width: 4),
-                    Expanded(child: Divider(color: Color(0xFF4CAF50), thickness: 4)),
-                    SizedBox(width: 4),
-                    Expanded(child: Divider(color: Color(0xFF4CAF50), thickness: 4)),
-                    SizedBox(width: 4),
-                    Expanded(child: Divider(color: Color(0xFF4CAF50), thickness: 4)),
-                    SizedBox(width: 4),
-                    Expanded(child: Divider(color: Color(0xFFE0E0E0), thickness: 4)),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                Text(l10n.translate('review_submit'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                Text(l10n.translate('review_submit_sub'), style: const TextStyle(fontSize: 14, color: Colors.grey)),
-                const SizedBox(height: 24),
+                const SignUpStepBar(step: 5, total: 5, accent: Color(0xFF4CAF50)),
+                SignUpTitle(l10n.translate('review_submit'), l10n.translate('review_submit_sub')),
                 
                 // ROLE Section
                 _buildSectionHeader(l10n.translate('role')),

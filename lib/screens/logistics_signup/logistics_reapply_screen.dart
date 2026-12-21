@@ -6,6 +6,8 @@ import '../../localization/app_phrases.dart';
 import '../../services/registration_service.dart';
 import '../../widgets/document_source_picker.dart';
 import 'logistics_register_screen.dart';
+import '../../widgets/help_sheet.dart';
+import '../../widgets/signup_style.dart';
 
 /// A logistics company whose application was rejected sends the 7 documents
 /// again (POST /api/movers/v2/reapply/) with its username and password. The
@@ -99,11 +101,12 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
       canPop: !_sending,
       child: Scaffold(
         backgroundColor: AppColors.surface,
-        appBar: AppBar(
-          backgroundColor: AppColors.surface,
-          foregroundColor: AppColors.text,
-          elevation: 0,
-          title: const TrText('Send new documents', style: TextStyle(color: _blue, fontWeight: FontWeight.bold)),
+        appBar: signUpAppBar(
+          context,
+          accent: _blue,
+          role: 'Logistics',
+          stepText: 'Send new documents',
+          onHelp: () => showHelpSheet(context, topic: 'documents', forLogistics: true),
         ),
         body: SafeArea(
           child: Form(
@@ -113,41 +116,35 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: AppColors.pale(_lightBlue), borderRadius: BorderRadius.circular(12)),
-                    child: const TrText(
-                      'If your logistics application was rejected, send all 7 documents again here. '
-                      'Use the username and password you signed up with.',
-                      style: TextStyle(fontSize: 13, color: _blue),
+                  const SignUpTitle(
+                    'Send new documents',
+                    'If your logistics application was rejected, send all 7 documents again here. '
+                        'Use the username and password you signed up with.',
+                  ),
+                  SignUpLabeled(
+                    label: 'Username',
+                    child: TextFormField(
+                      controller: _username,
+                      decoration: SignUpStyle.decoration(accent: _blue, hint: context.tr('e.g. juan_trucking')),
+                      validator: (v) => (v ?? '').trim().isEmpty ? context.tr('Required') : null,
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _username,
-                    decoration: InputDecoration(
-                      labelText: context.tr('Username'),
-                      prefixIcon: const Icon(Icons.alternate_email, color: _blue),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    validator: (v) => (v ?? '').trim().isEmpty ? context.tr('Required') : null,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _password,
-                    obscureText: _hidePassword,
-                    decoration: InputDecoration(
-                      labelText: context.tr('Password'),
-                      prefixIcon: const Icon(Icons.lock_outline, color: _blue),
-                      suffixIcon: IconButton(
-                        icon: Icon(_hidePassword ? Icons.visibility_off : Icons.visibility),
-                        onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                  SignUpLabeled(
+                    label: 'Password',
+                    child: TextFormField(
+                      controller: _password,
+                      obscureText: _hidePassword,
+                      decoration: SignUpStyle.decoration(
+                        accent: _blue,
+                        hint: context.tr('Enter your password'),
+                        suffix: IconButton(
+                          icon: Icon(_hidePassword ? Icons.visibility_off : Icons.visibility),
+                          onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                        ),
                       ),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      validator: (v) => (v ?? '').isEmpty ? context.tr('Required') : null,
                     ),
-                    validator: (v) => (v ?? '').isEmpty ? context.tr('Required') : null,
                   ),
-                  const SizedBox(height: 18),
                   for (int i = 0; i < docs.length; i++)
                     Card(
                       elevation: 0,
@@ -188,12 +185,7 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
                   const SizedBox(height: 10),
                   ElevatedButton(
                     onPressed: _sending ? null : _send,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _blue,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(double.infinity, 54),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
+                    style: SignUpStyle.button(_blue),
                     child: _sending
                         ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                         : const TrText('Send documents', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),

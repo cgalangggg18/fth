@@ -250,6 +250,12 @@ class LogisticsController extends ChangeNotifier {
   /// v3 Deliveries no company has chosen yet.
   List<OpenDelivery> openDeliveries = const [];
 
+  /// Server-side Open Delivery filters (see [JobFilters.serverQuery]).
+  String openQuery = '';
+
+  /// Consolidation Groups among them (Ready Loads), suggested by the server.
+  List<ConsolidationGroup> groups = const [];
+
   bool loading = false;
   bool hasLoaded = false;
   String? error;
@@ -274,13 +280,14 @@ class LogisticsController extends ChangeNotifier {
     notifyListeners();
     // The inbox loads alongside (its own errors show in its list).
     unawaited(NotificationService.mover.syncServer());
-    final (d, c, o, t, v, dr) = await (
+    final (d, c, o, t, v, dr, g) = await (
       _service.fetchDeliveries(),
       _service.fetchChosenDeliveries(),
-      _service.fetchOpenDeliveries(),
+      _service.fetchOpenDeliveries(query: openQuery),
       _service.fetchTrips(),
       _service.fetchVehicles(),
       _service.fetchDrivers(),
+      _service.fetchGroups(),
     ).wait;
     if (generation != _generation) return;
     if (d.success || c.success) {
@@ -290,6 +297,8 @@ class LogisticsController extends ChangeNotifier {
       deliveries = [...chosen, ...old];
     }
     if (o.success) openDeliveries = o.data!;
+    // Groups are a suggestion: a failure only hides them.
+    groups = g.success ? g.data! : const [];
     if (t.success) trips = t.data!;
     if (v.success) vehicles = v.data!;
     if (dr.success) drivers = dr.data!;
@@ -309,6 +318,8 @@ class LogisticsController extends ChangeNotifier {
     vehicles = const [];
     drivers = const [];
     openDeliveries = const [];
+    groups = const [];
+    openQuery = '';
     loading = false;
     hasLoaded = false;
     error = null;

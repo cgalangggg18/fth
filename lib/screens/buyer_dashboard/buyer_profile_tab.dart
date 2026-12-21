@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../sms_settings_screen.dart';
+import '../ratings/my_ratings_screen.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -254,6 +256,18 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
                 icon: Icons.block,
                 title: 'Blocked farmers',
                 onTap: () => _push(const BlockedFarmersScreen()),
+              ),
+              _MenuRow(
+                icon: Icons.sms_outlined,
+                title: 'Text messages and alerts',
+                subtitle: 'Order updates by SMS',
+                onTap: () => _push(const SmsSettingsScreen()),
+              ),
+              _MenuRow(
+                icon: Icons.star_outline_rounded,
+                title: 'Ratings',
+                subtitle: 'Rate your Orders, and see how others rated you',
+                onTap: () => _push(const MyRatingsScreen()),
               ),
               _MenuRow(
                 icon: Icons.flag_outlined,

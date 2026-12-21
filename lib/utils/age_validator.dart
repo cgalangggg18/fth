@@ -8,8 +8,12 @@ class AgeValidator {
 
   static const int minimumAge = 18;
 
-  /// Earliest date offered in birthdate pickers.
-  static final DateTime earliestBirthDate = DateTime(1900, 1, 1);
+  /// No one older than this signs up: the oldest birth year offered.
+  static const int maximumAge = 100;
+
+  /// Earliest date offered in birthdate pickers: January 1st, [maximumAge]
+  /// years ago (moves forward every new year).
+  static DateTime get earliestBirthDate => DateTime(DateTime.now().year - maximumAge, 1, 1);
 
   static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 

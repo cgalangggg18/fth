@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../../widgets/freshness_chip.dart';
+import '../ratings/rate_orders_screen.dart' show RatingSummaryLine;
 import 'package:farmm/theme/app_theme.dart';
 import 'dart:convert';
 import 'dart:math';
@@ -17,6 +19,7 @@ import 'farmer_chat_screen.dart';
 import 'farmer_messages_screen.dart' show FarmerMessagesController;
 import '../../localization/app_phrases.dart';
 import '../../widgets/arrival_photo_dialog.dart';
+import '../../widgets/delivery_qr.dart';
 import '../../widgets/order_timeline.dart';
 import '../../models/order_history.dart';
 import '../../widgets/chat/chat_widgets.dart' show ChatDirectory, ChatRoleStyle, RoleBadge;
@@ -844,6 +847,53 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
     _snack(done);
   }
 
+  Future<void> _setSharedPickup(FarmerOrderModel order, bool open) => _run(
+        order,
+        () => FarmerService().setSharedPickup(order.orderId, open),
+        open ? 'You are open to a shared pickup for this order.' : 'Shared pickup turned off for this order.',
+      );
+
+  /// Shared pickup (capstone tickets 12 and 28). Never promises a faster or
+  /// certain pickup; counts only, never which Farms.
+  Widget _sharedPickupPanel(FarmerOrderModel order) {
+    final farms = order.poolingFarms;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(12, 4, 4, 8),
+      decoration: BoxDecoration(
+        color: AppColors.pale(const Color(0xFFE8F5E9)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            activeThumbColor: _primaryGreen,
+            value: order.openToSharedPickup,
+            onChanged: _busy.contains(order.orderId) ? null : (on) => _setSharedPickup(order, on),
+            title: const TrText('Open to shared pickup', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            subtitle: const TrText(
+              'Orders open to shared pickup are shown to Movers first, so yours may be picked up sooner.',
+              style: TextStyle(fontSize: 12.5),
+            ),
+          ),
+          if (farms != null && farms > 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text(
+                context.trf('{farms} other farms in your town ship {kg} to the same area around this pickup date (estimate).', {
+                  'farms': farms,
+                  'kg': '${(order.poolingKg ?? 0).toStringAsFixed(0)} kg',
+                }),
+                style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _accept(FarmerOrderModel order) async {
     final pickup = await showDialog<DateTime>(
       context: context,
@@ -1006,6 +1056,15 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
             padding: const EdgeInsets.only(top: 6),
             child: Text(lines.join(' • '), style: TextStyle(fontSize: 12, color: AppColors.text)),
           ),
+        if (order.eta != null) ...[
+          const SizedBox(height: 6),
+          EtaLine(eta: order.eta),
+        ],
+        if (order.canSharePickup) _sharedPickupPanel(order),
+        if (order.freshness != null) ...[
+          const SizedBox(height: 6),
+          Align(alignment: Alignment.centerLeft, child: FreshnessChip(freshness: order.freshness)),
+        ],
         if (order.needsAnswer) ...[
           _buyerRecordLine(order),
           Padding(
@@ -1072,6 +1131,21 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                     ],
                   ),
                 ),
+        // Pickup QR: the driver scans it at the farm before "Picked up".
+        if (order.v3Status == 'accepted' && order.fulfilment == 'mover' && order.moverName != null && order.numericId != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => showPickupQr(
+                context,
+                orderId: order.numericId!,
+                orderLabel: context.trf('Order #{id}', {'id': order.numericId}),
+                accent: _darkGreen,
+              ),
+              icon: const Icon(Icons.qr_code_2_rounded, color: _darkGreen),
+              label: const TrText('Show pickup QR', style: TextStyle(color: _darkGreen, fontWeight: FontWeight.bold)),
+            ),
+          ),
         if (order.canMarkPickedUp)
           order.isBuyerPickup
               ? wideButton('The buyer collected it', Icons.inventory_2_outlined, () => _pickedUp(order))
@@ -1129,7 +1203,10 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
     final warn = (strikes ?? 0) > 0;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
         children: [
           Icon(warn ? Icons.warning_amber_rounded : Icons.person_outline, size: 17, color: warn ? Colors.orange.shade800 : AppColors.textMuted),
           const SizedBox(width: 6),
@@ -1146,6 +1223,10 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
               ),
             ),
           ),
+        ],
+          ),
+          const SizedBox(height: 4),
+          RatingSummaryLine(summary: order.buyerRating, who: 'Buyer rating'),
         ],
       ),
     );

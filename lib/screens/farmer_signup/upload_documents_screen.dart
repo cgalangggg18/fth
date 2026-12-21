@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../widgets/signup_style.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -139,38 +140,22 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
     final provider = Provider.of<FarmerRegistrationProvider>(context);
 
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        // Photos are saved in the sign-up as soon as they are taken, so
-        // Back needs no question here.
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: Text(
-          provider.model.isVerified 
-              ? l10n.translate('verified_documents') 
-              : '${l10n.translate('step_x_of_y').replaceAll('{current}', '3').replaceAll('{total}', '5')} . ${l10n.translate('step_farmers')}',
-          style: const TextStyle(color: Color(0xFF4CAF50), fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-        actions: [
+      appBar: signUpAppBar(
+        context,
+        accent: const Color(0xFF4CAF50),
+        role: 'Farmer',
+        step: provider.model.isVerified ? null : 4,
+        total: provider.model.isVerified ? null : 5,
+        stepText: 'Verified documents',
+        extraActions: [
           if (provider.model.isVerified)
             IconButton(
               icon: Icon(_isManualEditMode ? Icons.close : Icons.edit, color: const Color(0xFF4CAF50)),
               tooltip: _isManualEditMode ? 'Stop editing' : 'Edit documents',
-              onPressed: () {
-                setState(() {
-                  _isManualEditMode = !_isManualEditMode;
-                });
-              },
+              onPressed: () => setState(() => _isManualEditMode = !_isManualEditMode),
             ),
-          TextButton(
-            onPressed: () => showHelpSheet(context, topic: 'documents'),
-            child: Text(l10n.translate('help'), style: const TextStyle(color: Color(0xFF4CAF50), fontWeight: FontWeight.bold)),
-          ),
         ],
+        onHelp: () => showHelpSheet(context, topic: 'documents'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
@@ -199,29 +184,13 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 ),
               ),
             if (!provider.model.isVerified)
-              const Row(
-                children: [
-                  Expanded(child: Divider(color: Color(0xFF4CAF50), thickness: 4)),
-                  SizedBox(width: 4),
-                  Expanded(child: Divider(color: Color(0xFF4CAF50), thickness: 4)),
-                  SizedBox(width: 4),
-                  Expanded(child: Divider(color: Color(0xFF4CAF50), thickness: 4)),
-                  SizedBox(width: 4),
-                  Expanded(child: Divider(color: Color(0xFFE0E0E0), thickness: 4)),
-                  SizedBox(width: 4),
-                  Expanded(child: Divider(color: Color(0xFFE0E0E0), thickness: 4)),
-                ],
-              ),
-            const SizedBox(height: 24),
-            Text(l10n.translate('upload_documents'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Text(
+              const SignUpStepBar(step: 4, total: 5, accent: Color(0xFF4CAF50)),
+            SignUpTitle(
+              l10n.translate('upload_documents'),
               provider.model.isVerified && !_isManualEditMode
                   ? l10n.translate('view_verified_docs_sub')
                   : l10n.translate('upload_documents_sub'),
-              style: const TextStyle(fontSize: 14, color: Colors.grey),
             ),
-            const SizedBox(height: 30),
             GridView.count(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),

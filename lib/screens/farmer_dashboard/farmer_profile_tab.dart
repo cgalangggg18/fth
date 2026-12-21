@@ -1,4 +1,10 @@
 import 'dart:math';
+import 'crop_proposals_screen.dart';
+import '../../widgets/signup_style.dart';
+import '../../services/farmer_insights_service.dart';
+import '../sms_settings_screen.dart';
+import 'farmer_analytics_screen.dart';
+import '../ratings/my_ratings_screen.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../../services/payout_service.dart' show PayoutRole;
@@ -240,6 +246,100 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     if (!updated || !mounted) return;
     widget.onFarmsChanged?.call();
     _showMessage('Farm details updated.');
+  }
+
+  /// `POST v2/me/phone/`: the new number must be checked by Staff again,
+  /// so the account is signed out until it is verified.
+  Future<void> _changePhone() async {
+    final password = TextEditingController();
+    final phone = TextEditingController();
+    String? error;
+    var saving = false;
+    final done = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const TrText('Change phone number'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TrText(
+                  'AniHatid Staff must verify the new number. Until then you are signed out and can\'t sign in. '
+                  'A new verification code is mailed to you.',
+                  style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: phone,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: SignUpStyle.mobileDigits,
+                  decoration: InputDecoration(
+                    labelText: context.tr('New mobile number'),
+                    hintText: '09171234567',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: password,
+                  obscureText: true,
+                  decoration: InputDecoration(labelText: context.tr('Current password'), border: const OutlineInputBorder()),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  TrText(error!, style: TextStyle(color: Colors.red.shade700, fontSize: 13)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: _darkGreen),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final problem = SignUpStyle.checkMobile(phone.text);
+                      if (problem != null || password.text.isEmpty) {
+                        setLocal(() => error = problem ?? 'Enter your current password.');
+                        return;
+                      }
+                      setLocal(() {
+                        saving = true;
+                        error = null;
+                      });
+                      final failed = await FarmerAccountService.changePhone(currentPassword: password.text, phone: phone.text);
+                      if (!ctx.mounted) return;
+                      if (failed == null) {
+                        Navigator.pop(ctx, true);
+                      } else {
+                        setLocal(() {
+                          saving = false;
+                          error = failed;
+                        });
+                      }
+                    },
+              child: const TrText('Change number'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (done != true || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const TrText('Phone number changed'),
+        content: const TrText(
+          'Staff will check the new number and mail you a verification code. You can sign in again once your account is verified.',
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const TrText('OK'))],
+      ),
+    );
+    if (!mounted) return;
+    widget.onLogout();
   }
 
   Future<void> _changePassword(Map<String, dynamic> user) async {
@@ -991,6 +1091,33 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 ),
               ),
               Divider(height: 1, color: Colors.grey.shade200),
+              // Figures from the server, any period (capstone ticket 04).
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FarmerAnalyticsScreen())),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      child: Row(
+                        children: [
+                          Icon(Icons.insights_rounded, size: 20, color: _darkGreen),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: TrText(
+                              'Sales analytics',
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _darkGreen),
+                            ),
+                          ),
+                          Icon(Icons.chevron_right, color: _darkGreen),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Divider(height: 1, color: Colors.grey.shade200),
               Material(
                 color: Colors.transparent,
                 child: InkWell(
@@ -1485,6 +1612,30 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
             icon: Icons.lock_outline,
             title: 'Change password',
             onTap: () => _changePassword(user),
+          ),
+          divider,
+          _buildRow(
+            icon: Icons.phone_android_outlined,
+            title: 'Change phone number',
+            onTap: _changePhone,
+          ),
+          divider,
+          _buildRow(
+            icon: Icons.sms_outlined,
+            title: 'Text messages and alerts',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SmsSettingsScreen())),
+          ),
+          divider,
+          _buildRow(
+            icon: Icons.eco_outlined,
+            title: 'My crop type proposals',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CropProposalsScreen())),
+          ),
+          divider,
+          _buildRow(
+            icon: Icons.star_outline_rounded,
+            title: 'Ratings',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyRatingsScreen())),
           ),
           divider,
           _buildRow(

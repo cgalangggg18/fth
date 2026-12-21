@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../../widgets/map_pin_banner.dart';
+import '../../services/ratings_service.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -34,6 +36,7 @@ import 'opex_screen.dart';
 import 'publish_listing_sheet.dart';
 import '../../localization/app_phrases.dart';
 import '../../services/farmer_order_auto_reply.dart';
+import '../../services/phone_alerts.dart';
 
 const Color _primaryGreen = Color(0xFF4CAF50);
 const Color _darkGreen = Color(0xFF2E7D32);
@@ -105,6 +108,10 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   @override
   void initState() {
     super.initState();
+    // Ratings Due: rate or skip first (opens the rating screen when due).
+    RatingsDue.check(force: true);
+    // Order updates in the phone's notification bar (asks once).
+    PhoneAlerts.instance.askPermission();
     // Accepting an order (or a buyer withdrawing one) changes the stock.
     _orders.onStockChanged = () {
       if (mounted) _loadListings();
@@ -345,7 +352,13 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     if (!_listingsLoadedOnce) return;
     service.replaceAlerts(
       NotificationService.sourceListings,
-      NotificationService.alertsFromListings(_farmerListings),
+      NotificationService.alertsFromListings(
+        _farmerListings,
+        preorderListingIds: {
+          for (final e in _calendars.entries)
+            if (e.value.setsUpPreorders) e.key,
+        },
+      ),
       forgetResolved: true,
     );
   }
@@ -354,6 +367,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     if (!_listingsLoadedOnce) return;
     // Harvest dates also give open orders their estimated delivery.
     _orders.useCropCalendars(_farmerListings, _calendars);
+    // ...and tell Preorder listings (no stock yet) from sold-out ones.
+    _pushListingAlerts();
     NotificationService.instance.replaceAlerts(
       NotificationService.sourceHarvests,
       NotificationService.alertsFromCalendars(_farmerListings, _calendars),
@@ -712,7 +727,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       ));
     }
 
-    for (final l in listings.where((l) => l.isSoldOut)) {
+    // A listing with no stock whose calendar takes Preorders isn't sold out.
+    for (final l in listings.where((l) => l.isSoldOut && _calendars[l.listingId]?.setsUpPreorders != true)) {
       items.add(AttentionItem(
         key: 'restock_${l.listingId}',
         icon: Icons.remove_shopping_cart_outlined,
@@ -946,6 +962,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
             ),
             PayoutsSummaryCard(refreshCount: _payoutsRefresh),
             const SizedBox(height: 20),
+            // A Farm without a map pin can't be listed (capstone ticket 48).
+            const MapPinBanner(accent: Color(0xFF2E7D32)),
             _buildShortcuts(),
             // Rebuilt when orders or unread messages change.
             ListenableBuilder(
@@ -1306,12 +1324,19 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   }
 
   Widget _buildCropListingCard(FarmerListingModel item) {
-    final Color statusColor = item.isSoldOut ? Colors.red : (item.isActive ? _darkGreen : Colors.grey);
-    final String statusText = item.isSoldOut ? 'Sold out' : (item.isActive ? 'Visible to buyers' : 'Hidden from buyers');
-    final IconData statusIcon = item.isSoldOut
-        ? Icons.remove_shopping_cart_outlined
-        : (item.isActive ? Icons.visibility : Icons.visibility_off);
     final calendar = _calendars[item.listingId];
+    // No stock yet, but the calendar takes Preorders.
+    final preorder = item.isSoldOut && (calendar?.setsUpPreorders ?? false);
+    final soldOut = item.isSoldOut && !preorder;
+    final Color statusColor = preorder
+        ? const Color(0xFFE65100)
+        : (soldOut ? Colors.red : (item.isActive ? _darkGreen : Colors.grey));
+    final String statusText = preorder
+        ? (item.isActive ? 'Pre-order: buyers can order before harvest' : 'Pre-order (hidden from buyers)')
+        : (soldOut ? 'Sold out' : (item.isActive ? 'Visible to buyers' : 'Hidden from buyers'));
+    final IconData statusIcon = preorder
+        ? Icons.schedule_rounded
+        : (soldOut ? Icons.remove_shopping_cart_outlined : (item.isActive ? Icons.visibility : Icons.visibility_off));
     final timing = calendar == null ? null : harvestTimingOf(calendar);
 
     return Container(
@@ -1364,7 +1389,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: item.isSoldOut ? Colors.red : AppColors.textMuted,
+                              color: soldOut ? Colors.red : AppColors.textMuted,
                             ),
                           ),
                           // Requests waiting for an answer: no stock is held

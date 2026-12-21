@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/signup_style.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import '../../localization/app_phrases.dart';
@@ -91,6 +92,9 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
   Color get primaryOrange => widget.forLogistics ? const Color(0xFF0277BD) : const Color(0xFFF57C00);
   Color get creamTopBg => widget.forLogistics ? const Color(0xFFE1F5FE) : const Color(0xFFFFF5E6);
   Color get greenLabelColor => primaryOrange;
+
+  /// Sign-up steps of this role (the bar is full here: every step is done).
+  int get _steps => widget.forLogistics ? 5 : 4;
 
   /// The code is looked up by mobile number, so when the number passed in is
   /// not a mobile number the user types it here.
@@ -211,77 +215,30 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
       color: primaryOrange,
       child: Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: AppColors.page,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: Text(
-          l10n?.translate('enter_verification_code') ?? 'Verification Code',
-          style: TextStyle(color: primaryOrange, fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => showHelpSheet(context, topic: 'verification', forBuyer: !widget.forLogistics, forLogistics: widget.forLogistics),
-            child: Text(l10n?.translate('help') ?? 'Help', style: TextStyle(color: primaryOrange, fontWeight: FontWeight.bold)),
-          ),
-        ],
+      appBar: signUpAppBar(
+        context,
+        accent: primaryOrange,
+        role: widget.forLogistics ? 'Logistics' : 'Buyer',
+        stepText: 'Verification code',
+        onHelp: () => showHelpSheet(context, topic: 'verification', forBuyer: !widget.forLogistics, forLogistics: widget.forLogistics),
       ),
       body: SingleChildScrollView(
         child: Column(
           children: [
-            // CREAM TOP GRADIENT HEADER BANNER
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-              decoration: BoxDecoration(
-                color: AppColors.page,
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n?.translate('one_time_verification') ?? 'ONE-TIME VERIFICATION',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: greenLabelColor,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    l10n?.translate('check_mailbox') ?? 'Enter Verification Code',
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.text,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    widget.fromLogin
-                        ? (l10n?.translate('verify_from_login_note') ?? 'If your account is waiting for verification, enter the code we mailed you.')
-                        : (l10n?.translate('mailbox_sub') ?? 'After the AniHatid team reviews your registration, an 8-character verification code is mailed to your registered address. Enter it here when it arrives.'),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
             Padding(
               padding: const EdgeInsets.all(24.0),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Every sign-up step is done; opened from login there are no steps.
+                  if (!widget.fromLogin)
+                    SignUpStepBar(step: _steps, total: _steps, accent: primaryOrange),
+                  SignUpTitle(
+                    l10n?.translate('check_mailbox') ?? 'Check your mailbox',
+                    widget.fromLogin
+                      ? (l10n?.translate('verify_from_login_note') ?? 'If your account is waiting for verification, enter the code we mailed you.')
+                      : (l10n?.translate('mailbox_sub') ?? 'After the AniHatid team reviews your registration, an 8-character verification code is mailed to your registered address. Enter it here when it arrives.'),
+                  ),
                   if (_askPhone) ...[
                     SignUpPhoneField(
                       controller: _phoneController,
@@ -291,11 +248,8 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
                     const SizedBox(height: 24),
                   ],
 
-                  Text(
-                    l10n?.translate('enter_verification_code') ?? 'ENTER 8-CHARACTER CODE',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.text),
-                  ),
-                  const SizedBox(height: 16),
+                  TrText('Verification code', style: SignUpStyle.labelStyle),
+                  const SizedBox(height: 8),
 
                   // FittedBox: on a narrow phone the eight boxes shrink
                   // together instead of running off the screen.
@@ -343,15 +297,10 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
 
                   SizedBox(
                     width: double.infinity,
-                    height: 52,
+                    height: 56,
                     child: ElevatedButton(
                       onPressed: _isLoading ? null : _handleVerify,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: primaryOrange,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        elevation: 1,
-                      ),
+                      style: SignUpStyle.button(primaryOrange),
                       child: _isLoading
                           ? const SizedBox(
                               height: 20,
@@ -409,7 +358,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
       width: 38,
       height: 52,
       decoration: BoxDecoration(
-        color: AppColors.page,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: hasValue ? primaryOrange : Colors.grey.shade300,

@@ -15,7 +15,8 @@ import 'cart_screen.dart';
 import 'crop_details_screen.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
-import '../../services/buyer_order_ratings.dart';
+import '../../services/ratings_service.dart' show RatingSummary;
+import '../ratings/rate_orders_screen.dart' show RatingCommentsCard, RatingSummaryLine;
 import '../../localization/app_phrases.dart';
 
 /// A verified farmer's public profile, as a bulk buyer sees it: who they
@@ -258,6 +259,14 @@ class _ProfileBody extends StatelessWidget {
           const SizedBox(height: 12),
           const _TrustNote(),
         ],
+        // Ratings with the latest comments (the server shows them from 3
+        // revealed Ratings).
+        if (profile.listings.any((l) => l.farmerRating != null)) ...[
+          const SizedBox(height: 12),
+          RatingCommentsCard(
+            summary: profile.listings.map((l) => l.farmerRating).whereType<RatingSummary>().firstOrNull,
+          ),
+        ],
         const SizedBox(height: 22),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -384,21 +393,12 @@ class _Header extends StatelessWidget {
                   const SizedBox(height: 4),
                   _Line(icon: Icons.agriculture_outlined, text: subtitle),
                 ],
-                // This buyer's own ratings of the farmer (from delivered orders).
-                ListenableBuilder(
-                  listenable: OrderRatings.instance,
-                  builder: (context, _) {
-                    final rating = OrderRatings.instance.summaryFor(profile.farmerId);
-                    if (rating == null) return const SizedBox.shrink();
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: _Line(
-                        icon: Icons.star,
-                        text: '${rating.average.toStringAsFixed(1)} ★ — your rating from '
-                            '${rating.count} delivered order${rating.count == 1 ? '' : 's'}',
-                      ),
-                    );
-                  },
+                // The Farmer's Ratings from every Buyer and Mover (server).
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: RatingSummaryLine(
+                    summary: profile.listings.map((l) => l.farmerRating).whereType<RatingSummary>().firstOrNull,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 _Line(

@@ -1,4 +1,5 @@
 import 'dart:async' show unawaited;
+import '../../widgets/freshness_chip.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, mapEquals;
 import 'package:flutter/material.dart';
@@ -18,6 +19,8 @@ import 'buyer_messages.dart' show MessageFarmerButton;
 import 'buyer_session.dart';
 import 'marketplace_widgets.dart';
 import 'order_extras.dart';
+import 'package:printing/printing.dart';
+import '../../widgets/delivery_qr.dart';
 import 'buyer_header.dart';
 import '../../localization/app_phrases.dart';
 import '../../widgets/arrival_photo_dialog.dart';
@@ -744,6 +747,14 @@ class _OrderCard extends StatelessWidget {
           ],
           const Divider(height: 22),
           _DeliveryDateRow(order: order, listing: listing, showBasis: inSheet),
+          if (order.eta != null) ...[
+            const SizedBox(height: 6),
+            EtaLine(eta: order.eta),
+          ],
+          if (order.freshness != null) ...[
+            const SizedBox(height: 6),
+            Align(alignment: Alignment.centerLeft, child: FreshnessChip(freshness: order.freshness)),
+          ],
           _DeliveryCompanyRow(order: order),
           if (order.deliveryStatus != null)
             _InfoRow(
@@ -769,22 +780,30 @@ class _OrderCard extends StatelessWidget {
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: BuyAgainButton(order: order, closeSheetFirst: inSheet)),
           ],
-          // After delivery: rate the farmer (kept on this phone for now).
-          if (orderDelivered(order)) ...[
+          // Completed: rate the Farmer (and the Mover) on the server.
+          if (order.isV3 && order.id != null && order.status == 'completed') ...[
             const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: RateFarmerButton(
-                order: order,
-                farmerId: farmerId,
-                farmerName: order.farmerName ?? listing?.farmerName,
-              ),
-            ),
+            SizedBox(width: double.infinity, child: RateOrderButton(orderId: order.id!)),
           ],
           Align(
             alignment: Alignment.centerLeft,
             child: OrderSummaryButton(order: order, title: names.title, seller: seller),
           ),
+          // Order receipt QR: shown to the driver when the order arrives.
+          if (order.isV3 && order.id != null && const {'accepted', 'picked_up'}.contains(order.status))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => showDeliveryQr(
+                  context,
+                  orderId: order.id!,
+                  orderLabel: '${context.tr('Order')} ${order.displayCode}',
+                  accent: BuyerColors.orange,
+                ),
+                icon: const Icon(Icons.qr_code_2_rounded, color: BuyerColors.orange),
+                label: const TrText('Show delivery QR', style: TextStyle(color: BuyerColors.orange)),
+              ),
+            ),
           // v3: what happens next (the farmer's answer, pickup, paying).
           if (order.isV3) _V3StatusNote(order: order),
           if (order.isV3 && order.id != null) _V3OrderActions(order: order),
@@ -1266,8 +1285,66 @@ class _V3OrderActions extends StatefulWidget {
   State<_V3OrderActions> createState() => _V3OrderActionsState();
 }
 
-class _V3OrderActionsState extends State<_V3OrderActions> {
+class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObserver {
   final BuyerOrderService _service = BuyerOrderService.instance;
+
+  /// True after the GCash page was opened, until the app hears how the
+  /// payment ended (checked each time the buyer comes back to the app).
+  bool _awaitingPayment = false;
+  bool _checkingPayment = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _awaitingPayment) unawaited(_checkPayment());
+  }
+
+  /// Back from the GCash page: reloads the order a few times, as the
+  /// gateway's confirmation can reach the server a moment later.
+  Future<void> _checkPayment() async {
+    if (_checkingPayment) return;
+    _checkingPayment = true;
+    final messenger = ScaffoldMessenger.of(context);
+    final provider = Provider.of<OrderProvider>(context, listen: false);
+    void say(String text, {bool error = false}) => messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: TrText(text),
+        backgroundColor: error ? Colors.red.shade700 : const Color(0xFF2E7D32),
+      ));
+    try {
+      for (var attempt = 0; attempt < 5; attempt++) {
+        if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 3));
+        await provider.refresh();
+        final o = provider.orderById(_id);
+        if (o == null) return;
+        if (o.status == 'completed' || o.paymentStatus == 'succeeded') {
+          _awaitingPayment = false;
+          say('Payment received. Your order is completed. Thank you!');
+          return;
+        }
+        if (o.paymentStatus == 'failed') {
+          _awaitingPayment = false;
+          say('The payment did not go through. You can try again.', error: true);
+          return;
+        }
+      }
+      say('Still waiting for GCash to confirm the payment. Pull down to refresh in a moment.');
+    } finally {
+      _checkingPayment = false;
+    }
+  }
 
   /// Which button is waiting for the server.
   String? _busy;
@@ -1297,14 +1374,19 @@ class _V3OrderActionsState extends State<_V3OrderActions> {
     var opened = false;
     if (uri != null) {
       try {
-        opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+        // Opened inside the app (a browser tab over it), so closing the
+        // page brings the buyer straight back here. Falls back to the
+        // phone's browser.
+        opened = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+        if (!opened) opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
       } catch (_) {
         opened = false;
       }
     }
     if (!mounted) return;
+    _awaitingPayment = opened;
     _snack(opened
-        ? 'Finish paying in GCash, then come back here. The order shows Completed once GCash confirms it.'
+        ? 'Finish paying in GCash, then close the page. The order shows Completed once GCash confirms it.'
         : 'Couldn\'t open the GCash page. Please try again.', error: !opened);
   }
 
@@ -1318,6 +1400,24 @@ class _V3OrderActionsState extends State<_V3OrderActions> {
       return;
     }
     await showArrivalPhotoDialog(context, orderId: _id, url: result.data!, accent: BuyerColors.orange);
+  }
+
+  /// Proof of delivery PDF: the arrival photo, arrival time and order.
+  Future<void> _proof() async {
+    setState(() => _busy = 'proof');
+    final result = await _service.arrivalPhotoUrl(_id);
+    final photo = result.success ? await downloadArrivalPhoto(result.data!) : null;
+    if (!mounted) return;
+    try {
+      final o = widget.order;
+      final seller = [?o.farmerName, ?o.farmName].where((s) => s.isNotEmpty).join(' • ');
+      final bytes = await buildProofOfDeliveryPdf(o, title: o.title, seller: seller, photo: photo);
+      await Printing.sharePdf(bytes: bytes, filename: 'AniHatid-Proof-of-delivery-${o.displayCode.replaceAll(RegExp(r'[^A-Za-z0-9-]'), '')}.pdf');
+    } catch (_) {
+      if (mounted) _snack('Couldn\'t create the proof of delivery. Please try again.', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
   }
 
   Future<void> _report() async {
@@ -1398,6 +1498,13 @@ class _V3OrderActionsState extends State<_V3OrderActions> {
                     onPressed: busy ? null : _photo,
                     icon: _busy == 'photo' ? _spinner(BuyerColors.orange) : const Icon(Icons.photo_outlined, size: 18),
                     label: const TrText('See arrival photo'),
+                    style: TextButton.styleFrom(foregroundColor: BuyerColors.orange),
+                  ),
+                if (photo)
+                  TextButton.icon(
+                    onPressed: busy ? null : _proof,
+                    icon: _busy == 'proof' ? _spinner(BuyerColors.orange) : const Icon(Icons.verified_outlined, size: 18),
+                    label: const TrText('Proof of delivery (PDF)'),
                     style: TextButton.styleFrom(foregroundColor: BuyerColors.orange),
                   ),
                 if (canReport)

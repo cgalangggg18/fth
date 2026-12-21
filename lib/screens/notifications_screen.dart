@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'ratings/my_ratings_screen.dart';
+import 'ratings/rate_orders_screen.dart' show openRateOrder;
+import '../services/map_pins_service.dart';
+import '../services/ratings_service.dart' show RatingsDue;
 import 'package:farmm/theme/app_theme.dart';
 import '../widgets/chat/chat_widgets.dart' show ChatRoleStyle;
 import 'package:intl/intl.dart';
@@ -103,8 +107,40 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   /// pop again (which would close the dashboard underneath).
   bool _leaving = false;
 
+  /// Kinds that open their own screen instead of the orders list: rating
+  /// requests (capstone tickets 37, 39, 40) and the missing map pin (48).
+  Future<bool> _openSpecial(NotificationModel alert) async {
+    final kind = alert.kind ?? '';
+    if (kind == 'rating.due' || kind == 'order.rate_requested') {
+      await _service.markAsRead(alert.id);
+      if (!mounted) return true;
+      final orderId = int.tryParse(alert.orderId ?? '');
+      if (orderId != null) {
+        await openRateOrder(context, orderId);
+      } else {
+        await RatingsDue.check(force: true);
+      }
+      return true;
+    }
+    if (kind == 'rating.comment_not_shown' || kind == 'rating.reviewed') {
+      await _service.markAsRead(alert.id);
+      if (!mounted) return true;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const MyRatingsScreen()));
+      return true;
+    }
+    if (kind == 'map_pin.missing') {
+      // The "Add your map pin" banner is on Home.
+      await _service.markAsRead(alert.id);
+      await MapPinsService.refresh();
+      if (mounted && ModalRoute.isCurrentOf(context) == true) Navigator.pop(context);
+      return true;
+    }
+    return false;
+  }
+
   Future<void> _open(NotificationModel alert) async {
     if (_leaving) return;
+    if (await _openSpecial(alert)) return;
     final opens = widget.canOpenAlerts && (alert.opensOrders || alert.opensListing);
     if (opens) _leaving = true;
     await _service.markAsRead(alert.id);
@@ -143,6 +179,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               );
             },
           ),
+          AnimatedBuilder(
+            animation: _service,
+            builder: (context, _) {
+              if (_service.notifications.isEmpty) return const SizedBox.shrink();
+              return IconButton(
+                tooltip: context.tr('Delete all'),
+                icon: Icon(Icons.delete_sweep_outlined, color: _palette.dark),
+                onPressed: _confirmDeleteAll,
+              );
+            },
+          ),
         ],
       ),
       body: AnimatedBuilder(
@@ -161,7 +208,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 _buildEmptyState()
               else
                 for (final item in items) ...[
-                  _buildNotificationCard(item),
+                  // Swipe either way to delete it from this phone.
+                  Dismissible(
+                    key: ValueKey('notification-${item.id}'),
+                    background: _deleteBackground(Alignment.centerLeft),
+                    secondaryBackground: _deleteBackground(Alignment.centerRight),
+                    onDismissed: (_) {
+                      _service.delete([item.id]);
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(SnackBar(content: TrText('Notification deleted')));
+                    },
+                    child: _buildNotificationCard(item),
+                  ),
                   const SizedBox(height: 8),
                 ],
             ],
@@ -171,6 +230,38 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         },
       ),
     );
+  }
+
+  Widget _deleteBackground(Alignment alignment) => Container(
+        alignment: alignment,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(color: Colors.red.shade600, borderRadius: BorderRadius.circular(14)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.delete_outline, color: Colors.white),
+            const SizedBox(width: 6),
+            TrText('Delete', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
+
+  Future<void> _confirmDeleteAll() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const TrText('Delete all notifications?'),
+        content: const TrText('They will be removed from this phone. New notifications still come in.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: TrText('Delete all', style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (sure == true) await _service.deleteAll();
   }
 
   Widget _buildErrorBanner(List<String> errors, bool canRefresh) {

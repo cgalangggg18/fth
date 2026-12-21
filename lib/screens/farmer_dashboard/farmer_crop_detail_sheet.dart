@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../widgets/regional_calendar_card.dart';
+import '../../widgets/freshness_chip.dart';
 import 'package:farmm/theme/app_theme.dart';
 import '../../utils/stable_network_image.dart';
 import 'package:flutter/services.dart';
@@ -57,11 +59,22 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
   /// Bumped when the calendar is saved so the pricing tab re-reads pricing.
   int _pricingRevision = 0;
 
+  /// The crop calendar, to tell a Preorder listing (no stock yet) from a
+  /// sold-out one.
+  ListingCalendar? _calendar;
+
   @override
   void initState() {
     super.initState();
     _listing = widget.listing;
     _refreshListing();
+    _loadCalendar();
+  }
+
+  Future<void> _loadCalendar() async {
+    final r = await ListingManagementService.instance.fetchCalendar(_listing.listingId);
+    if (!mounted || !r.success || r.data == null) return;
+    setState(() => _calendar = r.data);
   }
 
   void _snack(String message, {bool error = false}) {
@@ -331,6 +344,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
   void _onCalendarSaved(Object _) {
     if (!mounted) return;
     setState(() => _pricingRevision++);
+    _loadCalendar();
     widget.onRefreshNeeded();
     // The Crops tab shows the stage from these dates: re-read them there too.
     OpexService.instance.retryListing(_listing.listingId);
@@ -466,7 +480,9 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
 
   Widget _buildOverview(BuildContext tabContext) {
     final listing = _listing;
-    final soldOut = listing.isSoldOut;
+    // No stock but a calendar with an expected harvest: Preorders, not sold out.
+    final preorderKg = listing.isSoldOut ? _calendar?.preorderLimitKg : null;
+    final soldOut = listing.isSoldOut && preorderKg == null;
 
     return RefreshIndicator(
       color: kSheetGreen,
@@ -516,15 +532,29 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _statCard(
-                  label: 'AVAILABLE STOCK',
-                  value: formatKg(listing.availableStockKg),
-                  color: soldOut ? Colors.red.shade700 : AppColors.text,
-                  badge: soldOut ? 'Sold out' : null,
-                ),
+                child: preorderKg != null
+                    ? _statCard(
+                        label: 'PRE-ORDER (ESTIMATED)',
+                        value: context.trf('Up to {kg}', {'kg': formatKg(preorderKg)}),
+                        color: const Color(0xFFE65100),
+                        badge: 'Pre-order',
+                        badgeColor: const Color(0xFFE65100),
+                      )
+                    : _statCard(
+                        label: 'AVAILABLE STOCK',
+                        value: formatKg(listing.availableStockKg),
+                        color: soldOut ? Colors.red.shade700 : AppColors.text,
+                        badge: soldOut ? 'Sold out' : null,
+                      ),
               ),
             ],
           ),
+          if (listing.freshness != null) ...[
+            const SizedBox(height: 10),
+            FreshnessChip(freshness: listing.freshness),
+          ],
+          // The crop type's usual seasons, beside the Farmer's own calendar.
+          if (listing.cropTypeId != null) RegionalCalendarCard(cropTypeId: listing.cropTypeId!),
           const SizedBox(height: 14),
           Container(
             decoration: BoxDecoration(
@@ -614,7 +644,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     );
   }
 
-  Widget _statCard({required String label, required String value, required Color color, String? badge}) {
+  Widget _statCard({required String label, required String value, required Color color, String? badge, Color? badgeColor}) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -636,10 +666,13 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: AppColors.pale(Colors.red.shade100),
+                color: AppColors.pale(badgeColor?.withValues(alpha: 0.14) ?? Colors.red.shade100),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: TrText(badge, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(Colors.red.shade700))),
+              child: TrText(
+                badge,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(badgeColor ?? Colors.red.shade700)),
+              ),
             ),
           ],
         ],

@@ -846,14 +846,54 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
 
   Widget _buildMessage(ChatMessage message) {
     final at = message.createdAt;
-    return _Bubble(
+    final mine = _isMine(message);
+    final bubble = _Bubble(
       key: ValueKey('message-${message.id}'),
-      mine: _isMine(message),
+      mine: mine,
       palette: _palette,
-      body: message.body,
+      body: message.unsent ? '' : message.body,
+      unsent: message.unsent,
       time: at == null ? null : chatTimeLabel(at),
-      photos: message.imageIds.isEmpty ? null : _remotePhotos(message.imageIds),
+      photos: message.unsent || message.imageIds.isEmpty ? null : _remotePhotos(message.imageIds),
     );
+    // Hold your own message to unsend it, while that is still allowed.
+    if (!mine || !message.canUnsend) return bubble;
+    return GestureDetector(
+      key: ValueKey('unsend-${message.id}'),
+      behavior: HitTestBehavior.translucent,
+      onLongPress: () => _unsend(message),
+      child: bubble,
+    );
+  }
+
+  Future<void> _unsend(ChatMessage message) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const TrText('Unsend this message?'),
+        content: const TrText('It will be removed for both of you. They may have read it already.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: TrText('Unsend', style: TextStyle(color: AppColors.ink(Colors.red.shade700), fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    try {
+      final updated = await _service.unsend(_id, message.id);
+      if (!mounted) return;
+      setState(() {
+        final i = _messages.indexWhere((m) => m.id == message.id);
+        if (i >= 0) _messages[i] = updated;
+      });
+    } on ConversationException catch (e) {
+      if (mounted) _snack(e.message);
+    } catch (_) {
+      if (mounted) _snack('Couldn\'t unsend the message. Please try again.');
+    }
   }
 
   Widget _remotePhotos(List<int> imageIds) {
@@ -1094,7 +1134,18 @@ class _Bubble extends StatelessWidget {
   final String? time;
   final Widget? photos;
 
-  const _Bubble({super.key, required this.mine, required this.palette, required this.body, this.time, this.photos});
+  /// The sender unsent it: shown as "Message unsent".
+  final bool unsent;
+
+  const _Bubble({
+    super.key,
+    required this.mine,
+    required this.palette,
+    required this.body,
+    this.time,
+    this.photos,
+    this.unsent = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1126,6 +1177,22 @@ class _Bubble extends StatelessWidget {
               ?photos,
               if (photos != null && body.isNotEmpty) const SizedBox(height: 6),
               if (body.isNotEmpty) Text(body, style: TextStyle(color: textColor, fontSize: 15, height: 1.3)),
+              if (unsent)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.block_rounded, size: 15, color: mine ? Colors.white70 : AppColors.textMuted),
+                    const SizedBox(width: 6),
+                    TrText(
+                      'Message unsent',
+                      style: TextStyle(
+                        color: mine ? Colors.white70 : AppColors.textMuted,
+                        fontSize: 14,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ],
+                ),
               if (time != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 3),

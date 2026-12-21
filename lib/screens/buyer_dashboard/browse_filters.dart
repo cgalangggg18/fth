@@ -106,6 +106,10 @@ class BrowseFilters {
     this.maxPrice,
     this.inStockOnly = false,
     this.minKg,
+    this.category,
+    this.freshOnly = false,
+    this.harvestFrom,
+    this.harvestTo,
   });
 
   final SaleFilter sale;
@@ -118,6 +122,18 @@ class BrowseFilters {
 
   /// Minimum orderable volume in kg, or null for any.
   final double? minKg;
+
+  /// A Produce Category key (`fruit`, `vegetable`, …; the server's
+  /// `category` filter, capstone tickets 06 and 25), or null for all.
+  final String? category;
+
+  /// Only harvests whose Freshness is `fresh` (an estimate).
+  final bool freshOnly;
+
+  /// Pre-orders whose harvesting window overlaps these days (the server's
+  /// `harvest_from` / `harvest_to`); listings with stock are left out.
+  final DateTime? harvestFrom;
+  final DateTime? harvestTo;
 
   /// Nothing is filtered and the server order is kept.
   bool get isDefault => sale == SaleFilter.all && activeCount == 0;
@@ -132,6 +148,9 @@ class BrowseFilters {
     if (minPrice != null || maxPrice != null) count++;
     if (inStockOnly) count++;
     if (minKg != null) count++;
+    if (category != null) count++;
+    if (freshOnly) count++;
+    if (harvestFrom != null || harvestTo != null) count++;
     return count;
   }
 
@@ -147,6 +166,10 @@ class BrowseFilters {
     Object? maxPrice = _keep,
     bool? inStockOnly,
     Object? minKg = _keep,
+    Object? category = _keep,
+    bool? freshOnly,
+    Object? harvestFrom = _keep,
+    Object? harvestTo = _keep,
   }) {
     return BrowseFilters(
       sale: sale ?? this.sale,
@@ -157,6 +180,10 @@ class BrowseFilters {
       maxPrice: identical(maxPrice, _keep) ? this.maxPrice : (maxPrice as num?)?.toDouble(),
       inStockOnly: inStockOnly ?? this.inStockOnly,
       minKg: identical(minKg, _keep) ? this.minKg : (minKg as num?)?.toDouble(),
+      category: identical(category, _keep) ? this.category : category as String?,
+      freshOnly: freshOnly ?? this.freshOnly,
+      harvestFrom: identical(harvestFrom, _keep) ? this.harvestFrom : harvestFrom as DateTime?,
+      harvestTo: identical(harvestTo, _keep) ? this.harvestTo : harvestTo as DateTime?,
     );
   }
 
@@ -206,6 +233,15 @@ class BrowseFilters {
     if (inStockOnly && !isOrderable(crop)) return false;
     final double? pickedMinKg = minKg;
     if (pickedMinKg != null && orderableKg(crop) < pickedMinKg) return false;
+    if (category != null && crop.category != category) return false;
+    if (freshOnly && crop.freshness?.level != 'fresh') return false;
+    if (harvestFrom != null || harvestTo != null) {
+      if (!crop.isPreorder || !crop.hasHarvestDate) return false;
+      final start = DateUtils.dateOnly(crop.harvestDate);
+      final end = DateUtils.dateOnly(crop.harvestEndDate ?? crop.harvestDate);
+      if (harvestFrom != null && end.isBefore(harvestFrom!)) return false;
+      if (harvestTo != null && start.isAfter(harvestTo!)) return false;
+    }
     return true;
   }
 
@@ -266,10 +302,14 @@ class BrowseFilters {
       other.minPrice == minPrice &&
       other.maxPrice == maxPrice &&
       other.inStockOnly == inStockOnly &&
-      other.minKg == minKg;
+      other.minKg == minKg &&
+      other.category == category &&
+      other.freshOnly == freshOnly &&
+      other.harvestFrom == harvestFrom &&
+      other.harvestTo == harvestTo;
 
   @override
-  int get hashCode => Object.hash(sale, sort, province, city, minPrice, maxPrice, inStockOnly, minKg);
+  int get hashCode => Object.hash(sale, sort, province, city, minPrice, maxPrice, inStockOnly, minKg, category, freshOnly, harvestFrom, harvestTo);
 }
 
 /// Marker for "argument not given" in [BrowseFilters.copyWith].
@@ -561,6 +601,19 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
   /// Bumped on Reset so the dropdowns rebuild with their new values.
   int _resetCount = 0;
 
+  /// Produce Categories of the listings (key -> name as Staff keep it).
+  Map<String, String> get _categories {
+    // Staff's list when loaded (names as Staff keep them), else the
+    // categories the listings carry.
+    final out = <String, String>{...CropService.produceCategories};
+    for (final c in widget.listings) {
+      final key = c.category;
+      if (key != null) out[key] = c.categoryName ?? key;
+    }
+    final keys = out.keys.toList()..sort((a, b) => out[a]!.compareTo(out[b]!));
+    return {for (final k in keys) k: out[k]!};
+  }
+
   @override
   void dispose() {
     _minController.dispose();
@@ -613,6 +666,32 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
               const _SectionTitle('Sort by'),
               _buildSort(),
               const Divider(height: 24),
+              if (_categories.isNotEmpty) ...[
+                const _SectionTitle('Category'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const TrText('All'),
+                        selected: _draft.category == null,
+                        selectedColor: BuyerColors.cream,
+                        onSelected: (_) => setState(() => _draft = _draft.copyWith(category: null)),
+                      ),
+                      for (final c in _categories.entries)
+                        ChoiceChip(
+                          label: TrText(c.value),
+                          selected: _draft.category == c.key,
+                          selectedColor: BuyerColors.cream,
+                          onSelected: (_) => setState(() => _draft = _draft.copyWith(category: c.key)),
+                        ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 24),
+              ],
               const _SectionTitle('Location'),
               _buildLocation(),
               const Divider(height: 24),
@@ -641,6 +720,39 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
                 activeTrackColor: BuyerColors.creamBorder,
                 title: const TrText('In stock only', style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: const TrText('Hide listings that are sold out or have no stock set.'),
+              ),
+              ListTile(
+                title: const TrText('Pre-order harvest dates', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(_draft.harvestFrom == null
+                    ? context.tr('Any. Choose dates to see pre-orders harvested then.')
+                    : '${MaterialLocalizations.of(context).formatMediumDate(_draft.harvestFrom!)} – '
+                        '${MaterialLocalizations.of(context).formatMediumDate(_draft.harvestTo ?? _draft.harvestFrom!)}'),
+                trailing: _draft.harvestFrom == null
+                    ? const Icon(Icons.date_range, color: BuyerColors.orange)
+                    : IconButton(
+                        tooltip: context.tr('Any date'),
+                        icon: const Icon(Icons.close),
+                        onPressed: () => setState(() => _draft = _draft.copyWith(harvestFrom: null, harvestTo: null)),
+                      ),
+                onTap: () async {
+                  final now = DateUtils.dateOnly(DateTime.now());
+                  final range = await showDateRangePicker(
+                    context: context,
+                    firstDate: now,
+                    lastDate: DateTime(now.year + 1, now.month, now.day),
+                  );
+                  if (range != null) {
+                    setState(() => _draft = _draft.copyWith(harvestFrom: range.start, harvestTo: range.end));
+                  }
+                },
+              ),
+              SwitchListTile(
+                value: _draft.freshOnly,
+                onChanged: (bool value) => setState(() => _draft = _draft.copyWith(freshOnly: value)),
+                activeThumbColor: BuyerColors.orange,
+                activeTrackColor: BuyerColors.creamBorder,
+                title: const TrText('Fresh harvests only', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: const TrText('Estimated from the harvest day and shelf life, not proof of quality.'),
               ),
             ],
           ),

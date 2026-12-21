@@ -235,10 +235,75 @@ class _CartScreenState extends State<CartScreen> {
     );
     if (go != true || !mounted) return;
 
-    // 3. Send each priced line as a proposed Order.
+    // 3. Send the priced lines. Two to 20 go together as one batch, all or
+    // nothing (capstone ticket 07); one line, or more than 20, one by one.
     setState(() => _placing = true);
     final results = <_LineResult>[];
-    for (var i = 0; i < quoted.length; i++) {
+    final inCart = [for (final q in quoted) if (cart.itemFor(q.item.listingId) != null) q];
+    var batchDone = false;
+    if (inCart.length >= 2 && inCart.length <= 20) {
+      setState(() => _progressText = context.trf('Sending {total} orders together...', {'total': inCart.length}));
+      final batch = await _service.proposeBatch([
+        for (final q in inCart)
+          (
+            listingId: q.listingId,
+            quantityKg: q.item.quantityKg,
+            agreedPricePerKg: q.item.pricePerKg,
+            idempotencyKey: cart.ensureIdempotencyKey(q.item.listingId),
+          ),
+      ]);
+      if (!mounted) return;
+      if (batch.success) {
+        batchDone = true;
+        for (var i = 0; i < inCart.length; i++) {
+          final (:item, listingId: _, :quote) = inCart[i];
+          final order = i < batch.orders.length ? batch.orders[i] : null;
+          final code = order?.displayCode;
+          final ref = (code == null || code == 'Order') ? '' : ' (Order $code)';
+          if (!batch.replayed) {
+            final orderRef = (code == null || code == 'Order') ? 'New order' : 'Order $code';
+            placedByFarmer.putIfAbsent(_farmerKey(item), () => []).add(
+                  '$orderRef – ${item.crop.buyerDisplayName}, ${BuyerFormat.kg(item.quantityKg)} at ${BuyerFormat.peso(item.pricePerKg)}/kg',
+                );
+          }
+          results.add(_LineResult(
+            name: item.crop.buyerDisplayName,
+            kg: item.quantityKg,
+            placed: true,
+            message: batch.replayed ? 'Already sent earlier$ref.' : 'Sent to the farmer$ref. Waiting for them to accept.',
+            delivery: quote.deliveryFee != null && quote.deliveryFee! > 0
+                ? context.trf('Delivery fee {fee}', {'fee': BuyerFormat.peso(quote.deliveryFee!)})
+                : null,
+          ));
+          SeenListings.remember([item.crop]);
+          cart.removeItem(item.listingId);
+        }
+      } else if (batch.authExpired) {
+        batchDone = true;
+        sessionMessage = batch.message;
+      } else if (!batch.network) {
+        // Nothing was sent: each item says what to fix; the others are fine.
+        batchDone = true;
+        for (var i = 0; i < inCart.length; i++) {
+          final item = inCart[i].item;
+          final own = i < batch.itemErrors.length ? batch.itemErrors[i] : null;
+          final message = own ?? 'Not sent: fix the item marked in red, then send again.';
+          if (own != null) {
+            _lineErrors[item.listingId] = own;
+            if (own.toLowerCase().contains('request key')) cart.resetIdempotencyKey(item.listingId);
+          }
+          results.add(_LineResult(name: item.crop.buyerDisplayName, kg: item.quantityKg, placed: false, message: message));
+        }
+        if (batch.itemErrors.every((e) => e == null)) {
+          for (final q in inCart) {
+            _lineErrors[q.item.listingId] = batch.message;
+          }
+        }
+      }
+      // A network failure falls through to sending one by one (same keys,
+      // so nothing is sent twice).
+    }
+    for (var i = 0; !batchDone && i < quoted.length; i++) {
       final (:item, :listingId, :quote) = quoted[i];
       final name = item.crop.buyerDisplayName;
       final kg = item.quantityKg;

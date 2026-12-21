@@ -15,6 +15,11 @@ import 'providers/settings_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/order_provider.dart';
 import 'screens/session_gate.dart';
+import 'screens/ratings/rate_orders_screen.dart';
+import 'screens/notifications_screen.dart';
+import 'screens/buyer_dashboard/buyer_order_notifications.dart' show buyerNotificationPalette;
+import 'services/notification_service.dart';
+import 'services/phone_alerts.dart';
 
 // Every request goes through the weak-signal client: when the internet
 // drops, lists show their last saved copy instead of an error. The whole
@@ -29,6 +34,10 @@ Future<void> _start() async {
   // already uses them.
   final settings = await SettingsProvider.load();
   final localeProvider = await LocaleProvider.load();
+  // New inbox items also show in the phone's notification bar while the
+  // app is open or in the background (no Firebase needed).
+  PhoneAlerts.instance.onTap = _openPhoneAlert;
+  await PhoneAlerts.instance.start();
   runApp(
     MultiProvider(
       providers: [
@@ -118,6 +127,25 @@ class FriendlyErrorBox extends StatelessWidget {
   }
 }
 
+/// The app's Navigator, so screens can be opened from outside a page (the
+/// Ratings Due screen when the server answers `403 ratings_pending`).
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
+/// A tapped phone notification opens the inbox of the role logged in.
+void _openPhoneAlert(String role) {
+  final navigator = appNavigatorKey.currentState;
+  final service = PhoneAlerts.currentService;
+  if (navigator == null || service == null || service.role != role) return;
+  final palette = switch (role) {
+    NotificationService.roleBuyer => buyerNotificationPalette,
+    NotificationService.roleMover => NotificationPalette.logistics,
+    _ => NotificationPalette.farmer,
+  };
+  navigator.push(MaterialPageRoute<void>(
+    builder: (_) => NotificationsScreen(canOpenAlerts: false, service: service, palette: palette),
+  ));
+}
+
 class AgriGrowApp extends StatelessWidget {
   const AgriGrowApp({super.key});
 
@@ -126,6 +154,7 @@ class AgriGrowApp extends StatelessWidget {
     final localeProvider = Provider.of<LocaleProvider>(context);
 
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'AniHatid',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
@@ -153,7 +182,10 @@ class AgriGrowApp extends StatelessWidget {
           data: mediaQuery.copyWith(
             textScaler: settingsProvider.textScalerFor(mediaQuery.textScaler),
           ),
-          child: OfflineBar(child: child ?? const SizedBox.shrink()),
+          child: RatingsDueListener(
+            navigatorKey: appNavigatorKey,
+            child: OfflineBar(child: child ?? const SizedBox.shrink()),
+          ),
         );
       },
       // Restores a saved login (stays logged in after closing the app/tab).

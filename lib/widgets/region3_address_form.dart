@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:farmm/theme/app_theme.dart';
 import '../localization/app_phrases.dart';
 import '../services/region3_address_service.dart';
+import 'signup_style.dart';
 
 /// One address picked from the backend's Region III list: the province,
 /// city and barangay names, street and ZIP, and a map pin inside the
@@ -39,7 +39,10 @@ class Region3AddressForm {
     postalLocked = false;
   }
 
-  void chooseCity(Region3City value, String? knownPostalCode) {
+  /// [knownPostalCode] is the city's one ZIP (filled in and locked);
+  /// [suggestedPostalCode] the main ZIP of a city with several (filled in,
+  /// still editable).
+  void chooseCity(Region3City value, String? knownPostalCode, {String? suggestedPostalCode}) {
     if (identical(value, city)) return;
     city = value;
     cityText.text = value.name;
@@ -47,17 +50,23 @@ class Region3AddressForm {
     barangayText.clear();
     pin = null;
     postalLocked = knownPostalCode != null;
-    postal.text = knownPostalCode ?? '';
+    postal.text = knownPostalCode ?? suggestedPostalCode ?? '';
   }
 
-  void chooseBarangay(Region3Place value, String? pinInside) {
+  /// [suggestedPostalCode]: a barangay with its own ZIP in a city with
+  /// several (Balibago, Angeles: 2024). Never replaces a locked code.
+  void chooseBarangay(Region3Place value, String? pinInside, {String? suggestedPostalCode}) {
     barangay = value;
     barangayText.text = value.name;
     pin = pinInside;
+    if (!postalLocked && suggestedPostalCode != null) postal.text = suggestedPostalCode;
   }
 
   /// The backend's address fields, or null until all three names are picked.
-  Map<String, String>? toPayload() {
+  /// The address for registration. Without a pin from the Region III list
+  /// it says `no_pin: true` (capstone ticket 48): the account is created and
+  /// the pin is added later with "Add map pin".
+  Map<String, Object>? toPayload() {
     final p = province, c = city, b = barangay;
     if (p == null || c == null || b == null) return null;
     return {
@@ -68,6 +77,7 @@ class Region3AddressForm {
       'postal_code': postal.text.trim(),
       'country': 'Philippines',
       'gps_coordinates': ?pin,
+      if (pin == null) 'no_pin': true,
     };
   }
 
@@ -136,15 +146,9 @@ class Region3AddressFields extends StatelessWidget {
     onChanged();
   }
 
+  /// The box (its label goes above it, [SignUpLabeled]); [icon] is not shown.
   InputDecoration _decoration(BuildContext context, String label, IconData icon, {bool enabled = true, String? hint}) =>
-      InputDecoration(
-        labelText: context.tr(label),
-        hintText: hint == null ? null : context.tr(hint),
-        prefixIcon: Icon(icon, color: enabled ? accent : Colors.grey),
-        filled: !enabled,
-        fillColor: enabled ? null : AppColors.pale(Colors.grey.shade100),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-      );
+      SignUpStyle.decoration(accent: accent, hint: context.tr(hint ?? 'Choose'), enabled: enabled);
 
   Widget _picker(
     BuildContext context, {
@@ -154,8 +158,8 @@ class Region3AddressFields extends StatelessWidget {
     required bool enabled,
     required VoidCallback onTap,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+    return SignUpLabeled(
+      label: label,
       child: TextFormField(
         controller: controller,
         readOnly: true,
@@ -201,7 +205,7 @@ class Region3AddressFields extends StatelessWidget {
             title: 'City / municipality',
             items: cities,
             label: (c) => c.name,
-            choose: (c) => form.chooseCity(c, catalogue.postalCodeFor(c)),
+            choose: (c) => form.chooseCity(c, catalogue.postalCodeFor(c), suggestedPostalCode: catalogue.suggestedPostalCodeFor(c)),
           ),
         ),
         _picker(
@@ -215,20 +219,24 @@ class Region3AddressFields extends StatelessWidget {
             title: 'Barangay',
             items: barangays,
             label: (b) => b.name,
-            choose: (b) => form.chooseBarangay(b, catalogue.pinFor(b)),
+            choose: (b) => form.chooseBarangay(
+              b,
+              catalogue.pinFor(b),
+              suggestedPostalCode: form.city == null ? null : catalogue.suggestedPostalCodeFor(form.city!, barangay: b),
+            ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+        SignUpLabeled(
+          label: 'House number and street',
           child: TextFormField(
             controller: form.street,
             textCapitalization: TextCapitalization.words,
-            decoration: _decoration(context, 'House number and street', Icons.add_road_outlined),
+            decoration: _decoration(context, 'House number and street', Icons.add_road_outlined, hint: 'e.g. 12 Rizal St.'),
             validator: (v) => v == null || v.trim().isEmpty ? context.tr('Required') : null,
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+        SignUpLabeled(
+          label: 'Postal code',
           child: TextFormField(
             controller: form.postal,
             readOnly: form.city == null || form.postalLocked,
