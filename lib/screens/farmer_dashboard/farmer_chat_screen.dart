@@ -219,7 +219,7 @@ class _ChatHeader extends StatelessWidget {
             badges: [
               if (participant.verified && !participant.isMock)
                 Tooltip(
-                  message: context.tr('Verified by AniHatid'),
+                  message: context.tr('Verified by FTH'),
                   child: const Icon(Icons.verified, size: 16, color: Color(0xFF2E7D32)),
                 ),
             ],

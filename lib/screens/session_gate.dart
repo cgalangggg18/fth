@@ -8,7 +8,7 @@ import 'buyer_dashboard/buyer_dashboard_screen.dart';
 import 'farmer_dashboard/farmer_dashboard_screen.dart';
 import 'logistics_dashboard/logistics_dashboard_screen.dart';
 import 'language_selection_screen.dart';
-import '../widgets/anihatid_splash.dart';
+import '../widgets/startup_loading.dart';
 
 /// First screen of the app. If a login was saved on this device (see
 /// [AuthService.restoreSession]) it opens that role's dashboard directly, so
@@ -73,7 +73,7 @@ class _SessionGateState extends State<SessionGate> {
 
   Widget _screenFor(BuildContext context, AsyncSnapshot<bool?> snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const AniHatidSplash();
+          return const StartupLoading();
         }
         final isBusiness = snapshot.data;
         if (isBusiness == null) return const LanguageSelectionScreen();

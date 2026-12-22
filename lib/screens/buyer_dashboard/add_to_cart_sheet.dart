@@ -95,9 +95,9 @@ class KgQuantityField extends StatelessWidget {
               errorText: errorText,
               errorMaxLines: 3,
               contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: compact ? 8 : 12),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide(color: Colors.orange[700]!, width: 1.5),
               ),
             ),
@@ -136,7 +136,7 @@ Future<void> showAddToCartSheet(BuildContext context, CropData listing, {double?
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: AppColors.surface,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     builder: (_) => _AddToCartSheet(crop: crop, initialKg: initialKg),
   );
   if (result == null || !context.mounted) return;
@@ -308,7 +308,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                         ),
                       TrText(
                         BuyerFormat.pricePerKg(crop.price),
-                        style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
+                        style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold),
                       ),
                     ],
                   ),
@@ -443,7 +443,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                   child: TrText(
                     subtotal == null ? '—' : BuyerFormat.peso(subtotal),
                     textAlign: TextAlign.right,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.orange),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: BuyerColors.orange),
                   ),
                 ),
               ],
@@ -458,7 +458,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
             ElevatedButton(
               onPressed: _isValid ? _submit : null,
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orange,
+                backgroundColor: BuyerColors.orange,
                 foregroundColor: Colors.white,
                 disabledBackgroundColor: Colors.grey[300],
                 minimumSize: const Size(double.infinity, 50),

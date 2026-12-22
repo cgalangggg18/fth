@@ -28,11 +28,11 @@ class _RegionalCalendarCardState extends State<RegionalCalendarCard> {
         return Container(
           width: double.infinity,
           margin: const EdgeInsets.only(top: 12),
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: AppColors.pale(const Color(0xFFF1F8E9)),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFC5E1A5)),
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.grey.shade200),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

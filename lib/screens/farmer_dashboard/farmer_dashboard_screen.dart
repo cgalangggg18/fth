@@ -27,6 +27,9 @@ import '../language_selection_screen.dart';
 import 'crop_opex_sheets.dart';
 import 'crops_tab.dart';
 import 'farm_form_sheet.dart';
+import '../../widgets/drop_section.dart' show keepDropdownInView;
+import '../../widgets/pull_down_to_close.dart';
+import 'crop_info.dart';
 import 'farmer_crop_detail_sheet.dart';
 import 'farmer_home_sections.dart';
 import 'farmer_messages_screen.dart';
@@ -95,6 +98,10 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
 
   /// Crop calendars by listing id (only successfully loaded ones).
   final Map<String, ListingCalendar> _calendars = {};
+
+  /// Crops opened on Home (each crop is a short row until tapped).
+  /// Opening one closes the other.
+  String? _openCropId;
   final Set<String> _calendarsInFlight = {};
   DateTime? _calendarsFetchedAt;
 
@@ -521,17 +528,24 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       ));
   }
 
-  Future<void> _openListingSheet(FarmerListingModel item) async {
+  Future<void> _openListingSheet(FarmerListingModel item, {CropSection section = CropSection.overview}) async {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       // Back, X or a tap outside closes it, asking first about unsaved edits;
       // a swipe would drop them silently.
       enableDrag: false,
+      // Light grey, so the white cards inside stand out like on the pages.
+      backgroundColor: AppColors.page,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => FarmerCropDetailSheet(
-        listing: item,
-        onRefreshNeeded: _loadListings,
+      // Pull down from the crop's name to close; lower down, a pull refreshes.
+      builder: (ctx) => PullDownToClose(
+        within: 100,
+        child: FarmerCropDetailSheet(
+          listing: item,
+          onRefreshNeeded: _loadListings,
+          initialSection: section,
+        ),
       ),
     );
     if (!mounted) return;
@@ -777,7 +791,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         title: 'No harvest dates: ${l.title}',
         subtitle: 'Set them so buyers see whether it\'s Ready or still Growing.',
         actionLabel: 'Set dates',
-        onAction: () => _openListingSheet(l),
+        onAction: () => _openListingSheet(l, section: CropSection.calendar),
       ));
     }
 
@@ -829,7 +843,16 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           index: _currentIndex,
           children: [
             _buildHomeTab(farmerName),
-            CropsTab(controller: _cropOpex, onAddCrop: _showPublishCropModal),
+            CropsTab(
+              controller: _cropOpex,
+              orders: _orders,
+              onAddCrop: _showPublishCropModal,
+              onOpenListing: (listing, section) async {
+                await _openListingSheet(listing, section: section);
+                // Dates, price or stock may have changed in the sheet.
+                if (mounted) unawaited(_cropOpex.refresh());
+              },
+            ),
             FarmerOrdersTab(controller: _orders),
             FarmerProfileTab(
               initialUser: userData.isNotEmpty ? userData : null,
@@ -1173,7 +1196,11 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     return Column(
       children: [
         if (_listingsError != null) _buildStaleBanner(_listingsError!),
-        ...listings.map(_buildCropListingCard),
+        for (final l in listings)
+          Builder(
+            key: ValueKey('home-crop-${l.listingId}'),
+            builder: (cardContext) => _buildCropListingCard(cardContext, l),
+          ),
         if (_hasMoreListings)
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -1254,7 +1281,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade200),
       ),
       child: Column(
@@ -1289,7 +1316,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade200),
       ),
       child: Column(
@@ -1323,7 +1350,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     );
   }
 
-  Widget _buildCropListingCard(FarmerListingModel item) {
+  Widget _buildCropListingCard(BuildContext cardContext, FarmerListingModel item) {
     final calendar = _calendars[item.listingId];
     // No stock yet, but the calendar takes Preorders.
     final preorder = item.isSoldOut && (calendar?.setsUpPreorders ?? false);
@@ -1331,35 +1358,48 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     final Color statusColor = preorder
         ? const Color(0xFFE65100)
         : (soldOut ? Colors.red : (item.isActive ? _darkGreen : Colors.grey));
+    // Short word on the closed row; the longer line shows when it opens.
+    final String statusShort = preorder
+        ? 'Pre-order'
+        : (soldOut ? 'Sold out' : (item.isActive ? 'On sale' : 'Hidden'));
     final String statusText = preorder
-        ? (item.isActive ? 'Pre-order: buyers can order before harvest' : 'Pre-order (hidden from buyers)')
-        : (soldOut ? 'Sold out' : (item.isActive ? 'Visible to buyers' : 'Hidden from buyers'));
+        ? (item.isActive ? 'Buyers can order before harvest' : 'Hidden from buyers')
+        : (soldOut ? 'No stock left' : (item.isActive ? 'Visible to buyers' : 'Hidden from buyers'));
     final IconData statusIcon = preorder
         ? Icons.schedule_rounded
         : (soldOut ? Icons.remove_shopping_cart_outlined : (item.isActive ? Icons.visibility : Icons.visibility_off));
     final timing = calendar == null ? null : harvestTimingOf(calendar);
+    final open = _openCropId == item.listingId;
+    final farmLine = [
+      ?farmLabelOf(item),
+      if (item.batchNumber != null && item.batchNumber!.isNotEmpty) item.batchNumber!,
+    ].join(' • ');
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: open ? _primaryGreen.withValues(alpha: 0.5) : Colors.grey.shade200),
         boxShadow: [
           BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 8, offset: const Offset(0, 2)),
         ],
       ),
       child: Material(
         color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => _openListingSheet(item),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The closed row: photo, name, status word, price. Tap to open.
+            InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () {
+                setState(() => _openCropId = open ? null : item.listingId);
+                if (!open) keepDropdownInView(cardContext);
+              },
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+                child: Row(
                   children: [
                     _buildListingThumbnail(item),
                     const SizedBox(width: 12),
@@ -1373,38 +1413,28 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(height: 2),
-                          TrText(
-                            [
-                              ?_farmLabel(item),
-                              if (item.batchNumber != null && item.batchNumber!.isNotEmpty) item.batchNumber!,
-                            ].join(' • '),
-                            style: const TextStyle(fontSize: 12, color: Colors.grey),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 2),
-                          TrText(
-                            '${_kg.format(item.availableStockKg)} kg available',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: soldOut ? Colors.red : AppColors.textMuted,
-                            ),
-                          ),
-                          // Requests waiting for an answer: no stock is held
-                          // for them until the farmer accepts.
-                          ListenableBuilder(
-                            listenable: _orders,
-                            builder: (context, _) {
-                              final requested = _orders.requestedKgFor(item.cropId);
-                              if (requested <= 0) return const SizedBox.shrink();
-                              return TrText(
-                                '{kg} kg requested by buyers, waiting for your answer',
-                                values: {'kg': _kg.format(requested)},
-                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
-                              );
-                            },
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              Icon(statusIcon, size: 14, color: statusColor),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: TrText(
+                                  statusShort,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: statusColor),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: TrText(
+                                  '${_kg.format(item.availableStockKg)} kg',
+                                  maxLines: 1,
+                                  style: TextStyle(fontSize: 12, color: soldOut ? Colors.red : AppColors.textMuted),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -1415,75 +1445,72 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                       children: [
                         TrText(
                           _pesoCents.format(item.pricePerKg),
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: _primaryGreen),
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: _primaryGreen),
                         ),
-                        const TrText('/ kg', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                        const TrText('/ kg', style: TextStyle(fontSize: 11, color: Colors.grey)),
                       ],
+                    ),
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: const Icon(Icons.expand_more, color: _primaryGreen),
                     ),
                   ],
                 ),
-                const Divider(height: 20),
-                Row(
-                  children: [
-                    // Large text shortens the status instead of overflowing.
-                    Expanded(
-                      child: Row(
+              ),
+            ),
+            // Requests waiting for an answer stay visible even when closed.
+            ListenableBuilder(
+              listenable: _orders,
+              builder: (context, _) {
+                final requested = _orders.requestedKgFor(item.cropId);
+                if (requested <= 0) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(76, 0, 12, 10),
+                  child: TrText(
+                    '{kg} kg requested, waiting for your answer',
+                    values: {'kg': _kg.format(requested)},
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
+                  ),
+                );
+              },
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              alignment: Alignment.topCenter,
+              child: !open
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Icon(statusIcon, size: 16, color: statusColor),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: TrText(
-                              statusText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: statusColor),
-                            ),
+                          const Divider(height: 1),
+                          const SizedBox(height: 10),
+                          if (farmLine.isNotEmpty) CropDetailLine(Icons.agriculture_outlined, farmLine),
+                          CropDetailLine(statusIcon, statusText, color: statusColor),
+                          CropDetailLine(
+                            Icons.inventory_2_outlined,
+                            '${_kg.format(item.availableStockKg)} kg available',
+                            color: soldOut ? Colors.red : null,
                           ),
-                          if (timing != null) ...[
-                            const SizedBox(width: 8),
-                            Icon(Icons.agriculture_outlined, size: 14, color: AppColors.ink(Colors.orange.shade800)),
-                            const SizedBox(width: 3),
-                            Flexible(
-                              child: TrText(
-                                timing.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.ink(Colors.orange.shade800)),
-                              ),
-                            ),
-                          ],
+                          if (timing != null)
+                            CropDetailLine(Icons.event_outlined, timing.label, color: AppColors.ink(Colors.orange.shade800)),
+                          CropDetailLine(
+                            Icons.photo_library_outlined,
+                            item.stagePhotos.isEmpty ? 'No growth photos yet' : '${item.stagePhotos.length} growth photo(s)',
+                          ),
+                          const SizedBox(height: 8),
+                          // Straight to a part of the crop sheet.
+                          CropActionButtons(onOpen: (section) => _openListingSheet(item, section: section)),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    if (item.stagePhotos.isNotEmpty) ...[
-                      Icon(Icons.photo_library_outlined, size: 14, color: AppColors.ink(Colors.grey.shade600)),
-                      const SizedBox(width: 3),
-                      TrText('${item.stagePhotos.length}', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
-                      const SizedBox(width: 10),
-                    ],
-                    const TrText('Manage', style: TextStyle(fontSize: 12, color: _primaryGreen, fontWeight: FontWeight.bold)),
-                    const Icon(Icons.chevron_right, size: 16, color: _primaryGreen),
-                  ],
-                ),
-              ],
             ),
-          ),
+          ],
         ),
       ),
     );
-  }
-
-  /// The listing's real farm name (listings only carry farm_id), or null.
-  String? _farmLabel(FarmerListingModel item) {
-    final id = item.farmId;
-    if (id != null) {
-      final farm = FarmService.instance.farms.where((f) => f.id == id).firstOrNull;
-      if (farm != null && farm.name.isNotEmpty) return farm.name;
-      return 'Farm #$id';
-    }
-    // FarmerListingModel falls back to 'My Farm' when the server sent no name.
-    return item.farmName == 'My Farm' ? null : item.farmName;
   }
 
   Widget _buildListingThumbnail(FarmerListingModel item) {
@@ -1513,7 +1540,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 12, offset: const Offset(0, 4)),
         ],
@@ -1531,7 +1558,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(8)),
+            decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(20)),
             child: TrText(
               badgeText,
               maxLines: 1,

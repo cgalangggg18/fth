@@ -59,7 +59,7 @@ class CropData {
 
   // --- Buyer view of the farmer and the crop calendar (marketplace only) ---
 
-  /// The farmer passed AniHatid verification. The buyer feed only sends a
+  /// The farmer passed FTH verification. The buyer feed only sends a
   /// farmer id for verified farmers, so a [farmerId] also means verified.
   bool farmerVerified;
 

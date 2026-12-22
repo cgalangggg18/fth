@@ -9,10 +9,11 @@ import '../utils/password_validator.dart';
 import '../widgets/password_strength_indicator.dart';
 import '../widgets/sign_up_back_guard.dart';
 import 'farmer_signup/request_code_button.dart';
+import '../widgets/app_header.dart';
 
 /// The three parts of "Forgot password" for farmers.
 enum _Step {
-  /// Ask the AniHatid team to mail a recovery code.
+  /// Ask the FTH team to mail a recovery code.
   request,
 
   /// Type the mobile number and the mailed code.
@@ -224,18 +225,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       color: darkGreen,
       child: Scaffold(
         backgroundColor: AppColors.surface,
-        appBar: AppBar(
-          backgroundColor: AppColors.surface,
-          elevation: 0,
-          leading: IconButton(
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-            onPressed: () => Navigator.maybePop(context),
-          ),
-          title: Text(
-            context.loc('fp_title'),
-            style: const TextStyle(color: primaryGreen, fontSize: 14, fontWeight: FontWeight.bold),
-          ),
+        appBar: pageAppBar(
+          title: context.loc('fp_title'),
         ),
         body: SafeArea(
           child: SingleChildScrollView(

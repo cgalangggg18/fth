@@ -255,6 +255,8 @@ Future<void> _buyAgain(BuildContext context, BuyerOrder order) async {
 String _unavailableText(CropData crop) {
   final name = listingDisplayName(crop);
   switch (CartProvider.unavailableLabel(crop)) {
+    case 'Fully reserved':
+      return '$name is fully reserved right now.';
     case 'Sold out':
       return '$name is sold out right now.';
     case 'Stock not set':
@@ -303,7 +305,7 @@ class BuyAgainButton extends StatelessWidget {
             foregroundColor: BuyerColors.orange,
             side: const BorderSide(color: BuyerColors.orange),
             minimumSize: const Size(0, 48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             textStyle: const TextStyle(fontWeight: FontWeight.bold),
           ),
         );

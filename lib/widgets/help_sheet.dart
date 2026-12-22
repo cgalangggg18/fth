@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:farmm/theme/app_theme.dart';
 import '../localization/app_phrases.dart';
 import 'first_time_guide.dart';
+import '../widgets/app_header.dart';
 export 'first_time_guide.dart' show GuideRole, FirstTimeGuide;
 
 /// One help page: a title and a few short steps in plain words.
@@ -50,7 +51,7 @@ const Map<String, HelpTopic> helpTopics = {
   'verification': HelpTopic(
     title: 'Help with the verification code',
     steps: [
-      'After you sign up, the AniHatid team checks your details and documents.',
+      'After you sign up, the FTH team checks your details and documents.',
       'A letter with your code is then sent to the address you gave. This usually takes 5 to 7 days.',
       'The code has 8 characters. Type it exactly as printed on the letter.',
       'You do not need to stay on this screen. You can close the app and come back when the letter arrives.',
@@ -93,7 +94,7 @@ const Map<String, HelpTopic> helpTopics = {
   'general': HelpTopic(
     title: 'Help',
     steps: [
-      'AniHatid connects farmers, bulk buyers and logistics companies.',
+      'FTH connects farmers, bulk buyers and logistics companies.',
       'The app needs an internet connection. The first screen can take up to one minute to load.',
       'If something does not load, check your internet, then go back and try again.',
       'You can change the language and the text size in Settings & Accessibility.',
@@ -103,7 +104,7 @@ const Map<String, HelpTopic> helpTopics = {
 
 /// Shown as the last line of every help page. No phone number, email or
 /// link is given here on purpose.
-const String helpContactLine = 'For anything else, contact the AniHatid team.';
+const String helpContactLine = 'For anything else, contact the FTH team.';
 
 /// Opens a scrollable bottom sheet with short, plain-language steps.
 ///
@@ -124,7 +125,7 @@ Future<void> showHelpSheet(
     isScrollControlled: true,
     backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (sheetContext) => _HelpSheet(help: help, forBuyer: forBuyer, forLogistics: forLogistics),
   );
@@ -403,12 +404,9 @@ class HelpCenterScreen extends StatelessWidget {
     final questions = [...helpQuestions[role]!, ..._sharedQuestions];
     return Scaffold(
       backgroundColor: AppColors.page,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.text,
-        elevation: 0,
-        title: const TrText('Help', style: TextStyle(fontWeight: FontWeight.bold)),
-      ),
+      appBar: pageAppBar(
+          title: 'Help',
+        ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
@@ -423,7 +421,7 @@ class HelpCenterScreen extends StatelessWidget {
               minimumSize: const Size.fromHeight(52),
               side: BorderSide(color: colors.dark),
               backgroundColor: AppColors.surface,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
           ),
           const SizedBox(height: 20),

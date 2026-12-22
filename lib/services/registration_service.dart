@@ -392,7 +392,7 @@ class RegistrationService {
         lastError = 'Wrong username or password.';
       } else if (response.statusCode == 409) {
         lastError = 'This account can\'t send new documents: it is already verified, still being reviewed, '
-            'or its documents were kept. Contact the AniHatid team if you were told to reapply.';
+            'or its documents were kept. Contact the FTH team if you were told to reapply.';
       } else {
         lastError = _parseServerError(response.body, statusCode: response.statusCode);
       }

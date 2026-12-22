@@ -93,19 +93,19 @@ void main() {
 
       FirstTimeGuide.showIfNew(ctx, GuideRole.farmer);
       await tester.pumpAndSettle();
-      expect(find.text('Welcome to AniHatid'), findsOneWidget);
+      expect(find.text('Welcome to FTH'), findsOneWidget);
       await tester.tap(find.text('Skip'));
       await tester.pumpAndSettle();
-      expect(find.text('Welcome to AniHatid'), findsNothing);
+      expect(find.text('Welcome to FTH'), findsNothing);
 
       FirstTimeGuide.showIfNew(ctx, GuideRole.farmer);
       await tester.pumpAndSettle();
-      expect(find.text('Welcome to AniHatid'), findsNothing);
+      expect(find.text('Welcome to FTH'), findsNothing);
 
       // Another role on the same account still gets its own guide.
       FirstTimeGuide.showIfNew(ctx, GuideRole.buyer);
       await tester.pumpAndSettle();
-      expect(find.text('Welcome to AniHatid'), findsOneWidget);
+      expect(find.text('Welcome to FTH'), findsOneWidget);
     });
 
     testWidgets('Next goes through every card to the last button', (tester) async {
@@ -120,10 +120,10 @@ void main() {
         await tester.tap(find.text('Next'));
         await tester.pumpAndSettle();
       }
-      expect(find.text('Start using AniHatid'), findsOneWidget);
-      await tester.tap(find.text('Start using AniHatid'));
+      expect(find.text('Start using FTH'), findsOneWidget);
+      await tester.tap(find.text('Start using FTH'));
       await tester.pumpAndSettle();
-      expect(find.text('Start using AniHatid'), findsNothing);
+      expect(find.text('Start using FTH'), findsNothing);
     });
   });
 
@@ -143,7 +143,7 @@ void main() {
 
       await tester.tap(find.text('Show the first-time guide again'));
       await tester.pumpAndSettle();
-      expect(find.text('Welcome to AniHatid'), findsOneWidget);
+      expect(find.text('Welcome to FTH'), findsOneWidget);
     });
   });
 }

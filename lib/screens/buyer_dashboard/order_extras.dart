@@ -26,7 +26,7 @@ class RateOrderButton extends StatelessWidget {
         minimumSize: const Size(0, 48),
         foregroundColor: BuyerColors.orange,
         side: const BorderSide(color: BuyerColors.orange),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       onPressed: () => openRateOrder(context, orderId),
       icon: const Icon(Icons.star_border),
@@ -57,7 +57,7 @@ class _OrderSummaryButtonState extends State<OrderSummaryButton> {
     setState(() => _busy = true);
     try {
       final bytes = await buildOrderSummaryPdf(widget.order, title: widget.title, seller: widget.seller);
-      await Printing.sharePdf(bytes: bytes, filename: 'AniHatid-Order-${widget.order.displayCode.replaceAll(RegExp(r'[^A-Za-z0-9-]'), '')}.pdf');
+      await Printing.sharePdf(bytes: bytes, filename: 'FTH-Order-${widget.order.displayCode.replaceAll(RegExp(r'[^A-Za-z0-9-]'), '')}.pdf');
     } catch (e) {
       messenger?.showSnackBar(const SnackBar(content: TrText('Couldn\'t create the order summary. Please try again.')));
     } finally {
@@ -79,7 +79,7 @@ class _OrderSummaryButtonState extends State<OrderSummaryButton> {
 
 /// One-page PDF order summary.
 Future<Uint8List> buildOrderSummaryPdf(BuyerOrder order, {String? title, String? seller}) async {
-  final doc = pw.Document(title: 'Order ${order.displayCode}', author: 'AniHatid');
+  final doc = pw.Document(title: 'Order ${order.displayCode}', author: 'FTH');
   // Plain "PHP": the built-in PDF font has no peso sign.
   final money = NumberFormat.currency(locale: 'en_US', symbol: 'PHP ', decimalDigits: 2);
   final dateFmt = DateFormat('MMM d, yyyy h:mm a');
@@ -108,7 +108,7 @@ Future<Uint8List> buildOrderSummaryPdf(BuyerOrder order, {String? title, String?
       build: (context) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.Text('AniHatid', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: orange)),
+          pw.Text('FTH', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: orange)),
           pw.Text('Order Summary', style: const pw.TextStyle(fontSize: 14)),
           pw.SizedBox(height: 16),
           row('Order', order.displayCode, bold: true),
@@ -142,7 +142,7 @@ Future<Uint8List> buildOrderSummaryPdf(BuyerOrder order, {String? title, String?
           if (total != null) row('Total', money.format(total), bold: true),
           pw.Spacer(),
           pw.Text(
-            'Generated ${dateFmt.format(DateTime.now())} from the AniHatid app. '
+            'Generated ${dateFmt.format(DateTime.now())} from the FTH app. '
             'Delivery fees, if any, are billed separately by the delivery company.',
             style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
           ),
@@ -162,7 +162,7 @@ Future<Uint8List> buildProofOfDeliveryPdf(
   String? seller,
   Uint8List? photo,
 }) async {
-  final doc = pw.Document(title: 'Proof of delivery ${order.displayCode}', author: 'AniHatid');
+  final doc = pw.Document(title: 'Proof of delivery ${order.displayCode}', author: 'FTH');
   final dateFmt = DateFormat('MMM d, yyyy h:mm a');
   const orange = PdfColor.fromInt(0xFFF57C00);
   final buyer = BuyerSession.businessName();
@@ -197,7 +197,7 @@ Future<Uint8List> buildProofOfDeliveryPdf(
       build: (context) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.Text('AniHatid', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: orange)),
+          pw.Text('FTH', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: orange)),
           pw.Text('Proof of Delivery', style: const pw.TextStyle(fontSize: 14)),
           pw.SizedBox(height: 16),
           row('Order', order.displayCode, bold: true),
@@ -221,7 +221,7 @@ Future<Uint8List> buildProofOfDeliveryPdf(
             ),
           pw.SizedBox(height: 12),
           pw.Text(
-            'Generated ${dateFmt.format(DateTime.now())} from the AniHatid app. '
+            'Generated ${dateFmt.format(DateTime.now())} from the FTH app. '
             'The photo and arrival time were recorded by the delivery company when the order arrived.',
             style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
           ),

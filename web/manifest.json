@@ -1,11 +1,11 @@
 {
-    "name": "AniHatid",
-    "short_name": "AniHatid",
+    "name": "FTH",
+    "short_name": "FTH",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#2E7D32",
     "theme_color": "#2E7D32",
-    "description": "AniHatid connects farmers, bulk buyers and logistics companies.",
+    "description": "FTH (Farm to Home) connects farmers, bulk buyers and logistics companies.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

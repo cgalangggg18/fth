@@ -32,7 +32,7 @@ class ApiConstants {
   // recognised by this endpoint, not by /api/verify-code/.
   static const String verifyBusinessCodeEndpoint = '/api/businesses/verify-code/';
 
-  // Asking the AniHatid team for a new mailed code. Both always answer 202.
+  // Asking the FTH team for a new mailed code. Both always answer 202.
   // Farmers send {phone_number, first_name, last_name, purpose}; buyers send
   // {username, password}.
   static const String farmerCodeRequestsEndpoint = '/api/farmers/code-requests/';

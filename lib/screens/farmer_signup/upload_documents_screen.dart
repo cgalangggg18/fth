@@ -104,7 +104,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                   backgroundColor: const Color(0xFF4CAF50),
                   foregroundColor: Colors.white,
                   minimumSize: const Size(double.infinity, 48),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
             ),

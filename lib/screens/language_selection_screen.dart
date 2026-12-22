@@ -5,7 +5,6 @@ import '../localization/app_localizations.dart';
 import '../providers/locale_provider.dart';
 import '../services/auth_service.dart';
 import 'user_type_selection_screen.dart';
-import '../widgets/anihatid_logo.dart';
 
 class LanguageSelectionScreen extends StatefulWidget {
   const LanguageSelectionScreen({super.key});
@@ -73,10 +72,7 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                 child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 24.0),
                   children: [
-                    const SizedBox(height: 20),
-                    // The AniHatid logo with its name and tagline.
-                    const Center(child: AniHatidLogo(size: 104, showName: true, showTagline: true)),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 32),
                     Text(
                       l10n.translate('welcome'),
                       textAlign: TextAlign.center,

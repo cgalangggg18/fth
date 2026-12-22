@@ -44,7 +44,7 @@ class _MapPinBannerState extends State<MapPinBanner> {
         builder: (ctx) => AlertDialog(
           title: const TrText('Add your map pin'),
           content: Text(context.trf(
-            'We couldn\'t find {place} in the Region III list. Call AniHatid and Staff will add the pin for you.',
+            'We couldn\'t find {place} in the Region III list. Call FTH and Staff will add the pin for you.',
             {'place': a.place},
           )),
           actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const TrText('OK'))],

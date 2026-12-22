@@ -296,29 +296,6 @@ class SheetEmptyState extends StatelessWidget {
   }
 }
 
-/// Small caps section heading in the farmer green.
-class SheetSectionTitle extends StatelessWidget {
-  final String text;
-  final Widget? trailing;
-
-  const SheetSectionTitle(this.text, {super.key, this.trailing});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            context.tr(text).toUpperCase(),
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: kSheetGreenDark, letterSpacing: 0.8),
-          ),
-        ),
-        ?trailing,
-      ],
-    );
-  }
-}
-
 /// White rounded card used by every tab.
 class SheetCard extends StatelessWidget {
   final Widget child;
@@ -333,7 +310,7 @@ class SheetCard extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade200),
       ),
       child: child,
@@ -383,4 +360,67 @@ class FormErrorBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A numbered step: a green circle (a check once filled in) and its name.
+class SheetStepHeader extends StatelessWidget {
+  final int number;
+  final String title;
+  final bool optional;
+  final bool done;
+
+  const SheetStepHeader(this.number, this.title, {super.key, this.optional = false, this.done = false});
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: done ? kSheetGreen : AppColors.surface,
+              border: Border.all(color: kSheetGreen, width: 2),
+            ),
+            child: done
+                ? const Icon(Icons.check, size: 16, color: Colors.white)
+                : Text('$number', style: const TextStyle(fontWeight: FontWeight.bold, color: kSheetGreenDark)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              children: [
+                // The number and the line show the order; no "Step" word.
+                TrText(
+                  title,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: kSheetGreenDark),
+                ),
+                if (optional)
+                  TrText('(optional)', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
+              ],
+            ),
+          ),
+        ],
+      );
+}
+
+/// The fields of a step, with a line down to the next step.
+class SheetStepBody extends StatelessWidget {
+  final List<Widget> children;
+  final bool last;
+
+  const SheetStepBody({super.key, required this.children, this.last = false});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(left: 13),
+        padding: EdgeInsets.fromLTRB(23, 10, 0, last ? 4 : 20),
+        decoration: BoxDecoration(
+          border: last ? null : Border(left: BorderSide(color: kSheetGreen.withValues(alpha: 0.35), width: 2)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      );
 }

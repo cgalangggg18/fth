@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import '../../localization/app_phrases.dart';
 import '../../services/ratings_service.dart';
 import 'rate_orders_screen.dart';
+import '../../widgets/app_header.dart';
 
 /// Profile > Ratings: my average, Orders I can still rate, Ratings of me
 /// (with "Ask for a review") and Ratings I gave (comments Staff did not show
@@ -125,18 +126,9 @@ class _MyRatingsScreenState extends State<MyRatingsScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        backgroundColor: AppColors.surface,
-        appBar: AppBar(
-          backgroundColor: AppColors.surface,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: () => Navigator.maybePop(context),
-          ),
-          titleSpacing: 0,
-          title: TrText('Ratings', style: TextStyle(color: accent, fontWeight: FontWeight.bold)),
+        backgroundColor: AppColors.page,
+        appBar: pageAppBar(
+          title: 'Ratings',
           bottom: TabBar(
             labelColor: accent,
             indicatorColor: accent,

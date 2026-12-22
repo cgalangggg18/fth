@@ -155,7 +155,7 @@ class AgriGrowApp extends StatelessWidget {
 
     return MaterialApp(
       navigatorKey: appNavigatorKey,
-      title: 'AniHatid',
+      title: 'FTH',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       locale: localeProvider.locale,
@@ -182,9 +182,13 @@ class AgriGrowApp extends StatelessWidget {
           data: mediaQuery.copyWith(
             textScaler: settingsProvider.textScalerFor(mediaQuery.textScaler),
           ),
-          child: RatingsDueListener(
-            navigatorKey: appNavigatorKey,
-            child: OfflineBar(child: child ?? const SizedBox.shrink()),
+          // The role's colours, for every page, sheet and dialog.
+          child: Theme(
+            data: AppTheme.forRole(Provider.of<UserProvider>(context).selectedRole),
+            child: RatingsDueListener(
+              navigatorKey: appNavigatorKey,
+              child: OfflineBar(child: child ?? const SizedBox.shrink()),
+            ),
           ),
         );
       },

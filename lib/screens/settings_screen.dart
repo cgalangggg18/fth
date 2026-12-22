@@ -4,6 +4,7 @@ import '../providers/locale_provider.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import 'buyer_dashboard/marketplace_widgets.dart' show BuyerColors;
+import '../widgets/app_header.dart';
 
 /// Settings & Accessibility: the Font Size picker with a live preview.
 /// Opened from the farmer, bulk buyer and logistics Profile tabs.
@@ -51,20 +52,9 @@ class SettingsScreen extends StatelessWidget {
     final lightBg = context.tint(_primary, _lightBg);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Settings & Accessibility',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+      appBar: pageAppBar(
+          title: 'Settings & Accessibility',
         ),
-        backgroundColor: context.surface,
-        foregroundColor: context.textPrimary,
-        elevation: 0.5,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 22),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => Navigator.maybePop(context),
-        ),
-      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20.0),
         child: Column(
@@ -126,27 +116,8 @@ class SettingsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
-            // --- RADIO SELECTION LIST ---
-            Container(
-              decoration: BoxDecoration(
-                color: context.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: context.borderColor),
-              ),
-              child: Column(
-                children: [
-                  for (final option in FontSizeOption.values) ...[
-                    if (option != FontSizeOption.values.first) const Divider(height: 1),
-                    _buildOptionTile(
-                      context,
-                      option: option,
-                      currentOption: currentOption,
-                      onSelect: () => settingsProvider.setFontSizeOption(option),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            // --- SLIDER ---
+            _buildFontSizeSlider(context, currentOption, settingsProvider.setFontSizeOption),
             const SizedBox(height: 24),
 
             // --- LIVE PREVIEW SECTION ---
@@ -245,7 +216,7 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  /// One language choice, styled like the Font Size choices below it.
+  /// One language choice.
   Widget _buildRadioTile(
     BuildContext context, {
     required String label,
@@ -294,49 +265,74 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildOptionTile(
-    BuildContext context, {
-    required FontSizeOption option,
-    required FontSizeOption currentOption,
-    required VoidCallback onSelect,
-  }) {
-    final isSelected = option == currentOption;
-    final percent = (option.scale * 100).round();
-    final selectedColor = context.isDark ? _primary : _dark;
-    return InkWell(
-      onTap: onSelect,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
-        child: Row(
-          children: [
-            Icon(
-              isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? _primary : Colors.grey,
-              size: 24,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                '${option.label} ($percent%)',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: isSelected ? selectedColor : context.textPrimary,
+  /// The Font Size as a line to slide, like a volume control: it stops at
+  /// each size and the whole app changes as it moves. The small and big A
+  /// also go one size down or up when tapped.
+  Widget _buildFontSizeSlider(BuildContext context, FontSizeOption current, ValueChanged<FontSizeOption> onChanged) {
+    const options = FontSizeOption.values;
+    final index = current.index;
+    String nameOf(FontSizeOption o) => '${o.label} (${(o.scale * 100).round()}%)';
+
+    Widget letter(double size, String tooltip, int target) {
+      final enabled = target >= 0 && target < options.length;
+      return IconButton(
+        tooltip: tooltip,
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        onPressed: enabled ? () => onChanged(options[target]) : null,
+        // The letters keep their size, so the line doesn't get shorter.
+        icon: Text(
+          'A',
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(fontSize: size, fontWeight: FontWeight.bold, color: enabled ? _dark : Colors.grey),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+      decoration: BoxDecoration(
+        color: context.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.borderColor),
+      ),
+      child: Column(
+        children: [
+          Text(
+            nameOf(current),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: _dark),
+          ),
+          Row(
+            children: [
+              letter(16, 'Smaller text', index - 1),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 6,
+                    activeTrackColor: _primary,
+                    inactiveTrackColor: _lightBg,
+                    thumbColor: _dark,
+                    overlayColor: _primary.withValues(alpha: 0.15),
+                    activeTickMarkColor: Colors.white,
+                    inactiveTickMarkColor: _primary,
+                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 13),
+                  ),
+                  child: Slider(
+                    value: index.toDouble(),
+                    max: (options.length - 1).toDouble(),
+                    divisions: options.length - 1,
+                    semanticFormatterCallback: (v) => nameOf(options[v.round()]),
+                    onChanged: (v) {
+                      final picked = options[v.round()];
+                      if (picked != current) onChanged(picked);
+                    },
+                  ),
                 ),
               ),
-            ),
-            // "Aa" drawn at this option's size, so the choices are easy to compare.
-            Text(
-              'Aa',
-              style: TextStyle(
-                fontSize: 18 * option.scale,
-                fontWeight: FontWeight.bold,
-                color: isSelected ? selectedColor : context.textSecondary,
-              ),
-            ),
-          ],
-        ),
+              letter(28, 'Bigger text', index + 1),
+            ],
+          ),
+        ],
       ),
     );
   }

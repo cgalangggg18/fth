@@ -18,7 +18,6 @@ import 'logistics_dashboard/logistics_dashboard_screen.dart';
 import 'forgot_password_screen.dart';
 import '../services/auth_service.dart';
 import '../services/registration_service.dart';
-import '../widgets/anihatid_logo.dart';
 
 class AuthenticationScreen extends StatefulWidget {
   const AuthenticationScreen({super.key});
@@ -223,10 +222,10 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     if (result.failure == AuthFailure.forbidden && userProvider.selectedRole == UserRole.logistics) {
       // The server gives the same answer for "not verified yet" and "not a
       // logistics account". A new account is verified with the code the
-      // AniHatid team mails after reviewing it.
+      // FTH team mails after reviewing it.
       final choice = await _showChoiceDialog(
         title: 'Account not verified yet',
-        message: 'New logistics accounts can log in after they are verified. When the AniHatid team has '
+        message: 'New logistics accounts can log in after they are verified. When the FTH team has '
             'reviewed your registration, they mail you an 8-character verification code. '
             'Enter it now, or request a new one.\n\nIf this is not a logistics account, choose your role again.',
         firstChoice: 'Enter my code',
@@ -490,10 +489,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 24.0),
                     child: Column(
                       children: [
-                        const SizedBox(height: 20),
-                        // The AniHatid logo in the chosen role's colours.
-                        AniHatidLogo(size: 110, role: userProvider.selectedRole),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 40),
                         Text(
                           l10n.translate('welcome_caps'),
                           textAlign: TextAlign.center,

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import '../../localization/app_phrases.dart';
 import '../../services/auth_service.dart';
 import '../../services/ratings_service.dart';
+import '../../widgets/app_header.dart';
 
 /// The signed-in role's colour: Farmer green, Buyer orange, Logistics blue.
 Color ratingAccent() {
@@ -232,21 +233,10 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
         if (didPop && widget.due) RatingsDue.later(_orders.map((o) => o.orderId));
       },
       child: Scaffold(
-        backgroundColor: AppColors.surface,
-        appBar: AppBar(
-          backgroundColor: AppColors.surface,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: () => widget.due ? _later() : Navigator.maybePop(context),
-          ),
-          titleSpacing: 0,
-          title: TrText(
-            widget.due ? 'Rate your Completed Orders' : 'Rate this Order',
-            style: TextStyle(color: accent, fontSize: 16, fontWeight: FontWeight.bold),
-          ),
+        backgroundColor: AppColors.page,
+        appBar: pageAppBar(
+          title: widget.due ? 'Rate your Completed Orders' : 'Rate this Order',
+          onBack: widget.due ? _later : null,
         ),
         body: SafeArea(
           child: _orders.isEmpty
@@ -263,7 +253,7 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: TrText(
-                          'Rate the people on your Completed Orders, or skip them, to keep using AniHatid. '
+                          'Rate the people on your Completed Orders, or skip them, to keep using FTH. '
                           'Ratings help everyone find people they can trust.',
                           style: TextStyle(color: AppColors.textMuted, height: 1.35),
                         ),
@@ -319,7 +309,7 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade300),
       ),
       child: Column(
@@ -433,9 +423,9 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
                     hintText: context.tr('Comment (optional)'),
                     counterText: '',
                     isDense: true,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: accent, width: 1.6),
                     ),
                   ),
@@ -451,7 +441,7 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Row(children: [
-                  const Icon(Icons.check_circle_outline, size: 15, color: Color(0xFF2E7D32)),
+                  Icon(Icons.check_circle_outline, size: 15, color: ratingAccent()),
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(

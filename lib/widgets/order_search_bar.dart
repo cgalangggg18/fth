@@ -69,7 +69,7 @@ class OrderSearchBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(12),
       borderSide: BorderSide(color: Colors.grey.shade300),
     );
     final range = dates;
@@ -121,7 +121,7 @@ class OrderSearchBar extends StatelessWidget {
                 style: IconButton.styleFrom(
                   backgroundColor: range == null ? AppColors.surface : accent.withValues(alpha: 0.12),
                   side: BorderSide(color: range == null ? Colors.grey.shade300 : accent),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 icon: Icon(Icons.calendar_month_outlined, color: accent),
               ),

@@ -52,7 +52,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
 
     setState(() => _isSubmitting = true);
 
-    // No SMS code is sent: the AniHatid team reviews the registration and mails
+    // No SMS code is sent: the FTH team reviews the registration and mails
     // the verification code.
     bool success = await RegistrationService.submitRegistration(
       role: 'Farmer',
@@ -102,7 +102,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF4CAF50),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     onPressed: () {
                       Navigator.pop(dialogContext);

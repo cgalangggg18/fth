@@ -6,6 +6,7 @@ import '../../services/crop_service.dart';
 import 'buyer_messages.dart';
 import 'marketplace_widgets.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/app_header.dart';
 
 /// Farmers the bulk buyer blocked.
 ///
@@ -49,7 +50,7 @@ class BlockedFarmers {
   static List<ChatConversation> blockedConversations() =>
       [for (final c in _inbox.conversations) if (c.blockedByMe && c.participant.userId != null) c];
 
-  /// Asks to confirm (with an optional reason for the AniHatid team), then
+  /// Asks to confirm (with an optional reason for the FTH team), then
   /// blocks [farmerId]. Returns true when blocked. The message after it has
   /// an Unblock button to undo it right away.
   static Future<bool> confirmAndBlock(BuildContext context, {required String farmerId, String? farmerName}) async {
@@ -113,7 +114,7 @@ class BlockedFarmers {
     return null;
   }
 
-  /// Asks for a reason, then reports [farmerId] to the AniHatid team.
+  /// Asks for a reason, then reports [farmerId] to the FTH team.
   static Future<void> report(BuildContext context, {required String farmerId, String? farmerName}) async {
     final name = (farmerName == null || farmerName.trim().isEmpty) ? 'this farmer' : farmerName.trim();
     final reason = await showDialog<String>(context: context, builder: (_) => _ReportFarmerDialog(name: name));
@@ -122,7 +123,7 @@ class BlockedFarmers {
     try {
       final conversation = await _service.startConversation(farmerId);
       await _service.report(conversation.id, reason);
-      messenger?.showSnackBar(const SnackBar(content: TrText('Report sent. The AniHatid team will review it.')));
+      messenger?.showSnackBar(const SnackBar(content: TrText('Report sent. The FTH team will review it.')));
     } on ConversationException catch (e) {
       messenger?.showSnackBar(SnackBar(content: TrText(e.message)));
     }
@@ -171,7 +172,7 @@ class FarmerSafetyMenu extends StatelessWidget {
             value: 'unblock',
             child: ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.lock_open_outlined, color: Colors.green),
+              leading: Icon(Icons.lock_open_outlined, color: BuyerColors.orange),
               title: TrText('Unblock farmer'),
             ),
           )
@@ -282,13 +283,9 @@ class _BlockedFarmersScreenState extends State<BlockedFarmersScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.pale(BuyerColors.cream),
-      appBar: AppBar(
-        title: const TrText('Blocked farmers'),
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.text,
-        surfaceTintColor: AppColors.surface,
-        elevation: 0,
-      ),
+      appBar: pageAppBar(
+          title: 'Blocked farmers',
+        ),
       body: ListenableBuilder(
         listenable: BuyerMessagesController.instance,
         builder: (context, _) {
@@ -340,7 +337,7 @@ class _BlockedFarmersScreenState extends State<BlockedFarmersScreen> {
 }
 
 
-/// "Block (name)?" with an optional reason box (sent to the AniHatid team
+/// "Block (name)?" with an optional reason box (sent to the FTH team
 /// with the block). Pops the reason ('' for none), or null to cancel.
 class _BlockFarmerDialog extends StatefulWidget {
   final String name;
@@ -381,8 +378,8 @@ class _BlockFarmerDialogState extends State<_BlockFarmerDialog> {
               textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
                 labelText: context.tr('Why are you blocking? (optional)'),
-                helperText: context.tr('Sent to the AniHatid team with the block.'),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                helperText: context.tr('Sent to the FTH team with the block.'),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ],

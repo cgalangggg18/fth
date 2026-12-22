@@ -7,6 +7,7 @@ import '../../utils/number_input.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/order_filter_chip.dart';
 
 /// Which listings the Browse chips show (harvest window): all, On sale
 /// (ready now), Pre-orders harvesting within the next 7 days, or all
@@ -356,30 +357,8 @@ class BestPriceBadge extends StatelessWidget {
   const BestPriceBadge({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: BuyerColors.verified,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.local_offer, size: 12, color: Colors.white),
-          SizedBox(width: 4),
-          Flexible(
-            child: TrText(
-              'Best price',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const CropTag(icon: Icons.local_offer, text: 'Best price', background: BuyerColors.verified);
 }
 
 /// Chip row under the search box: All / On sale / Pre-order (with counts)
@@ -425,7 +404,7 @@ class BrowseControls extends StatelessWidget {
                   for (final SaleFilter bucket in SaleFilter.values)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: _bucketChip(bucket),
+                      child: _bucketChip(context, bucket),
                     ),
                 ],
               ),
@@ -443,37 +422,19 @@ class BrowseControls extends StatelessWidget {
     );
   }
 
-  Widget _bucketChip(SaleFilter bucket) {
+  Widget _bucketChip(BuildContext context, SaleFilter bucket) {
     final bool selected = filters.sale == bucket;
     final String label =
         enabled ? '${bucket.label} (${filters.countFor(bucket, listings, query: query)})' : bucket.label;
-    return ChoiceChip(
-      label: TrText(label, maxLines: 1),
+    return OrderFilterChip(
+      label: context.tr(label),
       selected: selected,
-      onSelected: enabled ? (_) => onChanged(filters.copyWith(sale: bucket)) : null,
-      avatar: _bucketIcon(bucket, selected),
-      selectedColor: BuyerColors.orange,
-      backgroundColor: AppColors.pale(Colors.grey.shade100),
-      showCheckmark: false,
-      labelStyle: TextStyle(
-        color: selected ? Colors.white : AppColors.text,
-        fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-        fontSize: 12,
-      ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      onSelected: () {
+        if (enabled) onChanged(filters.copyWith(sale: bucket));
+      },
+      color: BuyerColors.dark,
+      light: BuyerColors.cream,
     );
-  }
-
-  Widget? _bucketIcon(SaleFilter bucket, bool selected) {
-    // The same icons as the On sale / Pre-order badges on the cards.
-    final IconData? icon = switch (bucket) {
-      SaleFilter.all => null,
-      SaleFilter.onSale => Icons.check_circle,
-      SaleFilter.thisWeek => Icons.event_available,
-      SaleFilter.preOrder => Icons.schedule,
-    };
-    if (icon == null) return null;
-    return Icon(icon, size: 16, color: selected ? Colors.white : BuyerColors.orange);
   }
 
   Future<void> _openSheet(BuildContext context) async {
@@ -506,7 +467,7 @@ class _FiltersButton extends StatelessWidget {
           side: BorderSide(color: active ? BuyerColors.orange : Colors.grey[300]!),
           padding: EdgeInsets.symmetric(horizontal: largeText ? 8 : 12, vertical: 8),
           minimumSize: const Size(0, 36),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape: const StadiumBorder(),
         ),
         child: _content(active, largeText),
       ),
@@ -528,7 +489,7 @@ class _FiltersButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
             decoration: BoxDecoration(
               color: BuyerColors.orange,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(20),
             ),
             child: TrText(
               '$activeCount',
@@ -555,7 +516,7 @@ Future<BrowseFilters?> showBrowseFilterSheet(
     useSafeArea: true,
     backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (BuildContext sheetContext) => DraggableScrollableSheet(
       expand: false,

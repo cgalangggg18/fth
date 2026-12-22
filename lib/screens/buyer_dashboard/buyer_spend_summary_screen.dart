@@ -10,6 +10,8 @@ import 'buy_again.dart' show buyerOrderNames;
 import 'crop_watchlist.dart';
 import 'marketplace_widgets.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/more_info.dart';
+import '../../widgets/app_header.dart';
 
 /// Profile → Spend summary & watchlist:
 /// * this month's procurement (total spend, total kg, top crops), from the
@@ -39,13 +41,9 @@ class _BuyerSpendSummaryScreenState extends State<BuyerSpendSummaryScreen> {
     final orders = context.watch<OrderProvider>();
     return Scaffold(
       backgroundColor: AppColors.pale(BuyerColors.cream),
-      appBar: AppBar(
-        title: const TrText('Spend summary & watchlist'),
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.text,
-        surfaceTintColor: AppColors.surface,
-        elevation: 0,
-      ),
+      appBar: pageAppBar(
+          title: 'Spend summary & watchlist',
+        ),
       body: RefreshIndicator(
         color: BuyerColors.orange,
         onRefresh: orders.refresh,
@@ -244,7 +242,7 @@ class _WatchlistCard extends StatelessWidget {
         final names = CropWatchlist.instance.names;
         return Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -262,10 +260,14 @@ class _WatchlistCard extends StatelessWidget {
                   ),
                 ],
               ),
-              TrText(
-                'You get an alert in the bell when a new On sale or Pre-order listing of a watched crop appears '
-                '(checked whenever the marketplace loads).',
-                style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
+              const MoreInfo(
+                summary: 'How watching a crop works',
+                boxed: false,
+                color: BuyerColors.orange,
+                details: [
+                  'You get an alert in the bell when a new On sale or Pre-order listing of a watched crop appears '
+                      '(checked whenever the marketplace loads).',
+                ],
               ),
               const SizedBox(height: 10),
               if (names.isEmpty)

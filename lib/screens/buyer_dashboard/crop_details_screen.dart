@@ -20,6 +20,7 @@ import 'listing_names.dart';
 import 'marketplace_widgets.dart';
 import 'price_comparison.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/drop_section.dart';
 
 class CropDetailsScreen extends StatelessWidget {
   final CropData crop;
@@ -132,7 +133,7 @@ class CropDetailsScreen extends StatelessWidget {
                       height: 20,
                       decoration: BoxDecoration(
                         color: AppColors.surface,
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                       ),
                     ),
                   ),
@@ -144,7 +145,10 @@ class CropDetailsScreen extends StatelessWidget {
             child: SizedBox(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
-                child: Column(
+                // The sections are dropdowns; one is open at a time.
+                child: DropGroup(
+                  initiallyOpen: 'Product details',
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _Header(crop: crop, status: status, inCartKg: inCartKg),
@@ -185,6 +189,7 @@ class CropDetailsScreen extends StatelessWidget {
                     ],
                   ],
                 ),
+                ),
               ),
             ),
           ),
@@ -214,7 +219,7 @@ class _Header extends StatelessWidget {
     if (!crop.hasAvailableKg) {
       stockText = 'Stock not set';
     } else if (crop.availableKg <= 0) {
-      stockText = 'Sold out';
+      stockText = CartProvider.noKgLabel(crop);
     } else {
       stockText = BuyerFormat.stock(crop.availableKg, preorder: crop.isPreorder);
     }
@@ -758,7 +763,7 @@ class _TimelineRow extends StatelessWidget {
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
                           child: TrText('NOW', style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.bold)),
                         ),
                       ],
@@ -942,7 +947,7 @@ class _ProductCard extends StatelessWidget {
     if (!crop.hasAvailableKg) {
       availableText = 'Not set';
     } else if (crop.availableKg <= 0) {
-      availableText = 'Sold out';
+      availableText = CartProvider.noKgLabel(crop);
     } else {
       availableText = BuyerFormat.kg(crop.availableKg);
     }
@@ -1043,6 +1048,7 @@ class _DeliveryCard extends StatelessWidget {
     return _Card(
       title: 'Estimated delivery',
       icon: Icons.local_shipping_outlined,
+      summary: estimate?.label ?? 'After the harvest',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1074,49 +1080,22 @@ class _Card extends StatelessWidget {
   final String title;
   final IconData icon;
   final Widget? trailing;
+
+  /// A few words shown while closed.
+  final String? summary;
   final Widget child;
-  const _Card({required this.title, required this.icon, required this.child, this.trailing});
+  const _Card({required this.title, required this.icon, required this.child, this.trailing, this.summary});
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFEDEEF0)),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 8, offset: const Offset(0, 2))],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 19, color: BuyerColors.orange),
-              const SizedBox(width: 8),
-              // Wrap: with very large text the trailing badge moves under
-              // the title instead of overflowing.
-              Expanded(
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    TrText(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    if (trailing != null) FittedBox(fit: BoxFit.scaleDown, child: trailing),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => DropSection(
+        icon: icon,
+        title: title,
+        summary: summary,
+        trailing: trailing,
+        color: BuyerColors.orange,
+        margin: EdgeInsets.zero,
+        child: SizedBox(width: double.infinity, child: child),
+      );
 }
 
 class _DetailRow extends StatelessWidget {
@@ -1191,7 +1170,7 @@ class _OrderBar extends StatelessWidget {
                 disabledBackgroundColor: Colors.grey[300],
                 elevation: 0,
                 minimumSize: const Size(double.infinity, 52),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               child: TrText(
                 unavailable != null

@@ -4,13 +4,17 @@ import 'package:intl/intl.dart' show DateFormat;
 import '../localization/app_phrases.dart';
 import '../services/crop_service.dart';
 import '../services/farmer_insights_service.dart';
+import 'drop_section.dart' show DropArrow;
 
 /// Picks a crop type from the server's list (128 in Region III): a search
 /// box and one group per Produce Category ("Fruit", "Vegetable", …, as Staff
 /// name them). A crop type this Farmer proposed and Staff have not decided
 /// shows "Waiting for Staff" and can't be picked for a Listing.
 ///
-/// Returns the chosen name, or [otherValue] for "Other (type your crop)".
+/// "Can't find your crop?" stays in view under the list, with the two ways to
+/// add one: type it and list it now, or request it from Staff.
+///
+/// Returns the chosen name, or [otherValue] for "Type my crop".
 Future<String?> showCropTypePicker(
   BuildContext context, {
   required List<String> types,
@@ -22,7 +26,7 @@ Future<String?> showCropTypePicker(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     builder: (_) => _CropTypePicker(types: types, otherValue: otherValue, accent: accent, onProposed: onProposed),
   );
 }
@@ -32,7 +36,7 @@ class _CropTypePicker extends StatefulWidget {
   final String otherValue;
   final Color accent;
 
-  /// Set to offer "Propose a new crop type" (capstone ticket 43); called
+  /// Set to offer "Request a new crop" (capstone ticket 43); called
   /// once a proposal was sent, so the list can be loaded again.
   final VoidCallback? onProposed;
 
@@ -44,6 +48,9 @@ class _CropTypePicker extends StatefulWidget {
 
 class _CropTypePickerState extends State<_CropTypePicker> {
   final _search = TextEditingController();
+
+  /// "Can't find your crop?" is open.
+  bool _addOpen = false;
 
   @override
   void dispose() {
@@ -102,7 +109,9 @@ class _CropTypePickerState extends State<_CropTypePicker> {
               child: TextField(
                 controller: _search,
                 autofocus: false,
-                onChanged: (_) => setState(() {}),
+                // Closed while typing: the keyboard needs the room.
+                onTap: () => setState(() => _addOpen = false),
+                onChanged: (_) => setState(() => _addOpen = false),
                 decoration: InputDecoration(
                   hintText: context.tr('Search crops, e.g. tomato'),
                   prefixIcon: const Icon(Icons.search),
@@ -128,95 +137,79 @@ class _CropTypePickerState extends State<_CropTypePicker> {
                     ),
                     for (final name in entry.value) _tile(name),
                   ],
-                  if (groups.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: TrText('No crop type matches. Choose "Other" and type your crop.', textAlign: TextAlign.center),
+                  // Nothing found: the two choices show right here.
+                  if (groups.isEmpty) ...[
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(24, 20, 24, 8),
+                      child: TrText('No crop matches your search. You can add it:', textAlign: TextAlign.center),
                     ),
-                  const Divider(),
-                  if (widget.onProposed != null)
-                    ListTile(
-                      leading: Icon(Icons.add_circle_outline, color: widget.accent),
-                      title: TrText('Propose a new crop type', style: TextStyle(fontWeight: FontWeight.w600, color: widget.accent)),
-                      subtitle: const TrText('AniHatid Staff check it first. You can list it once they approve it.'),
-                      onTap: _propose,
-                    ),
-                  ListTile(
-                    leading: Icon(Icons.edit_outlined, color: widget.accent),
-                    title: TrText('Other (type your crop)', style: TextStyle(fontWeight: FontWeight.w600, color: widget.accent)),
-                    onTap: () => Navigator.pop(context, widget.otherValue),
-                  ),
-                  const SizedBox(height: 16),
+                    ..._addChoices(),
+                  ],
+                  const SizedBox(height: 8),
                 ],
               ),
             ),
+            if (groups.isNotEmpty) _cantFind(),
           ],
         ),
       ),
     );
   }
 
-  /// The Produce Categories of the crop types already loaded (key -> name).
-  Map<String, String> get _categories {
-    final out = <String, String>{};
-    for (final info in CropService.cropTypeInfo.values) {
-      final key = info.category;
-      if (key != null) out[key] = info.categoryName ?? key;
-    }
-    return out;
-  }
-
-  Future<void> _propose() async {
-    final categories = _categories;
-    if (categories.isEmpty) return;
-    final name = TextEditingController(text: _search.text.trim());
-    String category = categories.keys.first;
-    final sent = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const TrText('Propose a new crop type'),
-          content: Column(
+  /// Always in view under the list, so nobody has to scroll past every crop.
+  Widget _cantFind() => Material(
+        color: AppColors.surface,
+        child: SafeArea(
+          top: false,
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(
-                controller: name,
-                maxLength: 60,
-                decoration: InputDecoration(labelText: context.tr('Crop name'), border: const OutlineInputBorder()),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.help_outline, color: widget.accent),
+                title: TrText(
+                  "Can't find your crop?",
+                  style: TextStyle(fontWeight: FontWeight.bold, color: widget.accent),
+                ),
+                trailing: DropArrow(open: _addOpen, color: widget.accent),
+                onTap: () {
+                  FocusScope.of(context).unfocus();
+                  setState(() => _addOpen = !_addOpen);
+                },
               ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: category,
-                decoration: InputDecoration(labelText: context.tr('Category'), border: const OutlineInputBorder()),
-                items: [
-                  for (final e in categories.entries) DropdownMenuItem(value: e.key, child: TrText(e.value)),
-                ],
-                onChanged: (v) => setLocal(() => category = v ?? category),
-              ),
+              if (_addOpen) ..._addChoices(),
             ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: widget.accent),
-              onPressed: () {
-                if (name.text.trim().isNotEmpty) Navigator.pop(ctx, true);
-              },
-              child: const TrText('Send to Staff'),
-            ),
-          ],
         ),
-      ),
-    );
-    if (sent != true || !mounted) return;
-    final result = await FarmerInsightsService.propose(name.text, category);
+      );
+
+  List<Widget> _addChoices() => [
+        ListTile(
+          leading: Icon(Icons.edit_outlined, color: widget.accent),
+          title: const TrText('Type my crop', style: TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: const TrText('List it now under the name you type.'),
+          onTap: () => Navigator.pop(context, widget.otherValue),
+        ),
+        if (widget.onProposed != null)
+          ListTile(
+            leading: Icon(Icons.add_circle_outline, color: widget.accent),
+            title: const TrText('Request a new crop', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: const TrText('FTH Staff check it first. You can list it once they approve it.'),
+            onTap: _propose,
+          ),
+      ];
+
+  Future<void> _propose() async {
+    final asked = await requestNewCrop(context, accent: widget.accent, initialName: _search.text.trim());
+    if (asked == null) return;
+    final result = asked.outcome;
     if (!mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (result.proposal != null) {
       widget.onProposed?.call();
       Navigator.pop(context);
       messenger?.showSnackBar(SnackBar(
-        content: Text(context.trf('{crop} was sent to Staff. You can list it once they approve it.', {'crop': name.text.trim()})),
+        content: Text(context.trf('{crop} was sent to Staff. You can list it once they approve it.', {'crop': asked.name})),
       ));
       return;
     }
@@ -226,7 +219,7 @@ class _CropTypePickerState extends State<_CropTypePicker> {
       messenger?.showSnackBar(SnackBar(content: Text(result.error ?? context.trf('{crop} is already a crop type: use it.', {'crop': existing}))));
       return;
     }
-    messenger?.showSnackBar(SnackBar(content: TrText(result.error ?? 'Couldn\'t send your proposal.')));
+    messenger?.showSnackBar(SnackBar(content: TrText(result.error ?? 'Couldn\'t send your request.')));
   }
 
   Widget _tile(String name) {
@@ -237,7 +230,7 @@ class _CropTypePickerState extends State<_CropTypePicker> {
       trailing: waiting
           ? Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(20)),
               child: TrText('Waiting for Staff', style: TextStyle(fontSize: 12, color: Colors.orange.shade900)),
             )
           : null,
@@ -247,9 +240,74 @@ class _CropTypePickerState extends State<_CropTypePicker> {
   }
 }
 
+/// The "Request a new crop" form: the crop's name and category, sent to
+/// Staff. Null when the farmer cancels.
+Future<({String name, ProposalOutcome outcome})?> requestNewCrop(
+  BuildContext context, {
+  required Color accent,
+  String initialName = '',
+}) async {
+  // The Produce Categories of the crop types already loaded (key -> name).
+  final categories = <String, String>{
+    for (final info in CropService.cropTypeInfo.values)
+      if (info.category != null) info.category!: info.categoryName ?? info.category!,
+  };
+  if (categories.isEmpty) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: TrText('Couldn\'t load the crop categories. Please try again.')),
+    );
+    return null;
+  }
+  var name = initialName;
+  String? category;
+  final send = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) => AlertDialog(
+        title: const TrText('Request a new crop'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 6),
+              TextFormField(
+                initialValue: initialName,
+                maxLength: 60,
+                decoration: InputDecoration(labelText: context.tr('Crop name'), hintText: context.tr('e.g. Dragon fruit')),
+                onChanged: (v) => setLocal(() => name = v),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: category,
+                isExpanded: true,
+                decoration: InputDecoration(labelText: context.tr('Category')),
+                items: [
+                  for (final e in categories.entries) DropdownMenuItem(value: e.key, child: TrText(e.value)),
+                ],
+                onChanged: (v) => setLocal(() => category = v),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: accent),
+            onPressed: name.trim().isEmpty || category == null ? null : () => Navigator.pop(ctx, true),
+            child: const TrText('Send to Staff'),
+          ),
+        ],
+      ),
+    ),
+  );
+  final chosen = category;
+  if (send != true || chosen == null) return null;
+  return (name: name.trim(), outcome: await FarmerInsightsService.propose(name, chosen));
+}
+
 /// "Reference price: ₱40.00–55.00/kg · Balintawak Market · DA Bantay Presyo,
 /// Dec 18": shown with its date and source, and always as a reference, not a
-/// set price (AniHatid does not set prices).
+/// set price (FTH does not set prices).
 class ReferencePriceNote extends StatelessWidget {
   final ReferencePrice? price;
 

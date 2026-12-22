@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../widgets/crop_type_picker.dart' show ReferencePriceNote;
+import '../../widgets/drop_section.dart';
 import 'package:farmm/theme/app_theme.dart';
 
 import '../../models/opex_item.dart';
@@ -9,8 +10,9 @@ import 'crop_sheet_common.dart';
 import 'form_back_guard.dart';
 import '../../localization/app_phrases.dart';
 
-/// "Pricing" tab of the crop detail sheet: suggested price, markup, a profit
-/// estimate and the expense list for one listing.
+/// "Pricing" section of the crop detail sheet, step by step: the expenses,
+/// the expected harvest (cost per kg), the profit per kg, and last the
+/// suggested price they add up to, with a profit estimate.
 class ListingPricingSection extends StatefulWidget {
   final String listingId;
   final double currentPricePerKg;
@@ -299,59 +301,128 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
-          const SheetSectionTitle('Suggested price'),
-          const SizedBox(height: 10),
-          _buildPricingCard(),
-          // Staff's market price for this crop type, beside the suggestion.
-          if (_pricing?.referencePrice != null) ...[
-            const SizedBox(height: 10),
-            ReferencePriceNote(price: _pricing!.referencePrice),
-          ],
-          if (_pricing != null) ...[
-            const SizedBox(height: 20),
-            const SheetSectionTitle('Profit estimate'),
-            const SizedBox(height: 10),
-            _buildProfitCard(_pricing!),
-          ],
-          const SizedBox(height: 20),
-          SheetSectionTitle(
-            _expenses == null || _expenses!.isEmpty ? 'Expenses' : 'Expenses (${_expenses!.length})',
-            trailing: TextButton.icon(
-              onPressed: () => _openExpenseForm(),
-              icon: const Icon(Icons.add, size: 18, color: kSheetGreenDark),
-              label: const TrText('ADD', style: TextStyle(fontWeight: FontWeight.bold, color: kSheetGreenDark)),
-            ),
-          ),
-          const SizedBox(height: 6),
-          _buildExpenses(),
+          SheetStepHeader(1, 'Your expenses', done: _expenses?.isNotEmpty ?? false),
+          SheetStepBody(children: [_buildExpenses()]),
+          ..._pricingSteps(),
         ],
       ),
     );
   }
 
-  Widget _buildPricingCard() {
+  /// Steps 2 to 4, or their loading / error state.
+  List<Widget> _pricingSteps() {
     final pricing = _pricing;
     if (pricing == null) {
-      if (_loadingPricing) {
-        return const SheetCard(
-          child: Center(
-            child: Padding(
-              padding: EdgeInsets.all(12),
-              child: CircularProgressIndicator(color: kSheetGreen),
+      return [
+        if (_loadingPricing)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: CircularProgressIndicator(color: kSheetGreen)),
+          )
+        else
+          SheetErrorState(message: _pricingError ?? 'Couldn\'t load pricing.', onRetry: _loadPricing, compact: true),
+      ];
+    }
+    final costs = pricing.totalExpenses ?? 0;
+    final kg = pricing.expectedQuantityKg ?? 0;
+    final costPerKg = costs > 0 && kg > 0 ? costs / kg : null;
+    final markup = pricing.markupPerKg;
+
+    return [
+      SheetStepHeader(2, 'Expected harvest', done: kg > 0),
+      SheetStepBody(
+        children: [
+          SheetCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _infoRow(
+                  'Expected harvest',
+                  kg > 0 ? formatKg(kg) : 'Not set',
+                  hint: kg > 0 ? null : 'Set it in the Calendar tab',
+                ),
+                if (costPerKg != null)
+                  _infoRow('Cost per kg', formatPeso(costPerKg), hint: '${formatPeso(costs)} ÷ ${formatKg(kg)}'),
+              ],
             ),
           ),
-        );
-      }
-      return SheetErrorState(
-        message: _pricingError ?? 'Couldn\'t load pricing.',
-        onRetry: _loadPricing,
-        compact: true,
-      );
-    }
+        ],
+      ),
+      SheetStepHeader(3, 'Your profit per kg', done: markup > 0),
+      SheetStepBody(
+        children: [
+          SheetCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${formatPeso(markup)} / kg',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _loadingPricing ? null : _editMarkup,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: TrText(markup > 0 ? 'Edit' : 'Add profit', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kSheetGreenDark,
+                        side: const BorderSide(color: kSheetGreen),
+                      ),
+                    ),
+                  ],
+                ),
+                if (markup <= 0) ...[
+                  const SizedBox(height: 6),
+                  _warning('No profit added yet. The suggested price only covers your costs.'),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+      SheetStepHeader(4, 'Suggested price', done: pricing.suggestedPricePerKg != null),
+      SheetStepBody(
+        last: true,
+        children: [
+          _buildSuggestedCard(pricing, costPerKg),
+          // Staff's market price for this crop type, beside the suggestion.
+          if (pricing.referencePrice != null) ...[
+            const SizedBox(height: 10),
+            ReferencePriceNote(price: pricing.referencePrice),
+          ],
+          const SizedBox(height: 12),
+          _buildProfit(pricing),
+        ],
+      ),
+    ];
+  }
 
+  Widget _warning(String text, {Map<String, Object?>? values}) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.info_outline, size: 16, color: Color(0xFFE65100)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TrText(
+              text,
+              values: values,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
+            ),
+          ),
+        ],
+      );
+
+  /// Cost + profit = the suggested price, next to the current one.
+  Widget _buildSuggestedCard(ListingPricing pricing, double? costPerKg) {
     final suggested = pricing.suggestedPricePerKg;
     final current = widget.currentPricePerKg;
     final matches = suggested != null && (suggested - current).abs() < 0.005;
+    // Show the sum only when it really gives the server's figure.
+    final addsUp =
+        suggested != null && costPerKg != null && (costPerKg + pricing.markupPerKg - suggested).abs() < 0.02;
 
     return SheetCard(
       child: Column(
@@ -368,39 +439,22 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
             ),
             const SizedBox(height: 8),
           ],
-          _infoRow('Your current price', '${formatPeso(current)} / kg'),
-          _infoRow(
-            'Total expenses',
-            pricing.totalExpenses == null ? 'None recorded' : formatPeso(pricing.totalExpenses!),
-          ),
-          _infoRow(
-            'Expected harvest',
-            pricing.expectedQuantityKg == null ? 'Not set' : formatKg(pricing.expectedQuantityKg!),
-            hint: pricing.expectedQuantityKg == null ? 'Set it in the Calendar tab' : null,
-          ),
-          Row(
-            children: [
-              Expanded(child: _infoRow('Your profit per kg (markup)', formatPeso(pricing.markupPerKg))),
-              IconButton(
-                tooltip: 'Edit profit per kg',
-                icon: const Icon(Icons.edit_outlined, size: 18, color: kSheetGreenDark),
-                onPressed: _loadingPricing ? null : _editMarkup,
-              ),
-            ],
-          ),
-          const Divider(height: 20),
           if (suggested != null) ...[
-            const TrText('SUGGESTED PRICE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
-            const SizedBox(height: 2),
-            TrText(
+            if (addsUp) ...[
+              _infoRow('Cost per kg', formatPeso(costPerKg)),
+              _infoRow('Your profit per kg', '+ ${formatPeso(pricing.markupPerKg)}'),
+              const Divider(height: 16),
+            ],
+            Text(
               '${formatPeso(suggested)} / kg',
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: kSheetGreenDark),
+              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: kSheetGreenDark),
             ),
             const SizedBox(height: 4),
-            TrText(
-              'Calculated from your expenses, expected harvest and profit per kg (markup).',
-              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
-            ),
+            _infoRow('Your current price', '${formatPeso(current)} / kg'),
+            if (!matches && suggested < current) ...[
+              const SizedBox(height: 4),
+              _warning('This is lower than your current price.'),
+            ],
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
@@ -422,20 +476,11 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
                 ),
               ),
             ),
-          ] else
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.lightbulb_outline, size: 18, color: AppColors.ink(Colors.orange.shade700)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TrText(
-                    pricing.unavailableExplanation ?? 'A suggested price is not available yet.',
-                    style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade800)),
-                  ),
-                ),
-              ],
-            ),
+          ] else ...[
+            _infoRow('Your current price', '${formatPeso(current)} / kg'),
+            const SizedBox(height: 6),
+            _warning(pricing.unavailableExplanation ?? 'A suggested price is not available yet.'),
+          ],
         ],
       ),
     );
@@ -462,7 +507,8 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
     );
   }
 
-  Widget _buildProfitCard(ListingPricing pricing) {
+  /// What the farmer would earn at the current price, as a dropdown.
+  Widget _buildProfit(ListingPricing pricing) {
     final price = widget.currentPricePerKg;
     final expectedKg = pricing.expectedQuantityKg;
     final stockKg = widget.availableStockKg;
@@ -486,7 +532,12 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
     final profit = revenue - costs;
     final positive = profit >= 0;
 
-    return SheetCard(
+    return DropSection(
+      icon: Icons.savings_outlined,
+      title: 'Estimated profit at your current price',
+      summary: formatPeso(profit),
+      color: kSheetGreenDark,
+      margin: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -556,9 +607,35 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
       );
     }
 
-    return SheetCard(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
+    final total = expenses.fold<double>(0, (sum, e) => sum + e.amount);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropSection(
+          icon: Icons.receipt_long_outlined,
+          title: 'Total: {total}',
+          titleValues: {'total': formatPeso(total)},
+          summary: expenses.length == 1 ? '1 expense' : '{count} expenses',
+          summaryValues: {'count': expenses.length},
+          color: kSheetGreenDark,
+          child: _expenseList(expenses),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _openExpenseForm(),
+          icon: const Icon(Icons.add, size: 18),
+          label: const TrText('Add expense', style: TextStyle(fontWeight: FontWeight.bold)),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: kSheetGreenDark,
+            side: const BorderSide(color: kSheetGreen),
+            minimumSize: const Size(0, 44),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _expenseList(List<ListingExpense> expenses) {
+    return Column(
         children: [
           if (_loadingExpenses) const LinearProgressIndicator(color: kSheetGreen, minHeight: 2),
           if (_expensesError != null)
@@ -570,11 +647,10 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
               ),
             ),
           for (int i = 0; i < expenses.length; i++) ...[
-            if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+            if (i > 0) const Divider(height: 1),
             _expenseTile(expenses[i]),
           ],
         ],
-      ),
     );
   }
 
@@ -582,6 +658,8 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
     final deleting = _deletingExpenseId == expense.id;
     final busy = _deletingExpenseId != null;
     return ListTile(
+      contentPadding: EdgeInsets.zero,
+      horizontalTitleGap: 10,
       leading: CircleAvatar(
         backgroundColor: AppColors.pale(kSheetGreenLight),
         child: Icon(_iconForTag(expense.tag), color: kSheetGreenDark, size: 20),
@@ -860,6 +938,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
   Widget build(BuildContext context) {
     final currentTag = _tagCtrl.text.trim().toLowerCase();
     return FormBackGuard(
+      isSheet: true,
       saving: _saving,
       hasChanges: () => _hasChanges,
       child: Padding(

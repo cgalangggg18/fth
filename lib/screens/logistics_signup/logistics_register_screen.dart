@@ -27,7 +27,7 @@ import '../../widgets/signup_style.dart';
 /// 4. First vehicle: model, plate, weight and volume capacity, refrigerated.
 /// 5. The 7 documents the server requires, then Submit.
 ///
-/// After sending, the AniHatid team reviews the application and mails a
+/// After sending, the FTH team reviews the application and mails a
 /// verification code, entered on the next screen.
 class LogisticsRegisterScreen extends StatefulWidget {
   const LogisticsRegisterScreen({super.key});
@@ -544,7 +544,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
       ];
 
   List<Widget> _stepDocuments() => [
-        _title('Documents', 'Clear photos of all 7. The AniHatid team checks them before your account is approved.'),
+        _title('Documents', 'Clear photos of all 7. The FTH team checks them before your account is approved.'),
         for (int i = 0; i < docs.length; i++)
           Card(
             elevation: 0,

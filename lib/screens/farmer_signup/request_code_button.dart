@@ -25,7 +25,7 @@ String authFailureText(BuildContext context, AuthFailure failure, String message
 
 /// "Request a new code" on the verification screens.
 ///
-/// Codes are not sent by SMS: the AniHatid team reviews the request and mails a
+/// Codes are not sent by SMS: the FTH team reviews the request and mails a
 /// new code, so this button only files that request. After a request went
 /// out it rests for 60 seconds so it is not sent again by accident.
 class RequestNewCodeButton extends StatefulWidget {
@@ -266,7 +266,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
             backgroundColor: widget.color,
             foregroundColor: Colors.white,
             minimumSize: const Size(64, 48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
           child: Text(context.loc('send_request')),
         ),

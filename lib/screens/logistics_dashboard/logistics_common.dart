@@ -13,6 +13,7 @@ import '../../widgets/notification_bell_button.dart';
 import '../../services/notification_service.dart';
 import '../language_selection_screen.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/app_header.dart';
 
 // Shared pieces of the logistics dashboard: the light-blue theme, the data
 // the tabs show (one controller), opening a chat, and logging out.
@@ -71,45 +72,15 @@ String? logisticsCompanyName() {
 }
 
 /// White header with a title, an optional grey line and blue icon buttons.
-PreferredSizeWidget logisticsAppBar({required String title, String? subtitle, List<Widget> actions = const []}) {
-  final sub = subtitle?.trim() ?? '';
-  return AppBar(
-    backgroundColor: AppColors.surface,
-    surfaceTintColor: AppColors.surface,
-    elevation: 0,
-    scrolledUnderElevation: 0,
-    automaticallyImplyLeading: false,
-    toolbarHeight: sub.isEmpty ? 64 : 72,
-    titleSpacing: 16,
-    shape: Border(bottom: BorderSide(color: Colors.grey.shade200)),
-    title: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        TrText(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: AppColors.text, fontWeight: FontWeight.w800, fontSize: 22),
-        ),
-        if (sub.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          TrText(
-            sub,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12, fontWeight: FontWeight.w500),
-          ),
-        ],
+PreferredSizeWidget logisticsAppBar({required String title, String? subtitle, List<Widget> actions = const []}) =>
+    tabAppBar(
+      title: title,
+      subtitle: subtitle,
+      actions: [
+        ...actions,
+        NotificationBellButton(service: NotificationService.mover, palette: NotificationPalette.logistics),
       ],
-    ),
-    actions: [
-      ...actions,
-      NotificationBellButton(service: NotificationService.mover, palette: NotificationPalette.logistics),
-      const SizedBox(width: 8),
-    ],
-  );
-}
+    );
 
 /// Round light-blue icon button for the logistics headers.
 class LogisticsHeaderButton extends StatelessWidget {
@@ -139,27 +110,6 @@ class LogisticsHeaderButton extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Small coloured label, e.g. a trip or order status.
-class StatusChip extends StatelessWidget {
-  final String label;
-  final Color color;
-  final Color background;
-
-  const StatusChip({super.key, required this.label, required this.color, required this.background});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(20)),
-      child: TrText(
-        context.tr(label).toUpperCase(),
-        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.4),
       ),
     );
   }

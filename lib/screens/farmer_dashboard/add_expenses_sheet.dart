@@ -272,6 +272,7 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
     final total = _total;
 
     return FormBackGuard(
+      isSheet: true,
       saving: _saving,
       hasChanges: () => _hasChanges,
       child: Padding(
@@ -628,6 +629,7 @@ class _EditExpenseSheetState extends State<EditExpenseSheet> {
     final cropName = widget.cropName?.trim() ?? '';
 
     return FormBackGuard(
+      isSheet: true,
       saving: _saving,
       hasChanges: () => _hasChanges,
       child: Padding(

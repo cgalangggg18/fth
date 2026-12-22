@@ -6,6 +6,7 @@ import 'crop_details_screen.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/app_header.dart';
 
 /// Profile → Saved crops: the listings this buyer saved with the heart.
 /// (Saved farmers are on the Farmers tab.)
@@ -40,13 +41,9 @@ class _SavedCropsScreenState extends State<SavedCropsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.pale(BuyerColors.cream),
-      appBar: AppBar(
-        title: const TrText('Saved crops'),
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.text,
-        surfaceTintColor: AppColors.surface,
-        elevation: 0,
-      ),
+      appBar: pageAppBar(
+          title: 'Saved crops',
+        ),
       body: ListenableBuilder(
         listenable: Listenable.merge([SavedListings.instance, CropService.marketplaceFeedVersion]),
         builder: (context, _) {

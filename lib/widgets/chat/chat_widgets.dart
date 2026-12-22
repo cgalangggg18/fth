@@ -653,7 +653,7 @@ Future<void> showChatProfileSheet(
               text: participant.isMock
                   ? sheet.tr('A test buyer made by a farmer, not a real business.')
                   : participant.verified
-                      ? sheet.tr('Verified by AniHatid')
+                      ? sheet.tr('Verified by FTH')
                       : sheet.tr('Not verified'),
               color: participant.verified ? style.color : null,
             ),

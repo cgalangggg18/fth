@@ -84,7 +84,7 @@ class CropWatchlist extends ChangeNotifier {
     final alerts = <NotificationModel>[];
     for (final crop in listings) {
       final id = crop.listingId;
-      if (id == null || CartProvider.unavailableLabel(crop) == 'Sold out') continue;
+      if (id == null || const {'Sold out', 'Fully reserved'}.contains(CartProvider.unavailableLabel(crop))) continue;
       final text = '${crop.buyerDisplayName} ${crop.name}'.toLowerCase();
       final watched = _names.where((n) => text.contains(n.toLowerCase())).firstOrNull;
       if (watched == null) continue;

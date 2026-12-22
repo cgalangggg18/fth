@@ -527,7 +527,7 @@ class BuyerOrderService {
       // The server doesn't say which address: the farm's pickup address or
       // the buyer's business address.
       return 'Delivery can\'t be priced: the farm\'s pickup address or your business address has no map pin yet. '
-          'Ask the AniHatid team to add the missing pin, then try again.';
+          'Ask the FTH team to add the missing pin, then try again.';
     }
     if (lower.contains('road distance')) {
       return 'Delivery can\'t be priced right now (the road distance service is not available). Please try again later.';

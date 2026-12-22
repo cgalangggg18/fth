@@ -358,7 +358,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
         ),
       ),
     );
-    return FormBackGuard(saving: _saving, hasChanges: _hasInput, child: form);
+    return FormBackGuard(isSheet: true, saving: _saving, hasChanges: _hasInput, child: form);
   }
 
   Widget _passwordField({

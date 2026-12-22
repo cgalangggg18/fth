@@ -688,7 +688,7 @@ class AuthService {
   // Verification codes and account recovery
   // --------------------------------------------------------------------
 
-  /// Asks the AniHatid team for a new mailed code for a farmer.
+  /// Asks the FTH team for a new mailed code for a farmer.
   /// [purpose] is 'verification' (account not verified yet) or 'recovery'
   /// (forgotten password). The server always answers 202, whether or not it
   /// found the account, so success only means "the request was received".
@@ -734,9 +734,9 @@ class AuthService {
     }
   }
 
-  /// Asks the AniHatid team for a new mailed code for a bulk buyer. The server
+  /// Asks the FTH team for a new mailed code for a bulk buyer. The server
   /// needs the username and password and always answers 202.
-  /// Asks the AniHatid team for a new mailed code for a logistics manager
+  /// Asks the FTH team for a new mailed code for a logistics manager
   /// (POST /api/movers/code-requests/, username and password).
   Future<AccountActionResult> requestLogisticsCode({
     required String username,

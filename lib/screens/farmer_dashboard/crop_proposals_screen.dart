@@ -5,6 +5,7 @@ import '../../services/crop_service.dart';
 import '../../services/farm_service.dart';
 import '../../services/farmer_insights_service.dart';
 import '../../widgets/crop_type_picker.dart';
+import '../../widgets/app_header.dart';
 
 const Color _green = Color(0xFF2E7D32);
 
@@ -46,6 +47,27 @@ class _CropProposalsScreenState extends State<CropProposalsScreen> {
   }
 
   void _say(String text) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: TrText(text)));
+
+  bool _requesting = false;
+
+  Future<void> _request() async {
+    setState(() => _requesting = true);
+    // The form's categories come with the crop types.
+    if (CropService.cropTypeInfo.isEmpty) await CropService.fetchCropTypes();
+    if (!mounted) return;
+    final asked = await requestNewCrop(context, accent: _green);
+    if (!mounted) return;
+    setState(() => _requesting = false);
+    if (asked == null) return;
+    if (asked.outcome.proposal == null) {
+      _say(asked.outcome.error ?? 'Couldn\'t send your request.');
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: Text(context.trf('{crop} was sent to Staff. You can list it once they approve it.', {'crop': asked.name})),
+    ));
+    await _load();
+  }
 
   Future<void> _addCrop(CropTypeProposal p) async {
     final farms = await FarmService.instance.fetchFarms();
@@ -177,24 +199,34 @@ class _CropProposalsScreenState extends State<CropProposalsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.page,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        titleSpacing: 0,
-        title: const TrText('My crop type proposals', style: TextStyle(color: _green, fontWeight: FontWeight.bold)),
-      ),
+      appBar: pageAppBar(title: 'Request a new crop'),
       body: RefreshIndicator(
         color: _green,
         onRefresh: _load,
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           children: [
+            TrText(
+              'Can\'t find your crop in the list? Ask Staff to add it.',
+              style: TextStyle(fontSize: 14, color: AppColors.text),
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              onPressed: _requesting ? null : _request,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF4CAF50),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 46),
+              ),
+              icon: _requesting
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.add),
+              label: const TrText('Request a crop', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(height: 20),
+            const TrText('Your requests', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
             if (_loading)
               const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator(color: _green)))
             else if (_error != null)
@@ -203,7 +235,7 @@ class _CropProposalsScreenState extends State<CropProposalsScreen> {
               Padding(
                 padding: const EdgeInsets.all(24),
                 child: TrText(
-                  'You have not proposed a crop type. When you publish a crop, choose "Propose a new crop type" in the crop list.',
+                  'No requests yet.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.textMuted),
                 ),
@@ -220,12 +252,8 @@ class _CropProposalsScreenState extends State<CropProposalsScreen> {
     final myCrops = [for (final c in _crops) if (c.cropTypeId == p.cropTypeId) c];
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border(left: BorderSide(color: status.color, width: 4)),
-      ),
+      padding: const EdgeInsets.all(16),
+      decoration: AppTheme.cardBox(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

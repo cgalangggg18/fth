@@ -9,11 +9,13 @@ import 'add_to_cart_sheet.dart';
 import 'buyer_farmer_profile_screen.dart';
 import 'buyer_messages.dart';
 import 'buyer_order_notifications.dart';
+import 'buyer_session.dart';
 import 'crop_details_screen.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
 import 'buyer_header.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/order_filter_chip.dart';
 
 // ---------------------------------------------------------------------------
 // Grouping: one card per farmer
@@ -200,6 +202,7 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
   @override
   void initState() {
     super.initState();
+    BuyerSession.showSavedFarmers.addListener(_onShowSaved);
     // Safe to call again (the dashboard does it too). After the first frame,
     // because loading notifies the hearts, which must not happen mid-build.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -209,8 +212,21 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
 
   @override
   void dispose() {
+    BuyerSession.showSavedFarmers.removeListener(_onShowSaved);
     _searchController.dispose();
     super.dispose();
+  }
+
+  /// Profile > Saved farmers: only the saved ones, with no old search
+  /// hiding some of them.
+  void _onShowSaved() {
+    if (!mounted || !BuyerSession.showSavedFarmers.value) return;
+    BuyerSession.showSavedFarmers.value = false;
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _savedOnly = true;
+    });
   }
 
   void _clearSearch() {
@@ -262,19 +278,14 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
     final savedCount = SavedFarmers.instance.ids.length;
 
     Widget chip(String label, bool selected, VoidCallback onTap) {
-      return ChoiceChip(
-        label: TrText(label),
+      return OrderFilterChip(
+        label: context.tr(label),
         selected: selected,
-        onSelected: enabled ? (_) => onTap() : null,
-        selectedColor: BuyerColors.orange,
-        backgroundColor: AppColors.pale(Colors.grey.shade100),
-        showCheckmark: false,
-        labelStyle: TextStyle(
-          color: selected ? Colors.white : AppColors.text,
-          fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-          fontSize: 12.5,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        onSelected: () {
+          if (enabled) onTap();
+        },
+        color: BuyerColors.dark,
+        light: BuyerColors.cream,
       );
     }
 
@@ -625,7 +636,7 @@ class _CropTypeChips extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: prominent ? 10 : 8, vertical: prominent ? 5 : 3),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: prominent ? BuyerColors.orange.withValues(alpha: 0.45) : BuyerColors.creamBorder,
             ),
@@ -669,7 +680,7 @@ class _FarmerFooter extends StatelessWidget {
       style: OutlinedButton.styleFrom(
         foregroundColor: BuyerColors.orange,
         side: const BorderSide(color: BuyerColors.creamBorder),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
     final message = MessageFarmerButton(farmerId: farmerId, farmerName: farmerName);
@@ -847,7 +858,7 @@ class _CropTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFFEDEEF0)),
+        side: BorderSide(color: Colors.grey.shade200),
       ),
       child: InkWell(
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CropDetailsScreen(crop: crop))),
@@ -908,7 +919,7 @@ class _CropTile extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  _AddToCartCircle(crop: crop, unavailable: unavailable),
+                  AddToCartCircle(crop: crop, unavailable: unavailable),
                 ],
               ),
             ),
@@ -920,10 +931,10 @@ class _CropTile extends StatelessWidget {
 }
 
 /// Round add-to-cart button: + / in cart / blocked.
-class _AddToCartCircle extends StatelessWidget {
+class AddToCartCircle extends StatelessWidget {
   final CropData crop;
   final String? unavailable;
-  const _AddToCartCircle({required this.crop, required this.unavailable});
+  const AddToCartCircle({super.key, required this.crop, required this.unavailable});
 
   @override
   Widget build(BuildContext context) {

@@ -163,7 +163,7 @@ class MessageFarmerButton extends StatelessWidget {
             foregroundColor: BuyerColors.orange,
             side: const BorderSide(color: BuyerColors.orange),
             minimumSize: Size(64, minHeight),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
         );
       },

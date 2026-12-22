@@ -26,6 +26,10 @@ class BuyerSession {
   /// resets it to null.
   static final ValueNotifier<int?> requestedTab = ValueNotifier<int?>(null);
 
+  /// True asks the Farmers tab to show only the saved farmers (Profile >
+  /// Saved farmers). The tab listens and resets it to false.
+  static final ValueNotifier<bool> showSavedFarmers = ValueNotifier<bool>(false);
+
   static const int browseTab = 0;
   static const int farmersTab = 1;
   static const int messagesTab = 2;
@@ -94,6 +98,7 @@ class BuyerSession {
       // Listings remembered for this account's orders.
       SeenListings.clear();
       requestedTab.value = null;
+      showSavedFarmers.value = false;
       _loggingOut = false;
     }
 

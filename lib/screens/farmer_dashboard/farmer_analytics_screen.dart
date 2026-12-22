@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import '../../localization/app_phrases.dart';
 import '../../services/farmer_insights_service.dart';
+import '../../widgets/more_info.dart';
+import '../../widgets/app_header.dart';
 
 const Color _green = Color(0xFF2E7D32);
 
@@ -63,18 +65,9 @@ class _FarmerAnalyticsScreenState extends State<FarmerAnalyticsScreen> {
     final data = _data;
     return Scaffold(
       backgroundColor: AppColors.page,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => Navigator.maybePop(context),
+      appBar: pageAppBar(
+          title: 'Sales analytics',
         ),
-        titleSpacing: 0,
-        title: const TrText('Sales analytics', style: TextStyle(color: _green, fontWeight: FontWeight.bold)),
-      ),
       body: RefreshIndicator(
         color: _green,
         onRefresh: _load,
@@ -127,10 +120,12 @@ class _FarmerAnalyticsScreenState extends State<FarmerAnalyticsScreen> {
               const SizedBox(height: 16),
               if (data.byCrop.isNotEmpty) _cropsCard(data),
               const SizedBox(height: 12),
-              TrText(
-                'Sales count on the day an order was completed; order counts on the day it was proposed. '
-                'Delivery fees are not included. "Expected" is accepted orders not completed yet, an estimate.',
-                style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.35),
+              const MoreInfo(
+                summary: 'How these numbers are counted',
+                details: [
+                  'Sales count on the day an order was completed; order counts on the day it was proposed. '
+                      'Delivery fees are not included. "Expected" is accepted orders not completed yet, an estimate.',
+                ],
               ),
             ],
           ],
@@ -143,7 +138,7 @@ class _FarmerAnalyticsScreenState extends State<FarmerAnalyticsScreen> {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Colors.grey.shade200),
         ),
         child: Column(

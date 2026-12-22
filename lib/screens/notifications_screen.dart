@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../models/notification_model.dart';
 import '../services/notification_service.dart';
 import '../localization/app_phrases.dart';
+import '../widgets/app_header.dart';
 
 /// Colours of the notifications screen and bell: the farmer green by
 /// default; the bulk buyer screens pass their orange and cream.
@@ -155,17 +156,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.page,
-      appBar: AppBar(
-        title: const TrText('Notifications', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.text,
-        elevation: 0.5,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 20),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        actions: [
+      appBar: pageAppBar(
+          title: 'Notifications',
+          actions: [
           AnimatedBuilder(
             animation: _service,
             builder: (context, _) {
@@ -191,7 +184,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             },
           ),
         ],
-      ),
+        ),
       body: AnimatedBuilder(
         animation: _service,
         builder: (context, _) {

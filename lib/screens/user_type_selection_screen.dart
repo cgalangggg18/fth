@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../localization/app_localizations.dart';
 import '../providers/user_provider.dart';
 import 'authentication_screen.dart';
-import '../widgets/anihatid_logo.dart';
 
 class UserTypeSelectionScreen extends StatefulWidget {
   const UserTypeSelectionScreen({super.key});
@@ -56,9 +55,6 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 20.0),
                 children: [
                   const SizedBox(height: 24),
-                  // Takes the colour of the role tapped below.
-                  Center(child: AniHatidLogo(size: 72, role: _selectedRole)),
-                  const SizedBox(height: 16),
                   Text(
                     l10n.translate('how_use'),
                     textAlign: TextAlign.center,
@@ -125,7 +121,7 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                   backgroundColor: const Color(0xFF4CAF50),
                   disabledBackgroundColor: Colors.grey.shade300,
                   minimumSize: const Size(double.infinity, 56),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   elevation: 0,
                 ),
                 child: Text(
@@ -153,7 +149,7 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected ? const Color(0xFF4CAF50) : const Color(0xFFE0E0E0),
             width: isSelected ? 2 : 1,

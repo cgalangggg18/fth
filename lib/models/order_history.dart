@@ -52,7 +52,7 @@ class OrderHistoryStep {
         'buyer' => 'by the buyer',
         'farmer' => 'by the farmer',
         'mover' => 'by the logistics company',
-        'staff' => 'by the AniHatid team',
+        'staff' => 'by the FTH team',
         'system' => 'automatically',
         _ => '',
       };

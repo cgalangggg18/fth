@@ -218,7 +218,7 @@ class VehicleFit {
 
 /// A Consolidation Group (capstone tickets 10 and 11): Open Deliveries to
 /// the same drop-off town, picked up in one province within a few days.
-/// Suggested by AniHatid; a Ready Load once [totalKg] reaches [thresholdKg]
+/// Suggested by FTH; a Ready Load once [totalKg] reaches [thresholdKg]
 /// (Staff's Weight Threshold for the destination province).
 class ConsolidationGroup {
   final List<int> orderIds;

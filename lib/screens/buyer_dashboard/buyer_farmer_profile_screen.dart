@@ -18,6 +18,7 @@ import 'marketplace_widgets.dart';
 import '../../services/ratings_service.dart' show RatingSummary;
 import '../ratings/rate_orders_screen.dart' show RatingCommentsCard, RatingSummaryLine;
 import '../../localization/app_phrases.dart';
+import '../../widgets/app_header.dart';
 
 /// A verified farmer's public profile, as a bulk buyer sees it: who they
 /// are, where they farm, and everything they have for sale.
@@ -172,13 +173,9 @@ class _BuyerFarmerProfileScreenState extends State<BuyerFarmerProfileScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.page,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.text,
-        surfaceTintColor: AppColors.surface,
-        elevation: 0,
-        title: const TrText('Farmer profile', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        actions: [
+      appBar: pageAppBar(
+          title: 'Farmer profile',
+          actions: [
           if (!BlockedFarmers.isBlocked(widget.farmerId))
             FarmerSafetyMenu(
               farmerId: widget.farmerId,
@@ -198,13 +195,13 @@ class _BuyerFarmerProfileScreenState extends State<BuyerFarmerProfileScreen> {
             ),
           ),
         ],
-        bottom: _loading && profile != null
+          bottom: _loading && profile != null
             ? PreferredSize(
                 preferredSize: Size.fromHeight(2),
                 child: LinearProgressIndicator(minHeight: 2, color: BuyerColors.orange, backgroundColor: AppColors.pale(BuyerColors.cream)),
               )
             : null,
-      ),
+        ),
       body: RefreshIndicator(
         color: BuyerColors.orange,
         onRefresh: () => _load(refreshFeed: true),
@@ -279,7 +276,7 @@ class _ProfileBody extends StatelessWidget {
               if (listings.isNotEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(color: AppColors.pale(BuyerColors.cream), borderRadius: BorderRadius.circular(10)),
+                  decoration: BoxDecoration(color: AppColors.pale(BuyerColors.cream), borderRadius: BorderRadius.circular(20)),
                   child: TrText(
                     '${listings.length}',
                     style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold),
@@ -547,7 +544,7 @@ class _FarmsCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFEDEEF0)),
+        border: Border.all(color: Colors.grey.shade200),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -610,7 +607,7 @@ class _TrustNote extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: TrText(
-              "AniHatid checked this farmer's ID and farm documents before they could sell.",
+              "FTH checked this farmer's ID and farm documents before they could sell.",
               style: TextStyle(color: Colors.green[900], fontSize: 12.5, height: 1.35),
             ),
           ),
@@ -708,7 +705,7 @@ class _CropTile extends StatelessWidget {
     }
     final stock = !crop.hasAvailableKg
         ? 'Stock not set'
-        : (crop.availableKg <= 0 ? 'Sold out' : '${BuyerFormat.kg(crop.availableKg)} left');
+        : (crop.availableKg <= 0 ? CartProvider.noKgLabel(crop) : '${BuyerFormat.kg(crop.availableKg)} left');
 
     return Material(
       color: AppColors.surface,
@@ -721,7 +718,7 @@ class _CropTile extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: highlighted ? BuyerColors.orange : const Color(0xFFEDEEF0),
+              color: highlighted ? BuyerColors.orange : Colors.grey.shade200,
               width: highlighted ? 1.5 : 1,
             ),
           ),

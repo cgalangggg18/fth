@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import '../../widgets/regional_calendar_card.dart';
 import '../../widgets/freshness_chip.dart';
 import 'package:farmm/theme/app_theme.dart';
@@ -23,14 +24,21 @@ import '../../localization/app_phrases.dart';
 /// Management sheet for one of the farmer's listings, opened from Home with
 /// `showModalBottomSheet(isScrollControlled: true)`. Tabs: overview (price,
 /// stock, visibility), crop calendar, pricing & expenses, growth photos.
+/// The parts of the crop sheet, each a section that opens and closes.
+enum CropSection { overview, calendar, pricing, photos }
+
 class FarmerCropDetailSheet extends StatefulWidget {
   final FarmerListingModel listing;
   final VoidCallback onRefreshNeeded;
+
+  /// The section open when the sheet opens.
+  final CropSection initialSection;
 
   const FarmerCropDetailSheet({
     super.key,
     required this.listing,
     required this.onRefreshNeeded,
+    this.initialSection = CropSection.overview,
   });
 
   @override
@@ -43,6 +51,13 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
   final GlobalKey<ScaffoldMessengerState> _messengerKey = GlobalKey<ScaffoldMessengerState>();
 
   late FarmerListingModel _listing;
+
+  /// The open section, or null when all are closed.
+  late CropSection? _open = widget.initialSection;
+
+  /// Keeps the sections (and unsaved calendar edits) alive while the open
+  /// section changes or all are closed.
+  final GlobalKey _sectionsKey = GlobalKey();
 
   bool _refreshing = true;
   String? _refreshError;
@@ -369,67 +384,133 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
         key: _messengerKey,
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          body: DefaultTabController(
-            length: 4,
-            child: Column(
-              children: [
-                // No drag handle: the sheet can't be swiped away (that would
-                // drop unsaved calendar edits); X, Back or a tap outside close it.
-                const SizedBox(height: 10),
-                _buildHeader(),
-                const TabBar(
-                  labelColor: kSheetGreenDark,
-                  unselectedLabelColor: Colors.grey,
-                  indicatorColor: kSheetGreen,
-                  labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                  unselectedLabelStyle: TextStyle(fontSize: 13),
-                  labelPadding: EdgeInsets.symmetric(horizontal: 4),
-                  tabs: [
-                    Tab(text: 'Overview'),
-                    Tab(text: 'Calendar'),
-                    Tab(text: 'Pricing'),
-                    Tab(text: 'Photos'),
-                  ],
-                ),
-                Expanded(
-                  child: TabBarView(
-                    children: [
-                      _KeepAlive(child: Builder(builder: _buildOverview)),
-                      _KeepAlive(
-                        child: CropCalendarEditor(
-                          listingId: _listing.listingId,
-                          cropName: _listing.cropName.trim().isNotEmpty ? _listing.cropName : _listing.title,
-                          onSaved: _onCalendarSaved,
-                        ),
-                      ),
-                      _KeepAlive(
-                        child: ListingPricingSection(
-                          listingId: _listing.listingId,
-                          currentPricePerKg: _listing.pricePerKg,
-                          availableStockKg: _listing.availableStockKg,
-                          revision: _pricingRevision,
-                          onApplyPrice: _applyPrice,
-                          onChanged: _onPricingChanged,
-                        ),
-                      ),
-                      _KeepAlive(
-                        child: CropStagePhotosSection(
-                          key: ValueKey('photos-${_listing.cropId}'),
-                          cropId: _listing.cropId,
-                          initialPhotos: _listing.stagePhotos,
-                          onChanged: widget.onRefreshNeeded,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+          body: Column(
+            children: [
+              // Pull down here, X, Back or a tap outside closes it, asking
+              // first about unsaved calendar edits.
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(top: 10, bottom: 8),
+                decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
+              ),
+              _buildHeader(),
+              const Divider(height: 1),
+              for (final section in CropSection.values) ...[
+                _sectionHeader(section),
+                if (section == _open) Expanded(child: _sections()),
               ],
-            ),
+              // All closed: the sections stay built (hidden) so nothing typed is lost.
+              if (_open == null) Offstage(child: SizedBox(height: 1, child: _sections())),
+              if (_open == null) const Spacer(),
+            ],
           ),
         ),
       ),
     );
   }
+
+  /// All four sections, only the open one shown.
+  Widget _sections() {
+    return IndexedStack(
+      key: _sectionsKey,
+      index: (_open ?? CropSection.overview).index,
+      children: [
+        Builder(builder: _buildOverview),
+        CropCalendarEditor(
+          listingId: _listing.listingId,
+          cropName: _listing.cropName.trim().isNotEmpty ? _listing.cropName : _listing.title,
+          photoStages: {for (final p in _listing.stagePhotos) p.stage.trim().toLowerCase()},
+          onSaved: _onCalendarSaved,
+        ),
+        ListingPricingSection(
+          listingId: _listing.listingId,
+          currentPricePerKg: _listing.pricePerKg,
+          availableStockKg: _listing.availableStockKg,
+          revision: _pricingRevision,
+          onApplyPrice: _applyPrice,
+          onChanged: _onPricingChanged,
+        ),
+        CropStagePhotosSection(
+          key: ValueKey('photos-${_listing.cropId}'),
+          cropId: _listing.cropId,
+          initialPhotos: _listing.stagePhotos,
+          onChanged: widget.onRefreshNeeded,
+        ),
+      ],
+    );
+  }
+
+  /// A section's row: icon, name, a short summary and ▾/▴. Tap to open or close.
+  Widget _sectionHeader(CropSection section) {
+    final open = section == _open;
+    final (IconData icon, String title, String summary) = switch (section) {
+      CropSection.overview => (Icons.info_outline, 'Overview', _overviewSummary()),
+      CropSection.calendar => (Icons.calendar_month_outlined, 'Calendar', _calendarSummary()),
+      CropSection.pricing => (Icons.sell_outlined, 'Pricing', '${_peso.format(_listing.pricePerKg)} / kg'),
+      CropSection.photos => (
+          Icons.photo_library_outlined,
+          'Photos',
+          _listing.stagePhotos.isEmpty ? 'No growth photos yet' : '${_listing.stagePhotos.length} growth photo(s)',
+        ),
+    };
+    return Material(
+      color: open ? AppColors.pale(kSheetGreenLight) : AppColors.surface,
+      child: InkWell(
+        onTap: () => setState(() => _open = open ? null : section),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Colors.grey.shade200))),
+          child: Row(
+            children: [
+              Icon(icon, color: kSheetGreenDark, size: 22),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TrText(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kSheetGreenDark)),
+                    if (!open)
+                      TrText(
+                        summary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+                      ),
+                  ],
+                ),
+              ),
+              AnimatedRotation(
+                turns: open ? 0.5 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: const Icon(Icons.expand_more, color: kSheetGreenDark),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _overviewSummary() {
+    final preorder = _listing.isSoldOut && _calendar?.preorderLimitKg != null;
+    if (preorder) return 'Pre-order';
+    if (_listing.isSoldOut) return 'Sold out';
+    return _listing.isActive ? 'On sale · ${_kgFormat.format(_listing.availableStockKg)} kg' : 'Hidden from buyers';
+  }
+
+  String _calendarSummary() {
+    final c = _calendar;
+    final start = c?.harvestingStart;
+    if (start == null) return 'No harvest dates yet';
+    final end = c?.harvestingEnd;
+    return end == null || end == start
+        ? 'Harvest ${formatSheetDate(start)}'
+        : 'Harvest ${formatSheetDate(start)} – ${formatSheetDate(end)}';
+  }
+
+  static final NumberFormat _peso = NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 2);
+  static final NumberFormat _kgFormat = NumberFormat('#,##0.##');
 
   Widget _buildHeader() {
     final subtitle = [
@@ -521,83 +602,33 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
             ),
             const SizedBox(height: 14),
           ],
-          Row(
-            children: [
-              Expanded(
-                child: _statCard(
-                  label: 'PRICE PER KG',
-                  value: formatPeso(listing.pricePerKg),
-                  color: kSheetGreenDark,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: preorderKg != null
-                    ? _statCard(
-                        label: 'PRE-ORDER (ESTIMATED)',
-                        value: context.trf('Up to {kg}', {'kg': formatKg(preorderKg)}),
-                        color: const Color(0xFFE65100),
-                        badge: 'Pre-order',
-                        badgeColor: const Color(0xFFE65100),
-                      )
-                    : _statCard(
-                        label: 'AVAILABLE STOCK',
-                        value: formatKg(listing.availableStockKg),
-                        color: soldOut ? Colors.red.shade700 : AppColors.text,
-                        badge: soldOut ? 'Sold out' : null,
-                      ),
-              ),
-            ],
-          ),
-          if (listing.freshness != null) ...[
-            const SizedBox(height: 10),
-            FreshnessChip(freshness: listing.freshness),
-          ],
-          // The crop type's usual seasons, beside the Farmer's own calendar.
-          if (listing.cropTypeId != null) RegionalCalendarCard(cropTypeId: listing.cropTypeId!),
-          const SizedBox(height: 14),
-          Container(
-            decoration: BoxDecoration(
-              color: AppColors.page,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.grey.shade200),
-            ),
-            child: SwitchListTile(
-              activeThumbColor: kSheetGreen,
-              title: const TrText('Visible to buyers', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-              subtitle: TrText(
-                _togglingActive
-                    ? 'Saving…'
-                    : (listing.isActive
-                        ? 'Buyers can find this listing in the marketplace.'
-                        // The server can't delete a listing: hiding is how a
-                        // farmer takes a crop off the market.
-                        : 'Hidden from the buyer marketplace. Your sales and expenses are kept.'),
-                style: const TextStyle(fontSize: 12),
-              ),
-              secondary: _togglingActive
-                  ? const ButtonSpinner(color: kSheetGreen)
-                  : Icon(listing.isActive ? Icons.visibility : Icons.visibility_off,
-                      color: listing.isActive ? kSheetGreen : Colors.grey),
-              value: listing.isActive,
-              onChanged: _togglingActive ? null : _toggleVisibility,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: _removing ? null : _removeListing,
-              icon: _removing
-                  ? const ButtonSpinner(color: Colors.red)
-                  : const Icon(Icons.delete_outline, color: Colors.red),
-              label: const TrText('Remove listing', style: TextStyle(color: Colors.red)),
-            ),
-          ),
-          const SizedBox(height: 14),
+          // Price, stock and the listing's details, with the button that
+          // changes them.
           SheetCard(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _stat('Price per kg', formatPeso(listing.pricePerKg), kSheetGreenDark)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: preorderKg != null
+                          ? _stat(
+                              'Pre-order (estimated)',
+                              context.trf('Up to {kg}', {'kg': formatKg(preorderKg)}),
+                              const Color(0xFFE65100),
+                            )
+                          : _stat(
+                              soldOut ? 'Sold out' : 'Available stock',
+                              formatKg(listing.availableStockKg),
+                              soldOut ? Colors.red.shade700 : kSheetGreenDark,
+                            ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 24),
                 _detailRow('Listing title', listing.title),
                 _detailRow('Crop', listing.cropName),
                 // A typed crop: say why the type reads "Other".
@@ -606,79 +637,105 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                   'Batch number',
                   (listing.batchNumber == null || listing.batchNumber!.trim().isEmpty) ? 'Not set' : listing.batchNumber!,
                 ),
+                if (listing.freshness != null) ...[
+                  const SizedBox(height: 6),
+                  Align(alignment: Alignment.centerLeft, child: FreshnessChip(freshness: listing.freshness)),
+                ],
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: _togglingActive ? null : _openEditForm,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kSheetGreen,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 46),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const TrText('Edit title, price & stock', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: ElevatedButton.icon(
-              onPressed: _togglingActive ? null : _openEditForm,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kSheetGreen,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          const SizedBox(height: 12),
+          SheetCard(
+            padding: EdgeInsets.zero,
+            child: Material(
+              color: Colors.transparent,
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    activeThumbColor: kSheetGreen,
+                    title: const TrText('Visible to buyers', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                    subtitle: TrText(
+                      _togglingActive
+                          ? 'Saving…'
+                          : (listing.isActive
+                              ? 'Buyers can find this listing in the marketplace.'
+                              // The server can't delete a listing: hiding is how a
+                              // farmer takes a crop off the market.
+                              : 'Hidden from the buyer marketplace. Your sales and expenses are kept.'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    secondary: _togglingActive
+                        ? const ButtonSpinner(color: kSheetGreen)
+                        : _tileIcon(listing.isActive ? Icons.visibility : Icons.visibility_off),
+                    value: listing.isActive,
+                    onChanged: _togglingActive ? null : _toggleVisibility,
+                  ),
+                  Divider(height: 1, color: Colors.grey.shade200),
+                  ListTile(
+                    leading: _tileIcon(Icons.add_a_photo_outlined),
+                    title: const TrText('Crop photo', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                    subtitle: TrText(
+                      _photoBusy ? 'Saving the photo…' : 'The main photo buyers see. Change or remove it.',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: _photoBusy ? null : _changePhoto,
+                  ),
+                ],
               ),
-              icon: const Icon(Icons.edit_outlined),
-              label: const TrText('Edit title, price & stock', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ),
-          const SizedBox(height: 22),
-          const SheetSectionTitle('Manage this crop'),
-          const SizedBox(height: 8),
-          _navTile(tabContext, 1, Icons.event_note_outlined, 'Crop calendar',
-              'Harvest dates and growth photos decide whether buyers see Pre-order or On sale.'),
-          _navTile(tabContext, 2, Icons.request_quote_outlined, 'Pricing & expenses',
-              'Record costs, set your profit per kg (markup) and get a suggested price.'),
-          _navTile(tabContext, 3, Icons.photo_library_outlined, 'Growth photos',
-              'Show buyers each stage of the crop.'),
-          _manageTile(
-            Icons.add_a_photo_outlined,
-            'Crop photo',
-            _photoBusy ? 'Saving the photo…' : 'The main photo buyers see. Change or remove it.',
-            _photoBusy ? null : _changePhoto,
+          // The crop type's usual seasons, beside the Farmer's own calendar.
+          if (listing.cropTypeId != null) RegionalCalendarCard(cropTypeId: listing.cropTypeId!),
+          const SizedBox(height: 20),
+          // Last, away from the everyday buttons.
+          OutlinedButton.icon(
+            onPressed: _removing ? null : _removeListing,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.red.shade700,
+              side: BorderSide(color: Colors.red.shade200),
+              minimumSize: const Size(0, 46),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            icon: _removing ? const ButtonSpinner(color: Colors.red) : const Icon(Icons.delete_outline),
+            label: const TrText('Remove listing', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
     );
   }
 
-  Widget _statCard({required String label, required String value, required Color color, String? badge, Color? badgeColor}) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.pale(kSheetGreenLight),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
+  /// A small grey label over a big figure.
+  Widget _stat(String label, String value, Color color) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TrText(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted)),
-          const SizedBox(height: 4),
+          TrText(label, style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700))),
+          const SizedBox(height: 2),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: TrText(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: color)),
+            child: Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: color)),
           ),
-          if (badge != null) ...[
-            const SizedBox(height: 4),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppColors.pale(badgeColor?.withValues(alpha: 0.14) ?? Colors.red.shade100),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: TrText(
-                badge,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(badgeColor ?? Colors.red.shade700)),
-              ),
-            ),
-          ],
         ],
-      ),
-    );
-  }
+      );
+
+  /// The round icon at the start of a row.
+  Widget _tileIcon(IconData icon) => CircleAvatar(
+        backgroundColor: AppColors.pale(kSheetGreenLight),
+        child: Icon(icon, color: kSheetGreenDark, size: 20),
+      );
 
   Widget _detailRow(String label, String value) {
     return Padding(
@@ -703,48 +760,6 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
         ],
       ),
     );
-  }
-
-  Widget _navTile(BuildContext tabContext, int tabIndex, IconData icon, String title, String subtitle) =>
-      _manageTile(icon, title, subtitle, () => DefaultTabController.of(tabContext).animateTo(tabIndex));
-
-  Widget _manageTile(IconData icon, String title, String subtitle, VoidCallback? onTap) {
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 8),
-      color: AppColors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.grey.shade200),
-      ),
-      child: ListTile(
-        leading: CircleAvatar(backgroundColor: AppColors.pale(kSheetGreenLight), child: Icon(icon, color: kSheetGreenDark)),
-        title: TrText(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        subtitle: TrText(subtitle, style: const TextStyle(fontSize: 12)),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: onTap,
-      ),
-    );
-  }
-}
-
-/// Keeps a tab's state (loaded data, unsaved edits) while other tabs show.
-class _KeepAlive extends StatefulWidget {
-  final Widget child;
-  const _KeepAlive({required this.child});
-
-  @override
-  State<_KeepAlive> createState() => _KeepAliveState();
-}
-
-class _KeepAliveState extends State<_KeepAlive> with AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return widget.child;
   }
 }
 
@@ -957,6 +972,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
     final custom = widget.listing.isCustomCrop;
     final cropType = CustomCrop.clean(widget.listing.cropTypeName);
     return FormBackGuard(
+      isSheet: true,
       saving: _saving,
       hasChanges: () => _hasChanges,
       child: Padding(

@@ -118,7 +118,7 @@ class Region3AddressFields extends StatelessWidget {
     final picked = await showModalBottomSheet<T>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (sheet) => SizedBox(
         height: MediaQuery.of(sheet).size.height * 0.7,
         child: Column(

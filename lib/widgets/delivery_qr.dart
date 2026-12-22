@@ -34,7 +34,7 @@ int? _idAfter(String prefix, String? raw) {
 
 String deliveryQrData(int orderId) => '$_prefix$orderId';
 
-/// The order number in a scanned QR, or null when it isn't an AniHatid order QR.
+/// The order number in a scanned QR, or null when it isn't an FTH order QR.
 int? orderIdFromQr(String? raw) => _idAfter(_prefix, raw);
 
 /// Buyer: shows the order's QR big, for the driver to scan.
@@ -179,7 +179,7 @@ class _ScanScreenState extends State<_ScanScreen> {
         } else if (id == null && !widget.atFarm && orderIdFromPickupQr(raw) != null) {
           _problem = 'This is the farmer\'s pickup QR. Ask the buyer for the delivery QR.';
         } else if (id == null) {
-          _problem = 'This is not an AniHatid order QR.';
+          _problem = 'This is not an FTH order QR.';
         } else {
           _problem = widget.atFarm
               ? 'This QR is for Order #{other}, not Order #{order}. Check that you are taking the right order.'

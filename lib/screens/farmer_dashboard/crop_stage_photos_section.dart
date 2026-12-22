@@ -11,6 +11,7 @@ import '../../utils/crop_growth.dart' show clampDay, dayOf, serverToday;
 import 'crop_sheet_common.dart';
 import 'form_back_guard.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/more_info.dart';
 
 /// "Photos" tab of the crop detail sheet: growth-stage photos of the crop
 /// behind this listing. Photos belong to the crop record, not the listing.
@@ -177,22 +178,11 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
-          SheetSectionTitle(
-            _photos == null || _photos!.isEmpty ? 'Growth photos' : 'Growth photos (${_photos!.length})',
-            trailing: cropId == null
-                ? null
-                : TextButton.icon(
-                    onPressed: _openUploadForm,
-                    icon: const Icon(Icons.add_a_photo_outlined, size: 18, color: kSheetGreenDark),
-                    label: const TrText('ADD PHOTO', style: TextStyle(fontWeight: FontWeight.bold, color: kSheetGreenDark)),
-                  ),
+          const MoreInfo(
+            summary: 'Why add growth photos?',
+            details: ['Show buyers how this crop is doing: land preparation, planting, growing, harvest and packing.'],
           ),
-          const SizedBox(height: 4),
-          TrText(
-            'Show buyers how this crop is doing: land preparation, planting, growing, harvest and packing.',
-            style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
-          ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           ..._buildBody(cropId),
         ],
       ),
@@ -254,19 +244,36 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
             style: OutlinedButton.styleFrom(foregroundColor: kSheetGreenDark),
           ),
         )
-      else
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: photos.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 10,
-            childAspectRatio: 0.72,
+      else ...[
+        // Same as the expenses in Pricing: the list in a card, then "Add".
+        SheetCard(
+          padding: const EdgeInsets.all(12),
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            itemCount: photos.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 10,
+              childAspectRatio: 0.72,
+            ),
+            itemBuilder: (context, index) => _photoTile(photos[index]),
           ),
-          itemBuilder: (context, index) => _photoTile(photos[index]),
         ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: _openUploadForm,
+          icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+          label: const TrText('Add photo', style: TextStyle(fontWeight: FontWeight.bold)),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: kSheetGreenDark,
+            side: const BorderSide(color: kSheetGreen),
+            minimumSize: const Size(0, 44),
+          ),
+        ),
+      ],
     ];
   }
 
@@ -572,6 +579,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
   Widget build(BuildContext context) {
     final busy = _uploading || _picking;
     return FormBackGuard(
+      isSheet: true,
       saving: _uploading,
       // A picked photo or a typed caption would be lost.
       hasChanges: () => _localPath != null || _captionCtrl.text.trim().isNotEmpty,

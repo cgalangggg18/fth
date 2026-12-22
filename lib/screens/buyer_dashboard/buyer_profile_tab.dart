@@ -249,8 +249,11 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
               _MenuRow(
                 icon: Icons.bookmark_border,
                 title: 'Saved farmers',
-                subtitle: 'Shown first on the Farmers tab',
-                onTap: () => widget.onOpenTab(BuyerSession.farmersTab),
+                subtitle: 'Farmers you saved with the heart',
+                onTap: () {
+                  BuyerSession.showSavedFarmers.value = true;
+                  widget.onOpenTab(BuyerSession.farmersTab);
+                },
               ),
               _MenuRow(
                 icon: Icons.block,

@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../localization/app_phrases.dart';
 import '../services/auth_service.dart';
 import '../services/payout_service.dart';
+import '../widgets/app_header.dart';
 
 /// "Payouts & GCash number" for a Farmer or a Mover Manager: the GCash
 /// number every Payout goes to (with a change waiting for Staff), money paid
@@ -71,10 +72,10 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
   }
 
   (Color, IconData) _statusLook(Payout p) {
-    if (p.isPaidOut) return (const Color(0xFF2E7D32), Icons.check_circle_rounded);
+    if (p.isPaidOut) return (widget.accent, Icons.check_circle_rounded);
     if (p.status == 'failed' || p.status == 'cancelled') return (Colors.red.shade700, Icons.error_outline);
     if (p.needsNumber) return (Colors.orange.shade800, Icons.phone_android);
-    return (Colors.blue.shade700, Icons.schedule);
+    return (Colors.grey.shade700, Icons.schedule);
   }
 
   @override
@@ -84,12 +85,9 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
     final waitingForNumber = summary?.payouts.any((p) => p.needsNumber) ?? false;
     return Scaffold(
       backgroundColor: AppColors.page,
-      appBar: AppBar(
-        title: const TrText('Payouts', style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.text,
-        elevation: 0.5,
-      ),
+      appBar: pageAppBar(
+          title: 'Payouts',
+        ),
       body: RefreshIndicator(
         color: widget.accent,
         onRefresh: _load,
@@ -164,7 +162,7 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
                       )
                     else
                       TrText(
-                        'Every payout goes to this number. Changing it is checked by the AniHatid team first.',
+                        'Every payout goes to this number. Changing it is checked by the FTH team first.',
                         style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                       ),
                     if (number?.pendingNumber != null) ...[
@@ -188,9 +186,9 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
             if (summary != null) ...[
               Row(
                 children: [
-                  Expanded(child: _total('Paid out', summary.paidOutTotal, const Color(0xFF2E7D32))),
+                  Expanded(child: _total('Received', summary.paidOutTotal, widget.accent)),
                   const SizedBox(width: 10),
-                  Expanded(child: _total('On the way', summary.upcomingTotal, Colors.blue.shade700)),
+                  Expanded(child: _total('Not yet received', summary.upcomingTotal, Colors.grey.shade700)),
                 ],
               ),
               const SizedBox(height: 18),
@@ -255,7 +253,7 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Colors.grey.shade200),
         ),
         child: Column(
@@ -339,7 +337,7 @@ class _NumberSheetState extends State<_NumberSheet> {
               const SizedBox(height: 6),
               TrText(
                 changing
-                    ? 'The AniHatid team checks a new number before payouts go to it.'
+                    ? 'The FTH team checks a new number before payouts go to it.'
                     : 'Payouts go to this number. Make sure it is a GCash account in your name.',
                 style: TextStyle(fontSize: 13, color: AppColors.textMuted),
               ),

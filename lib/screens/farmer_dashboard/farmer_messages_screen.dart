@@ -8,6 +8,7 @@ import '../../services/conversation_service.dart';
 import '../../widgets/chat/chat_widgets.dart';
 import 'farmer_chat_screen.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/app_header.dart';
 
 // The farmer's inbox: every chat with a bulk buyer, so a farmer sees a
 // buyer's message without having to open that buyer's order first.
@@ -75,12 +76,7 @@ class _FarmerMessagesScreenState extends State<FarmerMessagesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.page,
-      appBar: AppBar(
-        title: TrText('Messages', style: TextStyle(color: AppColors.text, fontWeight: FontWeight.bold)),
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.text,
-        elevation: 0.5,
-      ),
+      appBar: tabAppBar(title: 'Messages', subtitle: 'Chats with buyers and drivers', showBack: true),
       body: RefreshIndicator(
         color: _primaryGreen,
         onRefresh: _inbox.refresh,
@@ -163,7 +159,7 @@ class _FarmerMessagesScreenState extends State<FarmerMessagesScreen> {
           badges: [
             if (conversation.participant.verified && !conversation.participant.isMock)
               Tooltip(
-                message: context.tr('Verified by AniHatid'),
+                message: context.tr('Verified by FTH'),
                 child: const Icon(Icons.verified, size: 18, color: _darkGreen),
               ),
           ],

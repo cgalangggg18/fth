@@ -300,18 +300,27 @@ class CartProvider with ChangeNotifier {
       return 'This listing can\'t be ordered: the server did not send its listing number.';
     }
     if (!crop.hasAvailableKg) return 'The farmer hasn\'t set the available stock for this listing yet.';
-    if (maxKgFor(crop) <= 0) return '${crop.buyerDisplayName} is sold out.';
+    if (maxKgFor(crop) <= 0) {
+      return crop.isPreorder
+          ? 'Other buyers already reserved all the kilos open for pre-order.'
+          : '${crop.buyerDisplayName} is sold out.';
+    }
     // A missing harvest date no longer blocks ordering: the server accepts
     // the order and the farmer confirms the schedule.
     return null;
   }
+
+  /// What "0 kg left" means: a crop still growing has all its pre-order kilos
+  /// reserved, a harvested one is sold out.
+  static String noKgLabel(CropData crop) => crop.isPreorder ? 'Fully reserved' : 'Sold out';
 
   /// Short label for a listing that can't be ordered ("Sold out", ...).
   static String? unavailableLabel(CropData crop) {
     final id = crop.listingId;
     if (id == null || int.tryParse(id) == null) return 'Unavailable';
     if (!crop.hasAvailableKg) return 'Stock not set';
-    if (maxKgFor(crop) <= 0) return 'Sold out';
+    // Still growing: nothing was sold yet, all of it is reserved.
+    if (maxKgFor(crop) <= 0) return noKgLabel(crop);
     return null;
   }
 

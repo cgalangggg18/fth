@@ -10,6 +10,8 @@ import '../../utils/crop_icons.dart';
 import 'farmer_orders_tab.dart';
 import 'opex_screen.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/more_info.dart';
+import '../../widgets/app_header.dart';
 
 // Monthly sales report: delivered or paid sales, pending orders, top crops and the
 // month's expenses (OPEX) for the net. It reads the dashboard's shared orders
@@ -129,12 +131,9 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.page,
-      appBar: AppBar(
-        title: const TrText('Monthly sales report', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.text,
-        elevation: 0.5,
-      ),
+      appBar: pageAppBar(
+          title: 'Monthly sales report',
+        ),
       body: ListenableBuilder(
         listenable: Listenable.merge([_orders, _opex]),
         builder: (context, _) => RefreshIndicator(
@@ -256,7 +255,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _primaryGreen,
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                       onPressed: _orders.isLoading ? null : _refresh,
                       icon: const Icon(Icons.refresh),
@@ -932,24 +931,13 @@ class _RuleNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: AppColors.pale(Colors.grey.shade100), borderRadius: BorderRadius.circular(12)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline, size: 16, color: AppColors.ink(Colors.grey.shade600)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TrText(
-              'Delivered or paid orders count as sales. Cancelled orders are left out, and other '
-              'orders are under Pending. An order counts in the month of its delivery date, or '
-              'the day it was placed if it has no delivery date.',
-              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700), height: 1.3),
-            ),
-          ),
-        ],
-      ),
+    return const MoreInfo(
+      summary: 'What counts as a sale',
+      details: [
+        'Delivered or paid orders count as sales. Cancelled orders are left out, and other '
+            'orders are under Pending. An order counts in the month of its delivery date, or '
+            'the day it was placed if it has no delivery date.',
+      ],
     );
   }
 }
@@ -969,7 +957,7 @@ class _Panel extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: border ?? Colors.grey.shade200),
       ),
       child: child,

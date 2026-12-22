@@ -120,7 +120,7 @@ class PhoneAlerts with WidgetsBindingObserver {
     }
   }
 
-  /// Removes AniHatid's notifications from the bar (e.g. on logout).
+  /// Removes FTH's notifications from the bar (e.g. on logout).
   Future<void> clear() async {
     _timer?.cancel();
     _timer = null;
@@ -173,7 +173,7 @@ class PhoneAlerts with WidgetsBindingObserver {
       if (rest > 0) {
         await _plugin.show(
           _nextId++,
-          'AniHatid',
+          'FTH',
           rest == 1 ? '1 more update. Open the app to see it.' : '$rest more updates. Open the app to see them.',
           details,
           payload: role,

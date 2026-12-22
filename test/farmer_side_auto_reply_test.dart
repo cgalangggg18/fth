@@ -34,7 +34,7 @@ void main() {
   test('the order summary and cancel reason from the app get no reply', () {
     expect(
       repliedTo([
-        msg(1, 'b1', 'Hi! I just placed an order on AniHatid:\n• Order #12', 0),
+        msg(1, 'b1', 'Hi! I just placed an order on FTH:\n• Order #12', 0),
         msg(2, 'b1', 'I cancelled order #12. Reason: changed my mind', 1),
         msg(3, 'b1', 'Is it ready?', 2),
       ]),

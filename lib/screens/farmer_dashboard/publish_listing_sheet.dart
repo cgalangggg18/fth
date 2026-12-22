@@ -11,8 +11,8 @@ import '../../utils/number_input.dart';
 import 'crop_sheet_common.dart';
 import 'farm_form_sheet.dart';
 import 'form_back_guard.dart';
-import 'package:farmm/theme/app_theme.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/more_info.dart';
 
 /// Opens the sheet for publishing a new listing. Returns the message to show
 /// once it is published, or null when the farmer closed the sheet.
@@ -33,7 +33,7 @@ Future<String?> showPublishListingSheet(BuildContext context) {
 /// Bottom sheet for publishing a new listing. It loads the farmer's own farms
 /// and the server's crop types, so the listing is never attached to a
 /// guessed farm or crop. A crop that is not in the list can be typed in
-/// ("Other (type your crop)", see [CustomCrop]). Pops the success message
+/// ("Type my crop", see [CustomCrop]). Pops the success message
 /// once the listing is published.
 class PublishListingSheet extends StatefulWidget {
   const PublishListingSheet({super.key});
@@ -43,7 +43,7 @@ class PublishListingSheet extends StatefulWidget {
 }
 
 class _PublishListingSheetState extends State<PublishListingSheet> {
-  /// Dropdown value of "Other (type your crop)".
+  /// Dropdown value of "Type my crop".
   static const String _otherChoice = '__other_crop__';
 
   final _titleCtrl = TextEditingController();
@@ -61,7 +61,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
   List<String> _serverTypes = [];
 
   /// The types in the dropdown: catch-alls like "Other" are left out, since
-  /// "Other (type your crop)" uses them and makes the farmer name the crop.
+  /// "Type my crop" uses them and makes the farmer name the crop.
   List<String> _cropTypes = [];
 
   FarmModel? _selectedFarm;
@@ -134,7 +134,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       if (_selectedFarm != null && !farms.any((f) => f.id == _selectedFarm!.id)) _selectedFarm = null;
       if (types.isEmpty) {
         _optionsError = CropService.cropTypesEmptyOnServer
-            ? 'No crop types can be listed yet. The AniHatid team still has to set a category for each crop type. Please try again later.'
+            ? 'No crop types can be listed yet. The FTH team still has to set a category for each crop type. Please try again later.'
             : 'Couldn\'t load crop types from the server. Check your connection and try again.';
       }
     });
@@ -257,6 +257,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
   @override
   Widget build(BuildContext context) {
     return FormBackGuard(
+      isSheet: true,
       saving: _isSubmitting,
       hasChanges: () => _hasChanges,
       child: Padding(
@@ -373,7 +374,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
           child: _selectedCropType == null
               ? const SizedBox.shrink()
               : TrText(
-                  _isCustom ? 'Other (type your crop)' : _selectedCropType!,
+                  _isCustom ? 'My own crop' : _selectedCropType!,
                   overflow: TextOverflow.ellipsis,
                 ),
         ),
@@ -415,11 +416,14 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
           ),
         ],
       ),
-      Padding(
-        padding: const EdgeInsets.only(top: 6, left: 4, right: 4),
-        child: TrText(
-          'Not harvested yet? Leave stock empty (0 kg). After publishing, set the crop calendar so buyers can pre-order.',
-          style: TextStyle(fontSize: 12.5, color: AppColors.textMuted, height: 1.3),
+      const Padding(
+        padding: EdgeInsets.only(top: 6),
+        child: MoreInfo(
+          summary: 'Not harvested yet?',
+          icon: Icons.help_outline,
+          details: [
+            'Not harvested yet? Leave stock empty (0 kg). After publishing, set the crop calendar so buyers can pre-order.',
+          ],
         ),
       ),
       const SizedBox(height: 12),

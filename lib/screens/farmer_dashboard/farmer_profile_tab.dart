@@ -19,6 +19,7 @@ import '../../providers/settings_provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/farm_service.dart';
 import '../../services/listing_management_service.dart';
+import '../../widgets/drop_section.dart' show DropArrow, DropCard;
 import '../../widgets/help_sheet.dart';
 import '../../widgets/notification_bell_button.dart';
 import '../settings_screen.dart';
@@ -90,10 +91,13 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
   static const Color _darkGreen = Color(0xFF2E7D32);
   static const Color _lightGreenBg = Color(0xFFE8F5E9);
 
+  /// The open farm; opening one closes the other.
+  int? _openFarmId;
+
   /// Shown when the farmer looks at the mobile number in Edit profile: the
   /// server does not change it from this form.
   static const String _phoneNotice =
-      'Your mobile number can\'t be changed in the app yet. Contact the AniHatid team.';
+      'Your mobile number can\'t be changed in the app yet. Contact the FTH team.';
 
   /// The app's languages, by language code.
   static const Map<String, String> _languageNames = {
@@ -266,7 +270,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TrText(
-                  'AniHatid Staff must verify the new number. Until then you are signed out and can\'t sign in. '
+                  'FTH Staff must verify the new number. Until then you are signed out and can\'t sign in. '
                   'A new verification code is mailed to you.',
                   style: TextStyle(fontSize: 13, color: AppColors.textMuted),
                 ),
@@ -661,7 +665,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 ),
               ),
             );
-            return FormBackGuard(saving: isSavingCng, hasChanges: hasChanges, child: form);
+            return FormBackGuard(isSheet: true, saving: isSavingCng, hasChanges: hasChanges, child: form);
           },
         );
       },
@@ -707,7 +711,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   Expanded(
                     child: TrText(
                       'My Profile',
-                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.text),
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.3, color: AppColors.text),
                     ),
                   ),
                   NotificationBellButton(onAlertSelected: widget.onAlertSelected),
@@ -784,7 +788,13 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   ),
                 )
               else
-                for (final farm in farms) _buildFarmCard(farmService, farm, farms.length),
+                for (final farm in farms)
+                  DropCard(
+                    key: ValueKey('farm-${farm.id}'),
+                    open: _openFarmId == farm.id,
+                    onToggle: () => setState(() => _openFarmId = _openFarmId == farm.id ? null : farm.id),
+                    child: _buildFarmCard(farmService, farm, farms.length, open: _openFarmId == farm.id),
+                  ),
               const SizedBox(height: 12),
 
               // 6. Account & settings, with Log out last.
@@ -1224,7 +1234,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
       steps.add(_ProfileStep(
         icon: Icons.phone_android,
         title: 'Add your mobile number',
-        hint: 'Ask the AniHatid team to add it to your account.',
+        hint: 'Ask the FTH team to add it to your account.',
         onTap: () => _showEditCngProfileSheet(context, user),
       ));
     }
@@ -1253,7 +1263,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
                     color: AppColors.pale(Colors.orange.shade50),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(20),
                   ),
                   child: TrText(
                     steps.length == 1 ? '1 step left' : '${steps.length} steps left',
@@ -1304,7 +1314,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
                 color: AppColors.pale(_lightGreenBg),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(20),
               ),
               child: TrText(
                 '$farmCount',
@@ -1325,14 +1335,16 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
             backgroundColor: _primaryGreen,
             foregroundColor: Colors.white,
             minimumSize: const Size(48, 48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildFarmCard(FarmService farmService, FarmModel farm, int farmCount) {
+  /// Closed: name, status, place, size and number of crops. Open: the full
+  /// address, the crops and the buttons.
+  Widget _buildFarmCard(FarmService farmService, FarmModel farm, int farmCount, {required bool open}) {
     final isSelected = farmService.selectedFarmId == farm.id;
     final isActiveStatus = farm.status.toLowerCase() == 'active';
     final farmListings = _activeListings(farmId: farm.id);
@@ -1391,7 +1403,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: isActiveStatus ? _lightGreenBg : AppColors.pale(Colors.orange.shade50),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(20),
                 ),
                 child: TrText(
                   farm.status,
@@ -1402,6 +1414,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   ),
                 ),
               ),
+              DropArrow(open: open, color: _darkGreen),
             ],
           ),
           const SizedBox(height: 8),
@@ -1421,7 +1434,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                       shortLocation.isNotEmpty ? shortLocation : fullAddress,
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink(Colors.grey.shade800)),
                     ),
-                    if (shortLocation.isNotEmpty && fullAddress != shortLocation) ...[
+                    if (open && shortLocation.isNotEmpty && fullAddress != shortLocation) ...[
                       const SizedBox(height: 2),
                       TrText(
                         fullAddress,
@@ -1449,6 +1462,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               ),
             ],
           ),
+          if (open) ...[
           if (farmListings != null && farmListings.isNotEmpty) ...[
             const SizedBox(height: 8),
             _buildFarmCrops(farmListings),
@@ -1466,7 +1480,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
                     color: _primaryGreen,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(20),
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1525,6 +1539,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               ),
             ],
           ),
+          ],
         ],
       ),
     );
@@ -1536,7 +1551,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: AppColors.pale(Colors.grey.shade100),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1574,7 +1589,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
             color: AppColors.pale(_lightGreenBg),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: TrText(text, style: style),
         );
@@ -1628,7 +1643,8 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
           divider,
           _buildRow(
             icon: Icons.eco_outlined,
-            title: 'My crop type proposals',
+            title: 'Request a new crop',
+            subtitle: 'Can\'t find your crop in the list? Ask Staff to add it.',
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CropProposalsScreen())),
           ),
           divider,

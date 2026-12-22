@@ -14,6 +14,8 @@ import 'buyer_session.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/more_info.dart';
+import '../../widgets/app_header.dart';
 
 /// Cart and checkout. Each cart line is sent as its own order to
 /// POST /api/businesses/v2/orders/.
@@ -132,8 +134,8 @@ class _CartScreenState extends State<CartScreen> {
       }
       final lines = entry.value.where((r) => r.isNotEmpty).toList();
       final body = StringBuffer(lines.length == 1
-          ? 'Hi! I just placed an order on AniHatid:'
-          : 'Hi! I just placed ${lines.length} orders on AniHatid:');
+          ? 'Hi! I just placed an order on FTH:'
+          : 'Hi! I just placed ${lines.length} orders on FTH:');
       for (final line in lines) {
         body.write('\n• $line');
       }
@@ -418,7 +420,7 @@ class _CartScreenState extends State<CartScreen> {
                 prefixText: '₱ ',
                 suffixText: '/kg',
                 isDense: true,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ],
@@ -429,7 +431,7 @@ class _CartScreenState extends State<CartScreen> {
             child: const TrText('Use the farmer\'s price'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: BuyerColors.orange, foregroundColor: Colors.white),
             onPressed: () {
               final value = double.tryParse(controller.text.trim().replaceAll(',', ''));
               if (value == null || value < 0) return;
@@ -478,7 +480,7 @@ class _CartScreenState extends State<CartScreen> {
                     children: [
                       Icon(
                         r.placed ? Icons.check_circle : Icons.error_outline,
-                        color: r.placed ? const Color(0xFF2E7D32) : Colors.orange[800],
+                        color: r.placed ? BuyerColors.orange : Colors.red[700],
                         size: 20,
                       ),
                       const SizedBox(width: 10),
@@ -618,14 +620,8 @@ class _CartScreenState extends State<CartScreen> {
       },
       child: Scaffold(
         backgroundColor: AppColors.page,
-        appBar: AppBar(
-          title: TrText(
-            lines.isEmpty ? 'My Cart' : 'My Cart (${lines.length})',
-            style: TextStyle(color: AppColors.text, fontWeight: FontWeight.bold),
-          ),
-          backgroundColor: AppColors.surface,
-          elevation: 0,
-          iconTheme: IconThemeData(color: AppColors.text),
+        appBar: pageAppBar(
+          title: lines.isEmpty ? 'My Cart' : 'My Cart (${lines.length})',
         ),
         body: lines.isEmpty
             ? MarketplaceMessage(
@@ -634,7 +630,7 @@ class _CartScreenState extends State<CartScreen> {
                 message: 'Browse farmers\' crops and add the kilograms you need.',
                 action: TextButton(
                   onPressed: () => BuyerSession.showDashboardTab(context, BuyerSession.browseTab),
-                  child: const TrText('Browse crops', style: TextStyle(color: Colors.orange)),
+                  child: const TrText('Browse crops', style: TextStyle(color: BuyerColors.orange)),
                 ),
               )
             : Column(
@@ -779,7 +775,7 @@ class _CartScreenState extends State<CartScreen> {
                           child: TrText(
                             BuyerFormat.peso(cart.totalAmount),
                             textAlign: TextAlign.right,
-                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.orange),
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: BuyerColors.orange),
                           ),
                         ),
                       ],
@@ -787,9 +783,11 @@ class _CartScreenState extends State<CartScreen> {
                     const SizedBox(height: 8),
                     _buildDeliverySummary(cart),
                     const SizedBox(height: 6),
-                    TrText(
-                      'At your offered prices, before delivery fees. You see every fee before anything is sent.',
-                      style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
+                    const MoreInfo(
+                      summary: 'Before delivery fees',
+                      boxed: false,
+                      color: BuyerColors.orange,
+                      details: ['At your offered prices, before delivery fees. You see every fee before anything is sent.'],
                     ),
                   ],
                 ),
@@ -802,7 +800,7 @@ class _CartScreenState extends State<CartScreen> {
               child: ElevatedButton(
                 onPressed: (_placing || cart.itemCount == 0) ? null : _placeOrders,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.orange,
+                  backgroundColor: BuyerColors.orange,
                   disabledBackgroundColor: Colors.orange[200],
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
@@ -952,7 +950,7 @@ class _CartLineTileState extends State<_CartLineTile> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: widget.errorMessage != null ? Colors.red.shade200 : Colors.grey.shade200),
       ),
       child: Column(
@@ -1000,7 +998,7 @@ class _CartLineTileState extends State<_CartLineTile> {
                       children: [
                         TrText(
                           BuyerFormat.pricePerKg(crop.price),
-                          style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.w600, fontSize: 13),
+                          style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.w600, fontSize: 13),
                         ),
                         // "On sale" / "Pre-order"; shrinks at large text sizes.
                         SaleStatusBadge(crop: crop, compact: true),
@@ -1079,7 +1077,7 @@ class _CartLineTileState extends State<_CartLineTile> {
               ),
               TextButton(
                 onPressed: widget.enabled ? widget.onEditOffer : null,
-                child: const TrText('Offer a price', style: TextStyle(color: Colors.orange)),
+                child: const TrText('Offer a price', style: TextStyle(color: BuyerColors.orange)),
               ),
             ],
           ),
@@ -1221,7 +1219,7 @@ class _HowOrderingWorks extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 18, color: Colors.orange),
+              Icon(icon, size: 18, color: BuyerColors.orange),
               const SizedBox(width: 8),
               Expanded(child: TrText(text, style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade800)))),
             ],
@@ -1232,7 +1230,7 @@ class _HowOrderingWorks extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade200),
       ),
       child: Column(
@@ -1240,7 +1238,7 @@ class _HowOrderingWorks extends StatelessWidget {
         children: [
           const Row(
             children: [
-              Icon(Icons.info_outline, color: Colors.orange, size: 20),
+              Icon(Icons.info_outline, color: BuyerColors.orange, size: 20),
               SizedBox(width: 8),
               Expanded(child: TrText('How ordering works', style: TextStyle(fontWeight: FontWeight.bold))),
             ],
@@ -1303,14 +1301,18 @@ class _ReviewOrdersDialog extends StatelessWidget {
               const Expanded(child: TrText('Total when it arrives', style: TextStyle(fontWeight: FontWeight.bold))),
               Text(
                 BuyerFormat.peso(total),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.orange),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: BuyerColors.orange),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          const TrText(
-            'Nothing is charged now. Each farmer accepts or declines, and you pay with GCash when the produce reaches you.',
-            style: TextStyle(fontSize: 12.5),
+          const MoreInfo(
+            summary: 'Nothing is charged now',
+            icon: Icons.verified_user_outlined,
+            color: BuyerColors.orange,
+            details: [
+              'Nothing is charged now. Each farmer accepts or declines, and you pay with GCash when the produce reaches you.',
+            ],
           ),
           if (skipped > 0) ...[
             const SizedBox(height: 8),
@@ -1331,7 +1333,7 @@ class _ReviewOrdersDialog extends StatelessWidget {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const TrText('Not yet')),
         ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
+          style: ElevatedButton.styleFrom(backgroundColor: BuyerColors.orange, foregroundColor: Colors.white),
           onPressed: () => Navigator.pop(context, true),
           child: TrText(lines.length == 1 ? 'Send order' : 'Send orders'),
         ),

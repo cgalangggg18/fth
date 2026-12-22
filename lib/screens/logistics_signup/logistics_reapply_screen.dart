@@ -11,7 +11,7 @@ import '../../widgets/signup_style.dart';
 
 /// A logistics company whose application was rejected sends the 7 documents
 /// again (POST /api/movers/v2/reapply/) with its username and password. The
-/// AniHatid team then reviews it again and mails a new code.
+/// FTH team then reviews it again and mails a new code.
 ///
 /// The server only accepts this after a rejection whose documents were
 /// removed; any other case answers with a clear message.
@@ -81,7 +81,7 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
       builder: (ctx) => AlertDialog(
         title: const TrText('Documents sent'),
         content: const TrText(
-          'The AniHatid team will review your application again. When it is approved, they mail you a new verification code.',
+          'The FTH team will review your application again. When it is approved, they mail you a new verification code.',
         ),
         actions: [
           ElevatedButton(

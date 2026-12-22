@@ -8,6 +8,8 @@ import '../../services/logistics_service.dart';
 import '../../services/route_planner.dart';
 import 'logistics_common.dart';
 import 'logistics_navigation.dart';
+import '../../widgets/more_info.dart';
+import '../../widgets/app_header.dart';
 
 const Color _farmColor = Color(0xFF2E7D32);
 const Color _buyerColor = Color(0xFFF57C00);
@@ -160,12 +162,9 @@ class _RoutePlanScreenState extends State<RoutePlanScreen> {
     final time = DateFormat('MMM d, h:mm a');
     return Scaffold(
       backgroundColor: AppColors.page,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.text,
-        elevation: 0,
-        title: const TrText('Route plan', style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
+      appBar: pageAppBar(
+          title: 'Route plan',
+          actions: [
           if (_changed)
             TextButton.icon(
               onPressed: _bestOrder,
@@ -173,7 +172,7 @@ class _RoutePlanScreenState extends State<RoutePlanScreen> {
               label: const TrText('Best order', style: TextStyle(color: LogisticsColors.dark, fontWeight: FontWeight.bold)),
             ),
         ],
-      ),
+        ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
@@ -299,9 +298,12 @@ class _RoutePlanScreenState extends State<RoutePlanScreen> {
             ),
           ],
           const SizedBox(height: 16),
-          TrText(
-            'Distances and times are estimates from the map pins (straight line × 1.3 for roads, 35 km/h on local roads, 70 km/h on the expressway, 15 minutes at each stop). Traffic and road conditions change them.',
-            style: TextStyle(fontSize: 12.5, color: AppColors.textMuted, height: 1.35),
+          const MoreInfo(
+            summary: 'How distances and times are estimated',
+            color: LogisticsColors.dark,
+            details: [
+              'Distances and times are estimates from the map pins (straight line × 1.3 for roads, 35 km/h on local roads, 70 km/h on the expressway, 15 minutes at each stop). Traffic and road conditions change them.',
+            ],
           ),
         ],
       ),
@@ -316,7 +318,7 @@ class _RoutePlanScreenState extends State<RoutePlanScreen> {
               backgroundColor: LogisticsColors.dark,
               foregroundColor: Colors.white,
               minimumSize: const Size(48, 52),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
           ),
         ),

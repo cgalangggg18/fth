@@ -205,7 +205,7 @@ class FarmerService {
         return (
           success: false,
           message: '"$newCropName" isn\'t in the crop list yet, so it can\'t be published. '
-              'Pick the closest crop type, or ask the AniHatid admin to add this crop.',
+              'Pick the closest crop type, or ask the FTH admin to add this crop.',
           listingId: null,
         );
       }

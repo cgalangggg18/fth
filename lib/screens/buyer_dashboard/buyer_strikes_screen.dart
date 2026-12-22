@@ -5,6 +5,7 @@ import '../../localization/app_phrases.dart';
 import '../../services/buyer_order_service.dart';
 import 'buyer_header.dart';
 import 'marketplace_widgets.dart';
+import '../../widgets/more_info.dart';
 
 /// The buyer's standing (GET /api/businesses/strikes/): their Strikes with
 /// the reason for each, and any Order closed as Unpaid that keeps them from
@@ -54,7 +55,7 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
                     message: result?.message ?? 'Please try again.',
                     action: TextButton(
                       onPressed: _reload,
-                      child: const TrText('Try again', style: TextStyle(color: Colors.orange)),
+                      child: const TrText('Try again', style: TextStyle(color: BuyerColors.orange)),
                     ),
                   ),
                 ],
@@ -79,7 +80,7 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
                         ),
                         const SizedBox(height: 4),
                         TrText(
-                          'An earlier order was closed as Unpaid. Contact the AniHatid team to settle it.',
+                          'An earlier order was closed as Unpaid. Contact the FTH team to settle it.',
                           style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.red.shade800)),
                         ),
                         for (final b in standing.unpaidBlocks)
@@ -93,14 +94,14 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: standing.strikes.isEmpty ? const Color(0xFFE8F5E9) : AppColors.pale(BuyerColors.cream),
+                    color: standing.strikes.isEmpty ? AppColors.pale(BuyerColors.cream) : Colors.red.shade50,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
                     children: [
                       Icon(
                         standing.strikes.isEmpty ? Icons.verified_outlined : Icons.warning_amber_rounded,
-                        color: standing.strikes.isEmpty ? const Color(0xFF2E7D32) : AppColors.ink(Colors.orange.shade900),
+                        color: standing.strikes.isEmpty ? BuyerColors.dark : Colors.red.shade700,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -115,10 +116,14 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                TrText(
-                  'A Strike is added when you withdraw an order less than 24 hours before its delivery date, '
-                  'or pay more than 24 hours after it arrives.',
-                  style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                const MoreInfo(
+                  summary: 'When is a Strike added?',
+                  icon: Icons.help_outline,
+                  color: BuyerColors.orange,
+                  details: [
+                    'A Strike is added when you withdraw an order less than 24 hours before its delivery date, '
+                        'or pay more than 24 hours after it arrives.',
+                  ],
                 ),
                 const SizedBox(height: 12),
                 for (final s in standing.strikes)

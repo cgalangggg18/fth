@@ -20,11 +20,15 @@ import 'farmer_messages_screen.dart' show FarmerMessagesController;
 import '../../localization/app_phrases.dart';
 import '../../widgets/arrival_photo_dialog.dart';
 import '../../widgets/delivery_qr.dart';
+import '../../widgets/drop_section.dart' show keepDropdownInView;
 import '../../widgets/order_timeline.dart';
 import '../../models/order_history.dart';
 import '../../widgets/chat/chat_widgets.dart' show ChatDirectory, ChatRoleStyle, RoleBadge;
 import '../../services/farmer_order_auto_reply.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../widgets/order_number_badge.dart';
+import '../../widgets/order_filter_chip.dart';
+import '../../widgets/app_header.dart';
 
 const Color _primaryGreen = Color(0xFF4CAF50);
 const Color _darkGreen = Color(0xFF2E7D32);
@@ -527,6 +531,21 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
   /// Orders with a request on its way to the server.
   final Set<String> _busy = {};
 
+  /// The one open order. Until the farmer taps an order, it is the first
+  /// one that needs something from them.
+  String? _openOrderId;
+  bool _choseOrder = false;
+
+  static bool _needsFarmer(FarmerOrderModel o) => o.needsAnswer || o.canMarkPickedUp || o.canMarkArrived;
+
+  void _toggleOrder(BuildContext cardContext, FarmerOrderModel order, bool open) {
+    setState(() {
+      _choseOrder = true;
+      _openOrderId = open ? null : order.orderId;
+    });
+    if (!open) keepDropdownInView(cardContext);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -556,16 +575,8 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        title: TrText(
-          'Buyer Reservations & Orders',
-          style: TextStyle(color: AppColors.text, fontSize: 18, fontWeight: FontWeight.bold),
-        ),
-      ),
+      backgroundColor: AppColors.page,
+      appBar: tabAppBar(title: 'My Orders', subtitle: 'Accept, track and get paid'),
       body: AnimatedBuilder(
         // The farmer's answers move orders between New, Accepted and Declined.
         animation: _ctl,
@@ -595,21 +606,13 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         children: [
           for (final f in _OrderFilter.values) ...[
-            ChoiceChip(
-              avatar: f == _OrderFilter.fresh && _filter != f && _ctl.orders.any(f.matches)
-                  ? const Icon(Icons.circle, size: 10, color: Color(0xFFF57C00))
-                  : null,
-              label: Text('${context.tr(f.label)} (${_ctl.orders.where(f.matches).length})'),
+            OrderFilterChip(
+              dot: f == _OrderFilter.fresh && _filter != f && _ctl.orders.any(f.matches) ? const Color(0xFFF57C00) : null,
+              label: '${context.tr(f.label)} (${_ctl.orders.where(f.matches).length})',
               selected: _filter == f,
-              onSelected: (_) => setState(() => _filter = f),
-              selectedColor: _lightGreenBg,
-              labelStyle: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: _filter == f ? _darkGreen : AppColors.textMuted,
-              ),
-              side: BorderSide(color: _filter == f ? _primaryGreen : Colors.grey.shade300),
-              showCheckmark: false,
+              onSelected: () => setState(() => _filter = f),
+              color: _darkGreen,
+              light: _lightGreenBg,
             ),
             const SizedBox(width: 8),
           ],
@@ -662,7 +665,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: _primaryGreen,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
             onPressed: _ctl.isLoading ? null : _ctl.reload,
             icon: const Icon(Icons.refresh, color: Colors.white),
@@ -699,9 +702,11 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
         .where((o) => _filter.matches(o) && _farmerOrderMatches(o, _query) && inDateRange(o.createdAt, _dates))
         .toList();
 
+    final openId = _choseOrder ? _openOrderId : visible.where(_needsFarmer).firstOrNull?.orderId;
+
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
       children: [
         if (orders.length > 1)
           Padding(
@@ -749,7 +754,11 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
             ),
           )
         else
-          ...visible.map(_buildOrderCard),
+          for (final o in visible)
+            Builder(
+              key: ValueKey('order-${o.orderId}'),
+              builder: (cardContext) => _buildOrderCard(cardContext, o, open: o.orderId == openId),
+            ),
         // Ended orders are kept out of All; say where they are.
         if (_filter == _OrderFilter.all && _ctl.endedCount > 0)
           Padding(
@@ -1042,7 +1051,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                 foregroundColor: Colors.white,
                 elevation: 0,
                 minimumSize: const Size(48, 46),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ),
@@ -1078,7 +1087,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                       foregroundColor: AppColors.ink(Colors.red.shade700),
                       side: BorderSide(color: Colors.red.shade200),
                       minimumSize: const Size(48, 44),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     child: const TrText('Decline', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
@@ -1092,7 +1101,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                       foregroundColor: Colors.white,
                       elevation: 0,
                       minimumSize: const Size(48, 44),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     child: busy
                         ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
@@ -1232,7 +1241,9 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
     );
   }
 
-  Widget _buildOrderCard(FarmerOrderModel order) {
+  /// One order as a dropdown: number, status, crop, buyer and total always
+  /// show; delivery, chat and the next steps show when open.
+  Widget _buildOrderCard(BuildContext cardContext, FarmerOrderModel order, {required bool open}) {
     final buyer = order.buyerDisplayName;
     final estimate = _ctl.deliveryEstimateFor(order);
     // A full-size (48 px) button. With a large Font Size it gets its own line.
@@ -1246,20 +1257,13 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
       ),
     );
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 6, offset: const Offset(0, 2)),
-        ],
-      ),
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: AppTheme.cardBox(),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () => showFarmerOrderDetailSheet(context, order, estimate: estimate),
+          onTap: () => _toggleOrder(cardContext, order, open),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -1268,20 +1272,28 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                 Row(
                   children: [
                     Expanded(
-                      child: TrText(
-                        [
-                          order.displayId,
-                          if (order.createdAt != null) _dateTime.format(order.createdAt!),
-                        ].join(' • '),
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: OrderNumberBadge(label: order.displayId, color: _darkGreen),
                       ),
                     ),
                     const SizedBox(width: 8),
                     _statusChip(order),
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: const Icon(Icons.expand_more, color: _darkGreen),
+                    ),
                   ],
                 ),
+                if (order.createdAt != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: TrText(
+                      _dateTime.format(order.createdAt!),
+                      style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                    ),
+                  ),
                 const SizedBox(height: 8),
                 if (order.items.isEmpty)
                   TrText(
@@ -1308,9 +1320,9 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                         ],
                       ),
                     ),
-                if (order.farmName != null)
+                if (open && order.farmName != null)
                   TrText('Farm: ${order.farmName}', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                const Divider(height: 20),
+                if (open) const Divider(height: 20) else const SizedBox(height: 6),
                 Row(
                   children: [
                     const RoleBadge(style: ChatRoleStyle.buyer),
@@ -1337,6 +1349,23 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                     ),
                   ],
                 ),
+                // A closed order still says when it waits for the farmer.
+                if (!open && _needsFarmer(order)) ...[
+                  const SizedBox(height: 6),
+                  const Row(
+                    children: [
+                      Icon(Icons.touch_app_outlined, size: 16, color: Color(0xFFE65100)),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: TrText(
+                          'Needs your action. Tap to open.',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (open) ...[
                 const SizedBox(height: 6),
                 Row(
                   children: [
@@ -1371,6 +1400,14 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _darkGreen),
                     ),
                   ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => showFarmerOrderDetailSheet(context, order, estimate: estimate),
+                      child: const TrText('Full details', style: TextStyle(color: _darkGreen, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1397,16 +1434,9 @@ bool _farmerOrderMatches(FarmerOrderModel order, String query) {
   ]);
 }
 
-Widget _statusChip(FarmerOrderModel order, {double fontSize = 11.5}) {
+Widget _statusChip(FarmerOrderModel order) {
   final colors = orderStatusColors(order.statusGroup);
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(color: colors.bg, borderRadius: BorderRadius.circular(8)),
-    child: TrText(
-      order.statusLabel.toUpperCase(),
-      style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.bold, color: colors.fg),
-    ),
-  );
+  return OrderStatusTag(label: order.statusLabel, color: colors.fg, background: colors.bg);
 }
 
 /// Opens the chat with the buyer of [order] (only when the server sent the
@@ -1475,14 +1505,13 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                 Row(
                   children: [
                     Expanded(
-                      child: TrText(
-                        order.displayId,
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.text),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: OrderNumberBadge(label: order.displayId, color: _darkGreen),
                       ),
                     ),
-                    _statusChip(order, fontSize: 12),
+                    const SizedBox(width: 8),
+                    _statusChip(order),
                   ],
                 ),
                 if (order.createdAt != null) ...[
@@ -1701,7 +1730,7 @@ class _DeclineOrderDialogState extends State<_DeclineOrderDialog> {
             decoration: InputDecoration(
               hintText: context.tr('Add a note for the buyer'),
               isDense: true,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
             ),
           ),
         ],

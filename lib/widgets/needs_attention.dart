@@ -86,7 +86,7 @@ class _NeedsAttentionSectionState extends State<NeedsAttentionSection> {
             const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(color: AppColors.pale(Colors.orange.shade50), borderRadius: BorderRadius.circular(10)),
+              decoration: BoxDecoration(color: AppColors.pale(Colors.orange.shade50), borderRadius: BorderRadius.circular(20)),
               child: TrText(
                 '${items.length}',
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(Colors.orange.shade800)),
@@ -171,7 +171,7 @@ class _NeedsAttentionSectionState extends State<NeedsAttentionSection> {
                 side: BorderSide(color: item.color.withValues(alpha: 0.6)),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 minimumSize: const Size(64, 48),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               child: TrText(
                 item.actionLabel,

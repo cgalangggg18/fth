@@ -18,7 +18,6 @@ import 'buyer_blocked_farmers.dart';
 import 'crop_watchlist.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/notification_bell_button.dart' show showNewAlertsSnackBar;
-import 'add_to_cart_sheet.dart';
 import 'browse_filters.dart';
 import 'buyer_farmers_tab.dart';
 import 'buyer_messages.dart';
@@ -396,11 +395,11 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
               fillColor: AppColors.pale(Colors.grey.shade100),
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(12),
                 borderSide: const BorderSide(color: BuyerColors.orange),
               ),
             ),
@@ -457,7 +456,7 @@ class _BrowseCropsTabState extends State<BrowseCropsTab> {
             ),
             Expanded(
               child: RefreshIndicator(
-                color: Colors.orange,
+                color: BuyerColors.orange,
                 onRefresh: widget.onRefresh,
                 child: _buildBody(context, snapshot, all, loading),
               ),
@@ -539,30 +538,30 @@ class CropCard extends StatelessWidget {
     // Height of one line of text: Roboto takes about 1.4 times the font
     // size (measured), plus a little spare.
     double line(double fontSize) => 1.45 * textScaler.scale(fontSize);
-    final photo = (width * 0.8).clamp(96.0, 240.0);
     final text = 18 + // padding
         line(15) + // crop type
         line(12) + // listing title
         4 + 4 * (2 + line(12)) + // farmer, location, stock, harvest
         6 +
-        (line(14) > 48 ? line(14) : 48) + // price and cart button (48 px to tap)
+        (line(15) > 48 ? line(15) : 48) + // price and cart button (48 px to tap)
         4; // spare
-    return photo + text;
+    return _photoHeight(width) + text;
   }
+
+  /// The same for every card of one width, with or without a listing title.
+  static double _photoHeight(double width) => (width * 0.72).clamp(96.0, 240.0);
 
   @override
   Widget build(BuildContext context) {
-    final preOrder = SaleStatusResolver.of(crop) == SaleStatus.preOrder;
     // The harvest date, else the farmer's latest growth stage; never a guess.
     final stage = CropStatusResolver.readableStage(crop.growthStage);
     final harvestText = crop.hasHarvestDate
         ? 'Harvest ${BuyerFormat.date(crop.harvestDate)}'
         : (stage.isNotEmpty ? 'Stage: $stage' : 'Harvest date not set');
     final unavailable = CartProvider.unavailableLabel(crop);
-    final inCartKg = Provider.of<CartProvider>(context).quantityFor(crop.listingId);
     final stockText = !crop.hasAvailableKg
         ? 'Stock not set'
-        : (crop.availableKg <= 0 ? 'Sold out' : BuyerFormat.stock(crop.availableKg, preorder: crop.isPreorder));
+        : (crop.availableKg <= 0 ? CartProvider.noKgLabel(crop) : BuyerFormat.stock(crop.availableKg, preorder: crop.isPreorder));
 
     return GestureDetector(
       onTap: () {
@@ -572,24 +571,21 @@ class CropCard extends StatelessWidget {
         );
       },
       child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(15),
-          boxShadow: [
-            BoxShadow(color: Colors.grey.withValues(alpha: 0.1), spreadRadius: 1, blurRadius: 5),
-          ],
-        ),
-        child: Column(
+        decoration: AppTheme.cardBox(),
+        // The photo keeps inside the card's border.
+        clipBehavior: Clip.antiAlias,
+        child: LayoutBuilder(
+          builder: (context, box) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
+            SizedBox(
+              height: _photoHeight(box.maxWidth),
+              child: ClipRect(
                 child: Stack(
                   children: [
                     CropPhoto(crop: crop),
-                    // On sale / Pre-order (with the harvest date when known).
-                    Positioned(top: 8, left: 8, right: 44, child: _PhotoBadge(SaleStatusBadge(crop: crop))),
+                    // The harvest date is in the lines below.
+                    Positioned(top: 8, left: 8, right: 44, child: _PhotoBadge(SaleStatusBadge(crop: crop, compact: true))),
                     // Save this crop (Profile → Saved crops).
                     Positioned(
                       top: 4,
@@ -611,8 +607,9 @@ class CropCard extends StatelessWidget {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+            Expanded(
+              child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 8, 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -643,14 +640,13 @@ class CropCard extends StatelessWidget {
                   _InfoLine(
                     icon: Icons.inventory_2_outlined,
                     text: stockText,
-                    color: unavailable != null ? Colors.red[700] : null,
                   ),
                   _InfoLine(
                     icon: Icons.event_outlined,
                     text: harvestText,
-                    color: preOrder ? SaleStatusBadge.preOrderText : null,
                   ),
-                  const SizedBox(height: 6),
+                  // The price sits on the same line on every card.
+                  const Spacer(),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -663,49 +659,19 @@ class CropCard extends StatelessWidget {
                           child: TrText(
                             BuyerFormat.pricePerKg(crop.price),
                             maxLines: 1,
-                            style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 14),
+                            style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.w900, fontSize: 15),
                           ),
                         ),
                       ),
-                      Tooltip(
-                        message: unavailable ??
-                            (inCartKg > 0 ? 'In cart: ${BuyerFormat.kg(inCartKg)}' : 'Add to cart'),
-                        child: InkResponse(
-                          onTap: () => showAddToCartSheet(context, crop),
-                          radius: 24,
-                          // A 48 px area to tap; the circle keeps its size.
-                          child: SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: Center(
-                              child: Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  color: unavailable != null
-                                      ? Colors.grey[200]
-                                      : (inCartKg > 0 ? Colors.orange : Colors.orange[100]),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  unavailable != null
-                                      ? Icons.block
-                                      : (inCartKg > 0 ? Icons.shopping_cart : Icons.add),
-                                  color: unavailable != null
-                                      ? Colors.grey
-                                      : (inCartKg > 0 ? Colors.white : Colors.orange),
-                                  size: 20,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                      AddToCartCircle(crop: crop, unavailable: unavailable),
                     ],
                   ),
                 ],
               ),
             ),
+            ),
           ],
+        ),
         ),
       ),
     );
@@ -787,7 +753,7 @@ class _BuyerNeedsAttention extends StatelessWidget {
           items.add(AttentionItem(
             key: 'unchosen',
             icon: Icons.local_shipping_outlined,
-            color: const Color(0xFF0277BD),
+            color: BuyerColors.orange,
             title: unchosen.length == 1
                 ? 'No delivery company chose Order #{id}'
                 : 'No delivery company chose {n} orders',
@@ -802,7 +768,7 @@ class _BuyerNeedsAttention extends StatelessWidget {
           items.add(AttentionItem(
             key: 'unread',
             icon: Icons.chat_bubble_outline,
-            color: const Color(0xFF2E7D32),
+            color: BuyerColors.orange,
             title: unread == 1 ? '1 unread message' : '{n} unread messages',
             values: {'n': unread},
             subtitle: 'Farmers and delivery companies are waiting for your reply.',

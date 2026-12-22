@@ -55,7 +55,7 @@ class FarmerAutoReply {
     }
     if (_stockWords.hasMatch(buyerMessage)) {
       return 'For current stock, price per kg, and expected harvest/delivery dates, you can check my active crop '
-          'listings directly on my AniHatid profile. Feel free to leave your target quantity (in kg) and '
+          'listings directly on my FTH profile. Feel free to leave your target quantity (in kg) and '
           'preferred delivery date here so I can confirm right away!';
     }
     final name = farmerName.trim().isEmpty ? 'the farmer' : farmerName.trim();
@@ -70,7 +70,7 @@ class FarmerAutoReply {
   /// cart and the cancel reason). The buyer gets no auto-reply for these.
   static bool isAutomaticBuyerMessage(String body) {
     final text = body.trimLeft();
-    return text.startsWith('Hi! I just placed an order on AniHatid') || text.startsWith('I cancelled order ');
+    return text.startsWith('Hi! I just placed an order on FTH') || text.startsWith('I cancelled order ');
   }
 
   /// The auto-replies the buyer saw in this chat, worked out again on the

@@ -9,16 +9,11 @@ import 'buyer_session.dart';
 import 'cart_screen.dart';
 import 'marketplace_widgets.dart' show BuyerColors;
 import '../../localization/app_phrases.dart';
+import '../../widgets/app_header.dart';
 
 // The top bar shared by every bulk buyer tab (Browse, Farmers, Messages,
 // Orders, Profile): one title size, one subtitle style and round cream
 // buttons with orange icons, so the tabs look the same.
-
-/// Height of the header without a subtitle.
-const double _headerHeight = 64;
-
-/// Height of the header with a subtitle under the title.
-const double _headerHeightWithSubtitle = 72;
 
 /// The buyer header as an [AppBar].
 ///
@@ -34,60 +29,20 @@ PreferredSizeWidget buyerAppBar({
   List<Widget> actions = const [],
   PreferredSizeWidget? bottom,
   bool showBack = false,
-}) {
-  final sub = subtitle?.trim() ?? '';
-  final hasSubtitle = sub.isNotEmpty;
-  return AppBar(
-    backgroundColor: AppColors.surface,
-    surfaceTintColor: AppColors.surface,
-    elevation: 0,
-    scrolledUnderElevation: 0,
-    automaticallyImplyLeading: false,
-    leading: showBack ? BackButton(color: AppColors.text) : null,
-    toolbarHeight: (hasSubtitle || titleWidget != null) ? _headerHeightWithSubtitle : _headerHeight,
-    titleSpacing: showBack ? 0 : 16,
-    shape: Border(bottom: BorderSide(color: Colors.grey.shade200)),
-    title: titleWidget ?? Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        TrText(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: AppColors.text,
-            fontWeight: FontWeight.w800,
-            fontSize: 22,
-            letterSpacing: -0.3,
-          ),
-        ),
-        if (hasSubtitle) ...[
-          const SizedBox(height: 2),
-          TrText(
-            sub,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: AppColors.ink(Colors.grey.shade600),
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 0.4,
-            ),
-          ),
+}) =>
+    tabAppBar(
+      title: title,
+      subtitle: subtitle,
+      titleWidget: titleWidget,
+      bottom: bottom,
+      showBack: showBack,
+      actions: [
+        for (var i = 0; i < actions.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          actions[i],
         ],
       ],
-    ),
-    actions: [
-      for (var i = 0; i < actions.length; i++) ...[
-        if (i > 0) const SizedBox(width: 8),
-        actions[i],
-      ],
-      const SizedBox(width: 12),
-    ],
-    bottom: bottom,
-  );
-}
+    );
 
 /// A round cream button with an orange icon and an optional red count, for
 /// the buyer header.

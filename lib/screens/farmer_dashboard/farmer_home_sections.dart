@@ -129,7 +129,7 @@ class SalesSummaryCard extends StatelessWidget {
         return Container(
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(16),
             boxShadow: [
               BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 12, offset: const Offset(0, 4)),
             ],
@@ -536,7 +536,7 @@ class _RestockDialogState extends State<_RestockDialog> {
           style: ElevatedButton.styleFrom(
             backgroundColor: _primaryGreen,
             foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
           child: _saving
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
@@ -638,14 +638,17 @@ class _PayoutsSummaryCardState extends State<PayoutsSummaryCard> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    Expanded(child: _amount('Paid out', summary.paidOutTotal, _green)),
-                    Expanded(child: _amount('On the way', summary.upcomingTotal, Colors.blue.shade700)),
+                    Expanded(child: _amount('Received', summary.paidOutTotal, _green)),
+                    Expanded(child: _amount('Not yet received', summary.upcomingTotal, Colors.blue.shade700)),
                   ],
                 ),
                 if (noNumber) ...[
                   const SizedBox(height: 10),
                   TrText(
-                    "Add your GCash number so buyers' payments can reach you.",
+                    // The server holds the money until there is a number.
+                    summary.upcomingTotal > 0
+                        ? 'Add your GCash number to receive this money.'
+                        : "Add your GCash number so buyers' payments can reach you.",
                     style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.orange.shade900), fontWeight: FontWeight.w600),
                   ),
                 ],

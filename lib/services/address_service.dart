@@ -22,7 +22,7 @@ class AddressService {
     }
   }
 
-  /// AniHatid serves Region III (Central Luzon) only, and the server refuses
+  /// FTH serves Region III (Central Luzon) only, and the server refuses
   /// other addresses, so sign-up offers just this region.
   static bool isCentralLuzon(Region region) {
     final names = '${region.name} ${region.regionName}'.toLowerCase();

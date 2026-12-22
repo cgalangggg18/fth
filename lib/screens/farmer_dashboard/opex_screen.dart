@@ -9,6 +9,7 @@ import '../../services/listing_management_service.dart';
 import '../../services/opex_service.dart';
 import 'add_expenses_sheet.dart';
 import '../../localization/app_phrases.dart';
+import '../../widgets/app_header.dart';
 
 const Color _primaryGreen = Color(0xFF4CAF50);
 const Color _darkGreen = Color(0xFF2E7D32);
@@ -154,7 +155,7 @@ class _OpexScreenState extends State<OpexScreen> {
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.redAccent,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const TrText('Delete', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -193,12 +194,9 @@ class _OpexScreenState extends State<OpexScreen> {
         final canAdd = _service.hasLoaded && visible.isNotEmpty;
 
         return Scaffold(
-          appBar: AppBar(
-            title: const TrText('Expenses & Profit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-            backgroundColor: AppColors.surface,
-            foregroundColor: AppColors.text,
-            elevation: 0.5,
-          ),
+          appBar: pageAppBar(
+          title: 'Expenses & Profit',
+        ),
           floatingActionButton: canAdd
               ? FloatingActionButton.extended(
                   onPressed: () => _openExpenseSheet(entries: visible),
@@ -409,7 +407,7 @@ class _OpexScreenState extends State<OpexScreen> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _primaryGreen.withValues(alpha: 0.3), width: 1.5),
         boxShadow: [
           BoxShadow(color: _primaryGreen.withValues(alpha: 0.08), blurRadius: 10, offset: const Offset(0, 4)),
@@ -695,7 +693,7 @@ class _OpexScreenState extends State<OpexScreen> {
                   ),
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: _primaryGreen),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
               ),
@@ -993,7 +991,7 @@ class _Tag extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(20)),
       child: TrText(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
     );
   }

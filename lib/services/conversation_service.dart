@@ -286,7 +286,7 @@ class ConversationService {
     return _conversationFrom(data);
   }
 
-  /// POST report/: sends a report about this chat to the AniHatid team.
+  /// POST report/: sends a report about this chat to the FTH team.
   Future<void> report(int conversationId, String reason) async {
     final text = reason.trim();
     if (text.isEmpty) throw const ConversationException('Please say what went wrong.');

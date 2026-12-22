@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AniHatid launch splash: the logo mark on Ani green, shown until Flutter
-     draws its first frame (the animated splash in session_gate.dart then
-     continues on the same green). -->
+<!-- Modify this file to customize your launch splash screen -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/splash_green" />
-    <item>
+    <item android:drawable="@android:color/white" />
+
+    <!-- You can insert your own image assets here -->
+    <!-- <item>
         <bitmap
             android:gravity="center"
-            android:src="@drawable/splash_logo" />
-    </item>
+            android:src="@mipmap/launch_image" />
+    </item> -->
 </layer-list>

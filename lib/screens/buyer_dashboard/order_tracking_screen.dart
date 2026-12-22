@@ -21,6 +21,7 @@ import 'marketplace_widgets.dart';
 import 'order_extras.dart';
 import 'package:printing/printing.dart';
 import '../../widgets/delivery_qr.dart';
+import '../../widgets/drop_section.dart' show DropArrow, DropCard;
 import 'buyer_header.dart';
 import '../../localization/app_phrases.dart';
 import '../../widgets/arrival_photo_dialog.dart';
@@ -28,6 +29,8 @@ import '../../widgets/order_timeline.dart';
 import '../../widgets/order_search_bar.dart';
 import '../../models/order_history.dart';
 import '../../widgets/chat/chat_widgets.dart' show ChatRoleStyle, RoleBadge;
+import '../../widgets/order_number_badge.dart';
+import '../../widgets/order_filter_chip.dart';
 
 /// Which orders the Orders tab shows. Apart from All, every order is in
 /// exactly one tab. Waiting, Confirmed and Declined are the farmer's answers
@@ -82,6 +85,13 @@ bool _orderMatchesSearch(BuyerOrder order, String query) {
   ]);
 }
 
+/// True when [order] waits for the buyer: to pay, or to answer about a
+/// delivery no Mover chose.
+bool _orderNeedsBuyer(BuyerOrder order) =>
+    order.isV3 &&
+    order.id != null &&
+    (orderAwaitsPayment(order) || (order.status == 'accepted' && order.unchosenChoiceOpen));
+
 /// The buyer's real orders from the business order API.
 class OrderTrackingScreen extends StatefulWidget {
   /// True while this tab is visible; orders load the first time it is.
@@ -98,6 +108,13 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   final TextEditingController _search = TextEditingController();
   String _query = '';
   DateTimeRange? _dates;
+
+  /// The one open order. Until the buyer taps an order, it is the first one
+  /// that needs something from them (paying, or an answer).
+  String? _openOrder;
+  bool _choseOrder = false;
+
+  static String _keyOf(BuyerOrder o) => '${o.id ?? o.displayCode}';
 
   @override
   void dispose() {
@@ -142,7 +159,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         ],
       ),
       body: RefreshIndicator(
-        color: Colors.orange,
+        color: BuyerColors.orange,
         onRefresh: provider.refresh,
         // Order cards take crop and farmer names from the listings, so they
         // update when the listings are reloaded too.
@@ -176,7 +193,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         message: 'Orders you place from your cart will appear here. Pull down to refresh.',
         action: TextButton(
           onPressed: () => BuyerSession.requestedTab.value = BuyerSession.browseTab,
-          child: const TrText('Browse crops', style: TextStyle(color: Colors.orange)),
+          child: const TrText('Browse crops', style: TextStyle(color: BuyerColors.orange)),
         ),
       );
     }
@@ -184,6 +201,8 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     final shown = orders
         .where((o) => _filter.matches(o) && _orderMatchesSearch(o, _query) && inDateRange(o.createdAt, _dates))
         .toList();
+    final firstToDo = shown.where(_orderNeedsBuyer).firstOrNull;
+    final openKey = _choseOrder ? _openOrder : (firstToDo == null ? null : _keyOf(firstToDo));
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -218,10 +237,19 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           _buildNothingInFilter()
         else
           for (final order in shown)
-            _OrderCard(
-              order: order,
-              cancelling: provider.isCancelling(order),
-              onCancel: () => _confirmCancelOrder(context, order),
+            DropCard(
+              key: ValueKey('order-${_keyOf(order)}'),
+              open: _keyOf(order) == openKey,
+              onToggle: () => setState(() {
+                _choseOrder = true;
+                _openOrder = _keyOf(order) == openKey ? null : _keyOf(order);
+              }),
+              child: _OrderCard(
+                order: order,
+                cancelling: provider.isCancelling(order),
+                onCancel: () => _confirmCancelOrder(context, order),
+                open: _keyOf(order) == openKey,
+              ),
             ),
         // Ended orders are kept out of All; say where they are.
         if (_filter == _OrderFilter.all && _query.isEmpty && _dates == null && orders.any(orderStopped))
@@ -249,23 +277,14 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
       child: Row(
         children: [
           for (final f in _OrderFilter.values) ...[
-            ChoiceChip(
+            OrderFilterChip(
               // A dot on Declined: those orders need the buyer to cancel.
-              avatar: f == _OrderFilter.declined && _filter != f && orders.any(f.matches)
-                  ? Icon(Icons.circle, size: 10, color: AppColors.ink(Colors.red.shade600))
-                  : null,
-              label: Text('${context.tr(f.label)} (${orders.where(f.matches).length})', maxLines: 1),
+              dot: f == _OrderFilter.declined && _filter != f && orders.any(f.matches) ? Colors.red.shade600 : null,
+              label: '${context.tr(f.label)} (${orders.where(f.matches).length})',
               selected: _filter == f,
-              onSelected: (_) => setState(() => _filter = f),
-              selectedColor: BuyerColors.orange,
-              backgroundColor: AppColors.pale(Colors.grey.shade100),
-              showCheckmark: false,
-              labelStyle: TextStyle(
-                color: _filter == f ? Colors.white : AppColors.text,
-                fontWeight: _filter == f ? FontWeight.bold : FontWeight.normal,
-                fontSize: 13,
-              ),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              onSelected: () => setState(() => _filter = f),
+              color: BuyerColors.dark,
+              light: BuyerColors.cream,
             ),
             const SizedBox(width: 8),
           ],
@@ -308,7 +327,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
               _query = '';
               _dates = null;
             }),
-            child: const TrText('Show all orders', style: TextStyle(color: Colors.orange)),
+            child: const TrText('Show all orders', style: TextStyle(color: BuyerColors.orange)),
           ),
         ],
       ),
@@ -489,9 +508,9 @@ class _CancelOrderDialogState extends State<_CancelOrderDialog> {
             decoration: InputDecoration(
               hintText: context.tr('Add a note for the farmer'),
               isDense: true,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 borderSide: const BorderSide(color: BuyerColors.orange),
               ),
             ),
@@ -589,25 +608,29 @@ class _OrderCard extends StatelessWidget {
   /// Shown in the order sheet: "Buy again" closes the sheet first.
   final bool inSheet;
 
-  const _OrderCard({required this.order, required this.cancelling, required this.onCancel, this.inSheet = false});
+  /// Closed, only the number, status, crop, kg and total show.
+  final bool open;
 
-  /// Chip and border colours from where the order really is (see
-  /// [buyerOrderStep]): red when stopped, green when delivered, blue while a
-  /// delivery is scheduled or on the road, orange while only reserved.
+  const _OrderCard({
+    required this.order,
+    required this.cancelling,
+    required this.onCancel,
+    this.inSheet = false,
+    this.open = true,
+  });
+
+  /// Status tag colours from where the order really is (see
+  /// [buyerOrderStep]): the buyer's orange, red when stopped.
   static (Color, Color) _statusColors(BuyerOrder order) {
-    const green = (Color(0xFF2E7D32), Color(0xFFE8F5E9));
-    const orange = (Color(0xFFF57C00), Color(0xFFFFF3E0));
-    const blue = (Color(0xFF1565C0), Color(0xFFE3F2FD));
+    const orange = (BuyerColors.dark, BuyerColors.cream);
     final red = (Colors.red.shade700, Colors.red.shade50);
     final grey = (Colors.grey.shade700, Colors.grey.shade200);
 
     if (orderStopped(order)) return red;
     switch (buyerOrderStep(order)) {
       case 4:
-        return green;
       case 3:
       case 2:
-        return blue;
       case 1:
         return orange;
       default:
@@ -632,63 +655,51 @@ class _OrderCard extends StatelessWidget {
     final String? farmerId = farmerIdText.isEmpty ? null : farmerIdText;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(15),
-        border: Border(left: BorderSide(color: statusColor, width: 4)),
-        boxShadow: [BoxShadow(color: Colors.grey.withValues(alpha: 0.1), spreadRadius: 1, blurRadius: 5)],
-      ),
+      decoration: AppTheme.cardBox(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Expanded(
-                child: TrText(
-                  'Order ${order.displayCode}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: OrderNumberBadge(label: 'Order ${order.displayCode}', color: BuyerColors.orange),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: statusBg, borderRadius: BorderRadius.circular(20)),
-                child: TrText(
-                  context.tr(buyerOrderStatusLabel(order)).toUpperCase(),
-                  style: TextStyle(color: statusColor, fontSize: 12, fontWeight: FontWeight.bold),
-                ),
-              ),
+              const SizedBox(width: 8),
+              OrderStatusTag(label: buyerOrderStatusLabel(order), color: statusColor, background: statusBg),
+              if (!inSheet) DropArrow(open: open, color: BuyerColors.orange),
             ],
           ),
           if (order.createdAt != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: TrText(
-                'Placed ${DateFormat('MMM d, yyyy • h:mm a').format(order.createdAt!)}',
+                DateFormat('MMM d, y • h:mm a').format(order.createdAt!),
                 style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
               ),
             ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // The crop's icon, the same one the marketplace and cart show.
               if (order.title != null || order.cropTypeName != null) ...[
-                CropIconBox(icon: CropIcons.cropIconForAny([names.title, names.description]), size: 32, radius: 8),
-                const SizedBox(width: 10),
+                CropIconBox(icon: CropIcons.cropIconForAny([names.title, names.description]), size: 26, radius: 7),
+                const SizedBox(width: 8),
               ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TrText(
-                      names.title,
+                    // "Mango — 10 kg", as on the farmer's card.
+                    Text(
+                      [context.tr(names.title), if (order.quantityKg != null) BuyerFormat.kg(order.quantityKg!)].join(' — '),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.text),
                     ),
                     if (names.description != null)
                       TrText(
@@ -702,44 +713,58 @@ class _OrderCard extends StatelessWidget {
               ),
             ],
           ),
-          if (seller.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Row(
-                children: [
-                  const RoleBadge(style: ChatRoleStyle.farmer),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: TrText(seller, style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5)),
-                  ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // Flexible: with very large text the two sides wrap instead of overflowing.
-              Flexible(
+              const RoleBadge(style: ChatRoleStyle.farmer),
+              const SizedBox(width: 6),
+              Expanded(
                 child: TrText(
-                  order.quantityKg != null ? BuyerFormat.kg(order.quantityKg!) : 'Quantity not provided',
-                  style: TextStyle(fontSize: 14, color: AppColors.text),
+                  seller.isNotEmpty ? seller : 'Name not shown',
+                  maxLines: open ? 2 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: seller.isNotEmpty ? AppColors.text : Colors.grey,
+                  ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Flexible(
-                child: TrText(
-                  order.total != null ? BuyerFormat.peso(order.total!) : 'Total not provided',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    fontSize: order.total != null ? 18 : 13,
-                    fontWeight: FontWeight.bold,
-                    color: order.total != null ? Colors.orange : AppColors.ink(Colors.grey.shade600),
-                  ),
+              const SizedBox(width: 8),
+              TrText(
+                order.total != null ? BuyerFormat.peso(order.total!) : 'Total not provided',
+                style: TextStyle(
+                  fontSize: order.total != null ? 17 : 12,
+                  fontWeight: FontWeight.w900,
+                  color: order.total != null ? BuyerColors.orange : Colors.grey,
                 ),
               ),
             ],
           ),
+          // Closed: still say when it waits for the buyer.
+          if (!open && _orderNeedsBuyer(order))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.touch_app_outlined, size: 16, color: Color(0xFFE65100)),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      !orderAwaitsPayment(order)
+                          ? context.tr('No Mover chose this delivery yet')
+                          : order.payBy != null && order.paymentOverdueAt == null
+                              ? context.trf('Pay by {time}, or you get a Strike.', {
+                                  'time': DateFormat('MMM d, h:mm a').format(order.payBy!),
+                                })
+                              : context.tr('Please pay for this order. Tap to open.'),
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (open) ...[
           // Where the order is now (cancelled orders have no steps to show).
           if (!orderStopped(order)) ...[
             const SizedBox(height: 12),
@@ -820,7 +845,7 @@ class _OrderCard extends StatelessWidget {
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(0, 48),
                   side: BorderSide(color: Colors.red.shade400),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 onPressed: cancelling ? null : onCancel,
                 child: cancelling
@@ -835,6 +860,7 @@ class _OrderCard extends StatelessWidget {
                       ),
               ),
             ),
+          ],
           ],
         ],
       ),
@@ -1181,7 +1207,6 @@ class _V3StatusNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const green = Color(0xFF2E7D32);
     final o = order;
     switch (o.status) {
       case 'proposed':
@@ -1220,8 +1245,8 @@ class _V3StatusNote extends StatelessWidget {
         final free = o.withdrawFreeUntil;
         return _note(
           Icons.verified_outlined,
-          green,
-          const Color(0xFFE8F5E9),
+          BuyerColors.dark,
+          BuyerColors.cream,
           context.tr('Accepted by the farmer'),
           [
             if (o.deliveryDate != null) context.trf('Delivery date: {date}', {'date': _day.format(o.deliveryDate!)}),
@@ -1244,7 +1269,7 @@ class _V3StatusNote extends StatelessWidget {
             context.tr('The 24 hours to pay have passed and a Strike was added. You can still pay now.')
           else if (o.payBy != null)
             context.trf('Pay by {time}, or you get a Strike.', {'time': _when.format(o.payBy!)}),
-          if (o.problemSettledAt != null) context.tr('The AniHatid team settled your reported problem.'),
+          if (o.problemSettledAt != null) context.tr('The FTH team settled your reported problem.'),
           context.tr('Paying with GCash confirms you received the order.'),
         ],
       );
@@ -1252,8 +1277,8 @@ class _V3StatusNote extends StatelessWidget {
     if (o.paymentSucceeded && o.status != 'completed') {
       return _note(
         Icons.hourglass_bottom,
-        green,
-        const Color(0xFFE8F5E9),
+        BuyerColors.dark,
+        BuyerColors.cream,
         context.tr('Payment received'),
         [context.tr('GCash confirmed it. The order shows Completed in a moment.')],
       );
@@ -1264,11 +1289,11 @@ class _V3StatusNote extends StatelessWidget {
         Colors.orange.shade900,
         BuyerColors.cream,
         context.tr('You reported a problem'),
-        [context.tr('The AniHatid team will settle what you pay.')],
+        [context.tr('The FTH team will settle what you pay.')],
       );
     }
     if (o.status == 'completed') {
-      return _note(Icons.check_circle_outline, green, const Color(0xFFE8F5E9), context.tr('Paid. Thank you!'), const []);
+      return _note(Icons.check_circle_outline, BuyerColors.dark, BuyerColors.cream, context.tr('Paid. Thank you!'), const []);
     }
     return const SizedBox.shrink();
   }
@@ -1317,17 +1342,19 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
     _checkingPayment = true;
     final messenger = ScaffoldMessenger.of(context);
     final provider = Provider.of<OrderProvider>(context, listen: false);
+    // Kept: the card may close (and this widget go) while waiting.
+    final id = _id;
     void say(String text, {bool error = false}) => messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: TrText(text),
-        backgroundColor: error ? Colors.red.shade700 : const Color(0xFF2E7D32),
+        backgroundColor: error ? Colors.red.shade700 : BuyerColors.dark,
       ));
     try {
       for (var attempt = 0; attempt < 5; attempt++) {
         if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 3));
         await provider.refresh();
-        final o = provider.orderById(_id);
+        final o = provider.orderById(id);
         if (o == null) return;
         if (o.status == 'completed' || o.paymentStatus == 'succeeded') {
           _awaitingPayment = false;
@@ -1412,7 +1439,7 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
       final o = widget.order;
       final seller = [?o.farmerName, ?o.farmName].where((s) => s.isNotEmpty).join(' • ');
       final bytes = await buildProofOfDeliveryPdf(o, title: o.title, seller: seller, photo: photo);
-      await Printing.sharePdf(bytes: bytes, filename: 'AniHatid-Proof-of-delivery-${o.displayCode.replaceAll(RegExp(r'[^A-Za-z0-9-]'), '')}.pdf');
+      await Printing.sharePdf(bytes: bytes, filename: 'FTH-Proof-of-delivery-${o.displayCode.replaceAll(RegExp(r'[^A-Za-z0-9-]'), '')}.pdf');
     } catch (_) {
       if (mounted) _snack('Couldn\'t create the proof of delivery. Please try again.', error: true);
     } finally {
@@ -1426,7 +1453,7 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
       builder: (_) => _ReportProblemDialog(orderId: _id),
     );
     if (sent == null || !mounted) return;
-    _snack('Report sent. The AniHatid team will settle what you pay; paying is paused until then.');
+    _snack('Report sent. The FTH team will settle what you pay; paying is paused until then.');
     unawaited(_reload());
   }
 
@@ -1486,7 +1513,7 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
                 backgroundColor: BuyerColors.orange,
                 foregroundColor: Colors.white,
                 minimumSize: const Size(0, 48),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           if (photo || canReport)
@@ -1522,7 +1549,7 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(0, 46),
                 side: BorderSide(color: Colors.red.shade400),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               child: _busy == 'cancel'
                   ? _spinner(Colors.red)
@@ -1598,7 +1625,7 @@ class _ReportProblemDialogState extends State<_ReportProblemDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TrText(
-              'Instead of paying, tell the AniHatid team what went wrong. They will settle what you pay (from the full amount to nothing). You can report only once.',
+              'Instead of paying, tell the FTH team what went wrong. They will settle what you pay (from the full amount to nothing). You can report only once.',
               style: TextStyle(fontSize: 13, color: AppColors.textMuted),
             ),
             const SizedBox(height: 8),
@@ -1627,7 +1654,7 @@ class _ReportProblemDialogState extends State<_ReportProblemDialog> {
               maxLines: 3,
               decoration: InputDecoration(
                 labelText: context.tr('What happened?'),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
             if (_error != null) TrText(_error!, style: TextStyle(color: AppColors.ink(Colors.red.shade700), fontSize: 13)),

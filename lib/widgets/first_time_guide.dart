@@ -24,7 +24,7 @@ class FirstTimeGuide {
 
   static const Map<GuideRole, List<_GuidePage>> _pages = {
     GuideRole.farmer: [
-      _GuidePage(Icons.agriculture_rounded, 'Welcome to AniHatid',
+      _GuidePage(Icons.agriculture_rounded, 'Welcome to FTH',
           'Sell your harvest to bulk buyers. A delivery company carries it from your farm to the buyer.'),
       _GuidePage(Icons.home_rounded, 'Home',
           '"Needs attention" at the top shows what is waiting for you. Tap its button to go straight there.'),
@@ -36,7 +36,7 @@ class FirstTimeGuide {
           'Chat with buyers and delivery companies. If you get stuck, open Profile, then Help.'),
     ],
     GuideRole.buyer: [
-      _GuidePage(Icons.storefront_rounded, 'Welcome to AniHatid',
+      _GuidePage(Icons.storefront_rounded, 'Welcome to FTH',
           'Buy crops in bulk straight from local farmers. A delivery company brings them to your business.'),
       _GuidePage(Icons.search_rounded, 'Browse',
           'Tap a crop to see its price, harvest date and farmer. Add it to your cart, then place your order.'),
@@ -48,7 +48,7 @@ class FirstTimeGuide {
           'Chat with farmers and delivery companies. If you get stuck, open Profile, then Help.'),
     ],
     GuideRole.logistics: [
-      _GuidePage(Icons.local_shipping_rounded, 'Welcome to AniHatid',
+      _GuidePage(Icons.local_shipping_rounded, 'Welcome to FTH',
           'Carry farmers\' crops to bulk buyers. Your company is paid for each delivery.'),
       _GuidePage(Icons.inventory_2_rounded, 'Deliveries',
           'Open deliveries are accepted orders no company has taken yet. Choose the ones you can carry.'),
@@ -216,10 +216,10 @@ class _GuideDialogState extends State<_GuideDialog> {
                     backgroundColor: dark,
                     foregroundColor: Colors.white,
                     minimumSize: const Size.fromHeight(54),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   child: TrText(
-                    _last ? 'Start using AniHatid' : 'Next',
+                    _last ? 'Start using FTH' : 'Next',
                     style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                   ),
                 ),

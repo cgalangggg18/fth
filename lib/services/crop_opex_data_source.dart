@@ -98,6 +98,8 @@ class ServerCropOpexDataSource implements CropOpexDataSource {
       expenses: e.expenses?.map(OpexExpense.fromListingExpense).toList(growable: false),
       isLoading: e.isLoading || !e.initialLoadDone,
       error: e.expensesError,
+      listing: listing,
+      calendar: e.calendar,
     );
   }
 }

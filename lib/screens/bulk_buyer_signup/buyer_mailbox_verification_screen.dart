@@ -188,7 +188,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
     return answer != null;
   }
 
-  /// "Request a new code", step 2: asks the AniHatid team to review the account
+  /// "Request a new code", step 2: asks the FTH team to review the account
   /// again and mail a new code (POST /api/businesses/code-requests/).
   /// Nothing is sent by SMS.
   Future<AccountActionResult> _sendNewCodeRequest() {
@@ -237,7 +237,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
                     l10n?.translate('check_mailbox') ?? 'Check your mailbox',
                     widget.fromLogin
                       ? (l10n?.translate('verify_from_login_note') ?? 'If your account is waiting for verification, enter the code we mailed you.')
-                      : (l10n?.translate('mailbox_sub') ?? 'After the AniHatid team reviews your registration, an 8-character verification code is mailed to your registered address. Enter it here when it arrives.'),
+                      : (l10n?.translate('mailbox_sub') ?? 'After the FTH team reviews your registration, an 8-character verification code is mailed to your registered address. Enter it here when it arrives.'),
                   ),
                   if (_askPhone) ...[
                     SignUpPhoneField(

@@ -616,7 +616,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     if (reason == null || !mounted) return;
     try {
       await _service.report(_id, reason);
-      if (mounted) _snack('Thank you. Your report was sent to the AniHatid team.');
+      if (mounted) _snack('Thank you. Your report was sent to the FTH team.');
     } on ConversationException catch (e) {
       if (!mounted) return;
       _snack(e.message);
@@ -1318,7 +1318,7 @@ class _ReportDialogState extends State<_ReportDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const TrText('The AniHatid team will review this chat. Tell us what went wrong.'),
+            const TrText('The FTH team will review this chat. Tell us what went wrong.'),
             const SizedBox(height: 12),
             TextField(
               controller: _reason,

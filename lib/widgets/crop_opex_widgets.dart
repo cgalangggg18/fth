@@ -51,14 +51,25 @@ class CropStageChip extends StatelessWidget {
   }
 }
 
-/// A crop tile: name, stage, expense count and its own total OPEX.
+/// A crop tile: name, stage, expense count and its own total OPEX. With
+/// [details] it is a dropdown: they show under the tile while [open].
 class OpexCropCard extends StatelessWidget {
-  const OpexCropCard({super.key, required this.crop, required this.onTap, this.onAddExpense, this.onRetry});
+  const OpexCropCard({
+    super.key,
+    required this.crop,
+    required this.onTap,
+    this.onAddExpense,
+    this.onRetry,
+    this.open = false,
+    this.details,
+  });
 
   final OpexCrop crop;
   final VoidCallback onTap;
   final VoidCallback? onAddExpense;
   final VoidCallback? onRetry;
+  final bool open;
+  final Widget? details;
 
   @override
   Widget build(BuildContext context) {
@@ -74,12 +85,15 @@ class OpexCropCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: open ? FarmerThemeColors.primary.withValues(alpha: 0.5) : Colors.grey.shade200),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 8, offset: const Offset(0, 2))],
       ),
       child: Material(
         color: Colors.transparent,
-        child: InkWell(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+        InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
@@ -131,9 +145,25 @@ class OpexCropCard extends StatelessWidget {
                     child: _totalColumn(total),
                   ),
                 ),
+                if (details != null)
+                  AnimatedRotation(
+                    turns: open ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: const Icon(Icons.expand_more, color: FarmerThemeColors.dark),
+                  ),
               ],
             ),
           ),
+        ),
+            if (details != null)
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                alignment: Alignment.topCenter,
+                child: open
+                    ? Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 4), child: details)
+                    : const SizedBox(width: double.infinity),
+              ),
+          ],
         ),
       ),
     );

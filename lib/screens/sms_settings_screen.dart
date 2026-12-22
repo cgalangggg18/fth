@@ -8,6 +8,7 @@ import '../services/api_errors.dart';
 import '../services/auth_service.dart';
 import '../services/phone_alerts.dart';
 import 'ratings/rate_orders_screen.dart' show ratingAccent;
+import '../widgets/app_header.dart';
 
 // Text messages (capstone ticket 15) and phone notifications (ticket 35),
 // the same routes under every role:
@@ -147,19 +148,10 @@ class _SmsSettingsScreenState extends State<SmsSettingsScreen> {
   Widget build(BuildContext context) {
     final accent = _accent;
     return Scaffold(
-      backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => Navigator.maybePop(context),
+      backgroundColor: AppColors.page,
+      appBar: pageAppBar(
+          title: 'Text messages and alerts',
         ),
-        titleSpacing: 0,
-        title: TrText('Text messages and alerts', style: TextStyle(color: accent, fontWeight: FontWeight.bold)),
-      ),
       body: _loading
           ? Center(child: CircularProgressIndicator(color: accent))
           : ListView(
@@ -215,7 +207,7 @@ class _SmsSettingsScreenState extends State<SmsSettingsScreen> {
                   subtitle: TrText(
                     _pushAvailable
                         ? 'Order updates show on your phone even when the app is closed.'
-                        : 'Coming soon: AniHatid has not switched on phone notifications yet. The bell in the app still shows every update.',
+                        : 'Coming soon: FTH has not switched on phone notifications yet. The bell in the app still shows every update.',
                   ),
                 ),
                 if (PhoneAlerts.supported)
@@ -229,7 +221,7 @@ class _SmsSettingsScreenState extends State<SmsSettingsScreen> {
                     },
                     title: const TrText('Show in the notification bar', style: TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: const TrText(
-                      'New updates show at the top of your phone while AniHatid is open or in the background. Nothing shows once the app is closed.',
+                      'New updates show at the top of your phone while FTH is open or in the background. Nothing shows once the app is closed.',
                     ),
                   ),
               ],

@@ -5,6 +5,8 @@ import '../../localization/app_phrases.dart';
 import '../../services/auth_service.dart';
 import '../../services/logistics_service.dart';
 import 'logistics_common.dart';
+import '../../widgets/more_info.dart';
+import '../../widgets/app_header.dart';
 
 /// The company's Strikes (GET /api/movers/strikes/), newest first: giving a
 /// delivery back less than 24 hours before pickup, or not showing up at the
@@ -35,12 +37,9 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.page,
-      appBar: AppBar(
-        title: const TrText('Strikes', style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.text,
-        elevation: 0.5,
-      ),
+      appBar: pageAppBar(
+          title: 'Strikes',
+        ),
       body: RefreshIndicator(
         color: LogisticsColors.dark,
         onRefresh: _reload,
@@ -56,14 +55,16 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),
               children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(color: AppColors.pale(LogisticsColors.light), borderRadius: BorderRadius.circular(12)),
-                  child: const TrText(
-                    'A Strike is recorded when you give a delivery back less than 24 hours before its pickup date, '
-                    'or when you don\'t show up at the farm. Buyers and farmers count on you, so keep them low.',
-                    style: TextStyle(fontSize: 13, color: LogisticsColors.dark),
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 14),
+                  child: MoreInfo(
+                    summary: 'When is a Strike recorded?',
+                    icon: Icons.help_outline,
+                    color: LogisticsColors.dark,
+                    details: [
+                      'A Strike is recorded when you give a delivery back less than 24 hours before its pickup date, '
+                          'or when you don\'t show up at the farm. Buyers and farmers count on you, so keep them low.',
+                    ],
                   ),
                 ),
                 if (result == null || !result.success || strikes == null)

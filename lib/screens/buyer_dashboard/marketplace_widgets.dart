@@ -16,13 +16,16 @@ class BuyerColors {
   /// Accent orange (#F57C00): prices, links, buttons.
   static const Color orange = Color(0xFFF57C00);
 
+  /// Darker orange for small text on cream, where #F57C00 is hard to read.
+  static const Color dark = Color(0xFFE65100);
+
   /// Cream (#FFF5E6): highlighted cards and backgrounds.
   static const Color cream = Color(0xFFFFF5E6);
 
   /// Soft border for cream cards.
   static const Color creamBorder = Color(0xFFFFE0B2);
 
-  /// Green of the verified badge.
+  /// Green of the verified badge: it is about the farmer.
   static const Color verified = Color(0xFF2E7D32);
 }
 
@@ -97,7 +100,7 @@ class VerifiedBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     if (compact) {
       return const Tooltip(
-        message: 'Verified by AniHatid',
+        message: 'Verified by FTH',
         child: Icon(Icons.verified, size: 18, color: BuyerColors.verified),
       );
     }
@@ -218,25 +221,59 @@ Future<void> reloadFeedAfterStockChange() async {
   }
 }
 
-/// Pill for a listing that can't be ordered ("Sold out", "Stock not set").
+/// One tag on a crop: "On sale", "Pre-order", "Fully reserved", "Best price".
+/// All have the same size and shape; only the colours differ. Shrinks to fit
+/// at large text.
+class CropTag extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color color;
+  final Color background;
+  final Color? border;
+
+  const CropTag({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.color = Colors.white,
+    required this.background,
+    this.border,
+  });
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: border ?? background),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13, color: color),
+              const SizedBox(width: 4),
+              TrText(
+                text,
+                maxLines: 1,
+                style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+/// Tag of a listing that can't be ordered ("Fully reserved", "Out of stock").
 class UnavailableBadge extends StatelessWidget {
   final String label;
   const UnavailableBadge({super.key, required this.label});
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: TrText(
-        label.toUpperCase(),
-        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.4),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => CropTag(icon: Icons.block, text: label, background: const Color(0xFF616161));
 }
 
 /// Farmer-uploaded crop photo, or the crop's icon when there is none.
@@ -298,7 +335,7 @@ class SaleStatusBadge extends StatelessWidget {
   static const Color preOrderText = Color(0xFFB34700);
 
   /// Labels from [CartProvider.unavailableLabel] that mean "no stock to sell".
-  static const Set<String> _noStockLabels = {'Sold out', 'Stock not set', 'Unavailable'};
+  static const Set<String> _noStockLabels = {'Sold out', 'Fully reserved', 'Stock not set', 'Unavailable'};
 
   /// True when the listing has no orderable stock, so "On sale" / "Pre-order"
   /// must not be shown; an Out of Stock / Unavailable badge replaces it.
@@ -308,7 +345,7 @@ class SaleStatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final unavailable = CartProvider.unavailableLabel(crop);
     if (_noStockLabels.contains(unavailable)) {
-      return UnavailableBadge(label: unavailable == 'Sold out' ? 'Out of Stock' : unavailable!);
+      return UnavailableBadge(label: unavailable == 'Sold out' ? 'Out of stock' : unavailable!);
     }
     final status = SaleStatusResolver.of(crop);
     final onSale = status == SaleStatus.onSale;
@@ -318,29 +355,12 @@ class SaleStatusBadge extends StatelessWidget {
     return Tooltip(
       // Long-press explains the badge in a sentence.
       message: SaleStatusResolver.explanation(crop),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Container(
-          padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9, vertical: compact ? 3 : 4),
-          decoration: BoxDecoration(
-            color: onSale ? BuyerColors.orange : AppColors.pale(BuyerColors.cream),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: BuyerColors.orange, width: 1.2),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(onSale ? Icons.check_circle : Icons.schedule, size: compact ? 12 : 13, color: fg),
-              const SizedBox(width: 4),
-              TrText(
-                text,
-                maxLines: 1,
-                style: TextStyle(color: fg, fontSize: compact ? 10.5 : 11.5, fontWeight: FontWeight.bold),
-              ),
-            ],
-          ),
-        ),
+      child: CropTag(
+        icon: onSale ? Icons.check_circle : Icons.schedule,
+        text: text,
+        color: fg,
+        background: onSale ? BuyerColors.orange : AppColors.pale(BuyerColors.cream),
+        border: BuyerColors.orange,
       ),
     );
   }
@@ -415,7 +435,7 @@ class MarketplaceLoading extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const CircularProgressIndicator(color: Colors.orange),
+                  const CircularProgressIndicator(color: BuyerColors.orange),
                   const SizedBox(height: 16),
                   TrText(label, style: TextStyle(color: AppColors.ink(Colors.grey.shade600))),
                 ],
@@ -458,14 +478,14 @@ class MarketplaceError extends StatelessWidget {
       action: needsLogin
           ? ElevatedButton(
               onPressed: () => BuyerSession.logout(context, openLogin: true),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(backgroundColor: BuyerColors.orange, foregroundColor: Colors.white),
               child: const TrText('LOG IN AGAIN'),
             )
           : OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
               label: const TrText('Retry'),
-              style: OutlinedButton.styleFrom(foregroundColor: Colors.orange),
+              style: OutlinedButton.styleFrom(foregroundColor: BuyerColors.orange),
             ),
     );
   }
