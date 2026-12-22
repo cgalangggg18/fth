@@ -1,8 +1,7 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import '../../models/conversation_models.dart';
-import '../../providers/cart_provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/conversation_inbox.dart';
 import '../../services/conversation_service.dart';
@@ -11,8 +10,9 @@ import '../../widgets/chat/chat_widgets.dart';
 import 'buyer_chat_screen.dart';
 import 'buyer_order_notifications.dart';
 import 'buyer_session.dart';
-import 'cart_screen.dart';
 import 'marketplace_widgets.dart';
+import 'buyer_header.dart';
+import '../../localization/app_phrases.dart';
 
 // Bulk buyer <-> farmer messages: the Messages tab (inbox), the "Message"
 // button, the unread count, and a watcher that announces new messages.
@@ -30,14 +30,14 @@ Future<void> openFarmerChat(BuildContext context, {required String farmerId, Str
   final navigator = Navigator.of(context);
   final id = farmerId.trim();
   final name = (farmerName ?? '').trim();
-  final who = name.isEmpty ? 'This farmer' : name;
+  final who = name.isEmpty ? context.tr('This farmer') : name;
 
   if (id.isEmpty) {
-    messenger?.showSnackBar(SnackBar(content: Text('$who can\'t receive messages yet.')));
+    messenger?.showSnackBar(SnackBar(content: TrText('{name} can\'t receive messages yet.', values: {'name': who})));
     return;
   }
   if (!AuthService.isAuthenticated) {
-    messenger?.showSnackBar(const SnackBar(content: Text('Please log in to message farmers.')));
+    messenger?.showSnackBar(const SnackBar(content: TrText('Please log in to message farmers.')));
     return;
   }
 
@@ -61,7 +61,10 @@ Future<void> openFarmerChat(BuildContext context, {required String farmerId, Str
       return;
     }
     messenger?.showSnackBar(SnackBar(
-      content: Text(e.recipientUnavailable ? '$who can\'t receive messages right now.' : e.message),
+      content: TrText(
+        e.recipientUnavailable ? '{name} can\'t receive messages right now.' : e.message,
+        values: {'name': who},
+      ),
     ));
   } finally {
     _openingChatWith.value = null;
@@ -155,12 +158,12 @@ class MessageFarmerButton extends StatelessWidget {
         return OutlinedButton.icon(
           onPressed: onPressed,
           icon: icon,
-          label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          label: TrText(label, maxLines: 1, overflow: TextOverflow.ellipsis),
           style: OutlinedButton.styleFrom(
             foregroundColor: BuyerColors.orange,
             side: const BorderSide(color: BuyerColors.orange),
             minimumSize: Size(64, minHeight),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
         );
       },
@@ -222,13 +225,11 @@ class _BuyerMessagesTabState extends State<BuyerMessagesTab> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
-      appBar: AppBar(
-        title: const Text('Messages', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        actions: const [_CartButton(), BuyerNotificationBell()],
+      backgroundColor: AppColors.page,
+      appBar: buyerAppBar(
+        title: 'Messages',
+        subtitle: 'Your chats with farmers',
+        actions: const [BuyerCartButton(), BuyerNotificationBell()],
       ),
       body: RefreshIndicator(
         color: BuyerColors.orange,
@@ -242,7 +243,9 @@ class _BuyerMessagesTabState extends State<BuyerMessagesTab> {
   }
 
   Widget _buildBody() {
-    final conversations = _inbox.conversations;
+    // Threads with farmers this buyer blocked are hidden (unblock them from
+    // Profile → Blocked farmers).
+    final conversations = _inbox.conversations.where((c) => !c.blockedByMe).toList();
     final error = _inbox.error;
 
     if (conversations.isEmpty) {
@@ -279,7 +282,11 @@ class _BuyerMessagesTabState extends State<BuyerMessagesTab> {
           key: ValueKey(conversation.id),
           conversation: conversation,
           palette: buyerChatPalette,
-          avatar: FarmerAvatar(name: participant.name, photoUrl: farmerPhotoFor(participant.userId), size: 48),
+          // Farmers keep their profile photo inside the green ring.
+          avatar: ChatRoleAvatar(
+            participant: participant,
+            photoUrl: participant.isFarmer ? farmerPhotoFor(participant.userId) : null,
+          ),
           badges: [if (participant.verified && participant.isFarmer) const VerifiedBadge(compact: true)],
           subtitle: conversationSubtitle(conversation, blockedWord: 'farmer'),
           onTap: () => _open(conversation),
@@ -301,38 +308,21 @@ class _RefreshErrorBanner extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.all(12),
       padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-      decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
       child: Row(
         children: [
           Icon(Icons.cloud_off_rounded, color: Colors.red[700], size: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              'Couldn\'t refresh: $message',
+            child: TrText(
+              'Couldn\'t refresh: {message}',
+              values: {'message': message},
               style: TextStyle(color: Colors.red[800], fontSize: 12.5),
             ),
           ),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
+          TextButton(onPressed: onRetry, child: const TrText('Retry')),
         ],
       ),
-    );
-  }
-}
-
-/// Cart icon with the number of cart lines; opens the cart.
-class _CartButton extends StatelessWidget {
-  const _CartButton();
-
-  @override
-  Widget build(BuildContext context) {
-    final count = context.watch<CartProvider>().itemCount;
-    return BadgeIconButton(
-      icon: Icons.shopping_cart_outlined,
-      count: count,
-      tooltip: 'Cart',
-      iconColor: Colors.orange,
-      badgeColor: Colors.red,
-      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CartScreen())),
     );
   }
 }
@@ -354,7 +344,7 @@ class BuyerMessagesNavIcon extends StatelessWidget {
         return Badge(
           isLabelVisible: count > 0,
           backgroundColor: Colors.red,
-          label: Text(count > 99 ? '99+' : '$count'),
+          label: TrText(count > 99 ? '99+' : '$count'),
           child: Icon(selected ? Icons.chat_bubble : Icons.chat_bubble_outline),
         );
       },
@@ -482,8 +472,11 @@ class _BuyerMessagesWatcherState extends State<BuyerMessagesWatcher> with Widget
     final generation = _inbox.generation;
     final first = fresh.first;
     final text = fresh.length == 1
-        ? 'New message from ${first.participant.name}'
-        : 'New messages from ${first.participant.name} and ${fresh.length - 1} more';
+        ? context.trf('New message from {name}', {'name': first.participant.name})
+        : context.trf('New messages from {name} and {count} more', {
+            'name': first.participant.name,
+            'count': fresh.length - 1,
+          });
 
     messenger.hideCurrentSnackBar();
     final announcement = messenger.showSnackBar(SnackBar(
@@ -496,11 +489,11 @@ class _BuyerMessagesWatcherState extends State<BuyerMessagesWatcher> with Widget
         children: [
           const Icon(Icons.chat_bubble, color: Colors.white, size: 18),
           const SizedBox(width: 10),
-          Expanded(child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis)),
+          Expanded(child: TrText(text, maxLines: 2, overflow: TextOverflow.ellipsis)),
         ],
       ),
       action: SnackBarAction(
-        label: 'Open',
+        label: context.tr('Open'),
         textColor: Colors.white,
         onPressed: () {
           // Only for the dashboard and account that got the message.

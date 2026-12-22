@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'crop_service.dart' show ReferencePrice;
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -74,6 +75,15 @@ class ListingCalendar {
     this.deliveryDate,
   });
 
+  /// The server's rule: a Crop with no stock takes Preorders when its
+  /// calendar has an expected harvest above 0 and both harvesting dates.
+  bool get setsUpPreorders =>
+      (expectedQuantityKg ?? 0) > 0 && harvestingStart != null && harvestingEnd != null;
+
+  /// Buyers may pre-order at most 80% of the expected harvest (before
+  /// subtracting Preorders already accepted). Null when no Preorders.
+  double? get preorderLimitKg => setsUpPreorders ? expectedQuantityKg! * 0.8 : null;
+
   factory ListingCalendar.fromJson(Map<String, dynamic> j) => ListingCalendar(
         calendarId: _int(j['calendar_id']),
         landPreparationStart: _date(j['land_preparation_start']),
@@ -103,12 +113,17 @@ class ListingPricing {
   /// Why there is no suggestion, e.g. "no_expenses" or "missing_quantity".
   final String? unavailableReason;
 
+  /// Staff's latest Reference Price for the crop type (a reference, not a
+  /// set price; capstone ticket 03), or null.
+  final ReferencePrice? referencePrice;
+
   const ListingPricing({
     required this.markupPerKg,
     this.totalExpenses,
     this.expectedQuantityKg,
     this.suggestedPricePerKg,
     this.unavailableReason,
+    this.referencePrice,
   });
 
   factory ListingPricing.fromJson(Map<String, dynamic> j) => ListingPricing(
@@ -117,6 +132,7 @@ class ListingPricing {
         expectedQuantityKg: _num(j['expected_quantity_kg']),
         suggestedPricePerKg: _num(j['suggested_price_per_kg']),
         unavailableReason: j['unavailable_reason']?.toString(),
+        referencePrice: ReferencePrice.tryParse(j['reference_price']),
       );
 
   /// Plain-language reason the suggested price is missing, or null.
@@ -323,6 +339,30 @@ class ListingManagementService {
         'Couldn\'t update the expense.',
         okMessage: 'Expense updated.',
       );
+
+  // --- Remove listing ---------------------------------------------------
+
+  /// DELETE /api/farmers/listings/{id}/: soft-deletes the listing on the
+  /// server (deleted_at), so it never comes back after logout/login and
+  /// buyers stop seeing it. Orders already placed are kept.
+  /// Needs the backend change that adds this route; until it is deployed the
+  /// server answers 405 and nothing is removed.
+  Future<ListingOpResult<void>> deleteListing(String listingId) async {
+    final result = await _run<void>(
+      () => http.delete(_uri(listingId, ''), headers: AuthService.authenticatedHeaders),
+      (_) {},
+      'Couldn\'t remove the listing.',
+      okMessage: 'Listing removed.',
+    );
+    // DRF answers 405 {"detail": "Method \"DELETE\" not allowed."} before the route exists.
+    if (!result.success && (result.message.contains('405') || result.message.toLowerCase().contains('not allowed'))) {
+      return ListingOpResult(
+        success: false,
+        message: 'The server doesn\'t support removing listings yet. Hide it from buyers instead for now.',
+      );
+    }
+    return result;
+  }
 
   Future<ListingOpResult<void>> deleteExpense(String listingId, int expenseId) => _run(
         () => http.delete(_uri(listingId, 'expenses/$expenseId/'), headers: AuthService.authenticatedHeaders),

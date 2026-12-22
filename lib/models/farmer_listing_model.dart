@@ -1,6 +1,7 @@
 import '../utils/crop_icons.dart';
 import '../utils/custom_crop.dart';
 import 'buyer_marketplace_models.dart';
+import 'freshness.dart';
 
 class FarmerListingModel {
   final String listingId;
@@ -24,6 +25,12 @@ class FarmerListingModel {
   final String? imageUrl;
   final List<StagePhoto> stagePhotos;
 
+  /// The current harvest's Freshness (an estimate, not proof of quality).
+  final Freshness? freshness;
+
+  /// Who carries delivered Orders: true when the Farmer does.
+  final bool farmerDelivers;
+
   FarmerListingModel({
     required this.listingId,
     this.cropId,
@@ -40,6 +47,8 @@ class FarmerListingModel {
     required this.isActive,
     this.imageUrl,
     this.stagePhotos = const [],
+    this.freshness,
+    this.farmerDelivers = false,
   });
 
   bool get isSoldOut => availableStockKg <= 0;
@@ -85,6 +94,8 @@ class FarmerListingModel {
       isActive: isActive ?? this.isActive,
       imageUrl: clearImageUrl ? null : (imageUrl ?? this.imageUrl),
       stagePhotos: stagePhotos ?? this.stagePhotos,
+      freshness: freshness,
+      farmerDelivers: farmerDelivers,
     );
   }
 
@@ -160,6 +171,8 @@ class FarmerListingModel {
       isActive: isActiveRaw == true || isActiveRaw == 1 || isActiveRaw?.toString().toLowerCase() == 'true',
       imageUrl: text(json['image_url']) ?? text(json['image']),
       stagePhotos: photos,
+      freshness: Freshness.tryParse(json['freshness']),
+      farmerDelivers: json['farmer_delivers'] == true,
     );
   }
 

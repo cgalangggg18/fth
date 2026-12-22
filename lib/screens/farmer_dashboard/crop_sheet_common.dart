@@ -2,6 +2,7 @@
 // formatters, state widgets, and thin adapters over FarmerService so every
 // tab reports success / failure the same way.
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import '../../services/api_constants.dart';
 import '../../services/auth_service.dart';
 import '../../services/farmer_service.dart';
 import '../../services/listing_management_service.dart';
+import '../../localization/app_phrases.dart';
 
 const Color kSheetGreen = Color(0xFF4CAF50);
 const Color kSheetGreenDark = Color(0xFF2E7D32);
@@ -64,7 +66,7 @@ void showSheetSnack(BuildContext context, String message, {bool error = false}) 
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      content: Text(message),
+      content: TrText(message),
       backgroundColor: error ? Colors.red.shade700 : kSheetGreenDark,
       behavior: SnackBarBehavior.floating,
     ));
@@ -228,7 +230,7 @@ class SheetErrorState extends StatelessWidget {
       width: double.infinity,
       padding: EdgeInsets.all(compact ? 14 : 20),
       decoration: BoxDecoration(
-        color: Colors.red.shade50,
+        color: AppColors.pale(Colors.red.shade50),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.red.shade100),
       ),
@@ -236,18 +238,18 @@ class SheetErrorState extends StatelessWidget {
         children: [
           Icon(Icons.cloud_off_outlined, color: Colors.red.shade400, size: compact ? 24 : 32),
           const SizedBox(height: 8),
-          Text(
+          TrText(
             message,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: Colors.red.shade800),
+            style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.red.shade800)),
           ),
           if (onRetry != null) ...[
             const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Retry'),
-              style: OutlinedButton.styleFrom(foregroundColor: Colors.red.shade700),
+              label: const TrText('Retry'),
+              style: OutlinedButton.styleFrom(foregroundColor: AppColors.ink(Colors.red.shade700)),
             ),
           ],
         ],
@@ -271,7 +273,7 @@ class SheetEmptyState extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFA),
+        color: AppColors.page,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.grey.shade200),
       ),
@@ -279,10 +281,10 @@ class SheetEmptyState extends StatelessWidget {
         children: [
           Icon(icon, color: Colors.grey.shade400, size: 32),
           const SizedBox(height: 8),
-          Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          TrText(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           if (message != null) ...[
             const SizedBox(height: 4),
-            Text(message!, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+            TrText(message!, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
           ],
           if (action != null) ...[
             const SizedBox(height: 12),
@@ -290,29 +292,6 @@ class SheetEmptyState extends StatelessWidget {
           ],
         ],
       ),
-    );
-  }
-}
-
-/// Small caps section heading in the farmer green.
-class SheetSectionTitle extends StatelessWidget {
-  final String text;
-  final Widget? trailing;
-
-  const SheetSectionTitle(this.text, {super.key, this.trailing});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            text.toUpperCase(),
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: kSheetGreenDark, letterSpacing: 0.8),
-          ),
-        ),
-        ?trailing,
-      ],
     );
   }
 }
@@ -330,8 +309,8 @@ class SheetCard extends StatelessWidget {
       width: double.infinity,
       padding: padding,
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade200),
       ),
       child: child,
@@ -365,20 +344,83 @@ class FormErrorBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.red.shade50,
+        color: AppColors.pale(Colors.red.shade50),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.red.shade100),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline, size: 18, color: Colors.red.shade700),
+          Icon(Icons.error_outline, size: 18, color: AppColors.ink(Colors.red.shade700)),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(message, style: TextStyle(fontSize: 13, color: Colors.red.shade800)),
+            child: TrText(message, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.red.shade800))),
           ),
         ],
       ),
     );
   }
+}
+
+/// A numbered step: a green circle (a check once filled in) and its name.
+class SheetStepHeader extends StatelessWidget {
+  final int number;
+  final String title;
+  final bool optional;
+  final bool done;
+
+  const SheetStepHeader(this.number, this.title, {super.key, this.optional = false, this.done = false});
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: done ? kSheetGreen : AppColors.surface,
+              border: Border.all(color: kSheetGreen, width: 2),
+            ),
+            child: done
+                ? const Icon(Icons.check, size: 16, color: Colors.white)
+                : Text('$number', style: const TextStyle(fontWeight: FontWeight.bold, color: kSheetGreenDark)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              children: [
+                // The number and the line show the order; no "Step" word.
+                TrText(
+                  title,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: kSheetGreenDark),
+                ),
+                if (optional)
+                  TrText('(optional)', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
+              ],
+            ),
+          ),
+        ],
+      );
+}
+
+/// The fields of a step, with a line down to the next step.
+class SheetStepBody extends StatelessWidget {
+  final List<Widget> children;
+  final bool last;
+
+  const SheetStepBody({super.key, required this.children, this.last = false});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(left: 13),
+        padding: EdgeInsets.fromLTRB(23, 10, 0, last ? 4 : 20),
+        decoration: BoxDecoration(
+          border: last ? null : Border(left: BorderSide(color: kSheetGreen.withValues(alpha: 0.35), width: 2)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      );
 }

@@ -2,24 +2,34 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/locale_provider.dart';
 import '../providers/settings_provider.dart';
+import '../theme/app_theme.dart';
 import 'buyer_dashboard/marketplace_widgets.dart' show BuyerColors;
+import '../widgets/app_header.dart';
 
 /// Settings & Accessibility: the Font Size picker with a live preview.
-/// Opened from the farmer Profile tab and the buyer account menu.
+/// Opened from the farmer, bulk buyer and logistics Profile tabs.
 class SettingsScreen extends StatelessWidget {
   /// Uses the buyer orange/cream colours instead of the farmer green.
   final bool forBuyer;
 
-  const SettingsScreen({super.key, this.forBuyer = false});
+  /// Uses the logistics blue instead of the farmer green.
+  final bool forLogistics;
+
+  const SettingsScreen({super.key, this.forBuyer = false, this.forLogistics = false});
 
   // Farmer colours (same as the farmer dashboard).
   static const Color _primaryGreen = Color(0xFF4CAF50);
   static const Color _darkGreen = Color(0xFF2E7D32);
   static const Color _lightGreenBg = Color(0xFFE8F5E9);
 
-  Color get _primary => forBuyer ? BuyerColors.orange : _primaryGreen;
-  Color get _dark => forBuyer ? BuyerColors.orange : _darkGreen;
-  Color get _lightBg => forBuyer ? BuyerColors.cream : _lightGreenBg;
+  // Logistics blue (same as the logistics dashboard).
+  static const Color _logisticsBlue = Color(0xFF03A9F4);
+  static const Color _logisticsDark = Color(0xFF0277BD);
+  static const Color _logisticsLight = Color(0xFFE1F5FE);
+
+  Color get _primary => forLogistics ? _logisticsBlue : (forBuyer ? BuyerColors.orange : _primaryGreen);
+  Color get _dark => forLogistics ? _logisticsDark : (forBuyer ? BuyerColors.orange : _darkGreen);
+  Color get _lightBg => forLogistics ? _logisticsLight : (forBuyer ? BuyerColors.cream : _lightGreenBg);
 
   /// Language code -> the language's own name (shown the same in every language).
   static const Map<String, String> _languages = {
@@ -36,22 +46,15 @@ class SettingsScreen extends StatelessWidget {
     final currentLanguage = localeProvider.locale.languageCode;
     // Final size on this phone (phone text size x Font Size), e.g. 115%.
     final percent = (MediaQuery.textScalerOf(context).scale(100)).round();
+    // Dark green, orange or blue titles are hard to read on a dark page:
+    // the brighter shade is used there.
+    final titleColor = context.isDark ? _primary : _dark;
+    final lightBg = context.tint(_primary, _lightBg);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Settings & Accessibility',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+      appBar: pageAppBar(
+          title: 'Settings & Accessibility',
         ),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
-        elevation: 0.5,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 22),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => Navigator.maybePop(context),
-        ),
-      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20.0),
         child: Column(
@@ -63,27 +66,28 @@ class SettingsScreen extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w900,
-                color: _dark,
+                color: titleColor,
                 letterSpacing: 0.8,
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Choose the language of the app. It changes right away and is remembered the next time you open the app.',
-              style: TextStyle(fontSize: 14, color: Colors.black87, height: 1.4),
+              style: TextStyle(fontSize: 14, color: context.textPrimary, height: 1.4),
             ),
             const SizedBox(height: 12),
             Container(
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surface,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.grey.shade300),
+                border: Border.all(color: context.borderColor),
               ),
               child: Column(
                 children: [
                   for (final language in _languages.entries) ...[
                     if (language.key != _languages.keys.first) const Divider(height: 1),
                     _buildRadioTile(
+                      context,
                       label: language.value,
                       isSelected: language.key == currentLanguage,
                       onSelect: () => localeProvider.setLocale(Locale(language.key)),
@@ -100,38 +104,20 @@ class SettingsScreen extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w900,
-                color: _dark,
+                color: titleColor,
                 letterSpacing: 0.8,
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Choose the text size that is easiest for you to read. It changes every screen right away '
               'and also follows the text size set on your phone.',
-              style: TextStyle(fontSize: 14, color: Colors.black87, height: 1.4),
+              style: TextStyle(fontSize: 14, color: context.textPrimary, height: 1.4),
             ),
             const SizedBox(height: 20),
 
-            // --- RADIO SELECTION LIST ---
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.grey.shade300),
-              ),
-              child: Column(
-                children: [
-                  for (final option in FontSizeOption.values) ...[
-                    if (option != FontSizeOption.values.first) const Divider(height: 1),
-                    _buildOptionTile(
-                      option: option,
-                      currentOption: currentOption,
-                      onSelect: () => settingsProvider.setFontSizeOption(option),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            // --- SLIDER ---
+            _buildFontSizeSlider(context, currentOption, settingsProvider.setFontSizeOption),
             const SizedBox(height: 24),
 
             // --- LIVE PREVIEW SECTION ---
@@ -140,20 +126,20 @@ class SettingsScreen extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w900,
-                color: _dark,
+                color: titleColor,
                 letterSpacing: 0.8,
               ),
             ),
             const SizedBox(height: 4),
             Text(
               'Text size now: $percent%',
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
+              style: TextStyle(fontSize: 12, color: context.textSecondary),
             ),
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.surface,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: _primary, width: 2),
                 boxShadow: [
@@ -172,24 +158,24 @@ class SettingsScreen extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: _lightBg,
+                          color: lightBg,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Icon(Icons.eco, color: _dark, size: 28),
+                        child: Icon(forLogistics ? Icons.local_shipping : Icons.eco, color: titleColor, size: 28),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Sample Crop - Yellow Corn',
-                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                            Text(
+                              forLogistics ? 'Sample Trip #12 - Isuzu Elf' : 'Sample Crop - Yellow Corn',
+                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: context.textPrimary),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '5,000 kg available @ ₱24.50 / kg',
-                              style: TextStyle(fontSize: 14, color: Colors.grey.shade800, fontWeight: FontWeight.w600),
+                              forLogistics ? '3 drop-offs • 2,500 kg of 3,000 kg' : '5,000 kg available @ ₱24.50 / kg',
+                              style: TextStyle(fontSize: 14, color: context.textSecondary, fontWeight: FontWeight.w600),
                             ),
                           ],
                         ),
@@ -201,7 +187,7 @@ class SettingsScreen extends StatelessWidget {
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: _lightBg,
+                      color: lightBg,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     // Wrap lets the amount move to the next line when text is big.
@@ -211,12 +197,12 @@ class SettingsScreen extends StatelessWidget {
                       spacing: 8,
                       children: [
                         Text(
-                          forBuyer ? 'Order total:' : 'Estimated Net Profit:',
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                          forLogistics ? 'Load:' : (forBuyer ? 'Order total:' : 'Estimated Net Profit:'),
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: context.textPrimary),
                         ),
                         Text(
-                          '₱61,250.00',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _dark),
+                          forLogistics ? '83% full' : '₱61,250.00',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: titleColor),
                         ),
                       ],
                     ),
@@ -230,12 +216,15 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  /// One language choice, styled like the Font Size choices below it.
-  Widget _buildRadioTile({
+  /// One language choice.
+  Widget _buildRadioTile(
+    BuildContext context, {
     required String label,
     required bool isSelected,
     required VoidCallback onSelect,
+    IconData? icon,
   }) {
+    final selectedColor = context.isDark ? _primary : _dark;
     return Semantics(
       inMutuallyExclusiveGroup: true,
       checked: isSelected,
@@ -254,13 +243,17 @@ class SettingsScreen extends StatelessWidget {
                   size: 24,
                 ),
                 const SizedBox(width: 14),
+                if (icon != null) ...[
+                  Icon(icon, size: 22, color: isSelected ? selectedColor : context.textSecondary),
+                  const SizedBox(width: 10),
+                ],
                 Expanded(
                   child: Text(
                     label,
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
-                      color: isSelected ? _dark : Colors.black87,
+                      color: isSelected ? selectedColor : context.textPrimary,
                     ),
                   ),
                 ),
@@ -272,47 +265,74 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildOptionTile({
-    required FontSizeOption option,
-    required FontSizeOption currentOption,
-    required VoidCallback onSelect,
-  }) {
-    final isSelected = option == currentOption;
-    final percent = (option.scale * 100).round();
-    return InkWell(
-      onTap: onSelect,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
-        child: Row(
-          children: [
-            Icon(
-              isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? _primary : Colors.grey,
-              size: 24,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                '${option.label} ($percent%)',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: isSelected ? _dark : Colors.black87,
+  /// The Font Size as a line to slide, like a volume control: it stops at
+  /// each size and the whole app changes as it moves. The small and big A
+  /// also go one size down or up when tapped.
+  Widget _buildFontSizeSlider(BuildContext context, FontSizeOption current, ValueChanged<FontSizeOption> onChanged) {
+    const options = FontSizeOption.values;
+    final index = current.index;
+    String nameOf(FontSizeOption o) => '${o.label} (${(o.scale * 100).round()}%)';
+
+    Widget letter(double size, String tooltip, int target) {
+      final enabled = target >= 0 && target < options.length;
+      return IconButton(
+        tooltip: tooltip,
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        onPressed: enabled ? () => onChanged(options[target]) : null,
+        // The letters keep their size, so the line doesn't get shorter.
+        icon: Text(
+          'A',
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(fontSize: size, fontWeight: FontWeight.bold, color: enabled ? _dark : Colors.grey),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+      decoration: BoxDecoration(
+        color: context.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.borderColor),
+      ),
+      child: Column(
+        children: [
+          Text(
+            nameOf(current),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: _dark),
+          ),
+          Row(
+            children: [
+              letter(16, 'Smaller text', index - 1),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 6,
+                    activeTrackColor: _primary,
+                    inactiveTrackColor: _lightBg,
+                    thumbColor: _dark,
+                    overlayColor: _primary.withValues(alpha: 0.15),
+                    activeTickMarkColor: Colors.white,
+                    inactiveTickMarkColor: _primary,
+                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 13),
+                  ),
+                  child: Slider(
+                    value: index.toDouble(),
+                    max: (options.length - 1).toDouble(),
+                    divisions: options.length - 1,
+                    semanticFormatterCallback: (v) => nameOf(options[v.round()]),
+                    onChanged: (v) {
+                      final picked = options[v.round()];
+                      if (picked != current) onChanged(picked);
+                    },
+                  ),
                 ),
               ),
-            ),
-            // "Aa" drawn at this option's size, so the choices are easy to compare.
-            Text(
-              'Aa',
-              style: TextStyle(
-                fontSize: 18 * option.scale,
-                fontWeight: FontWeight.bold,
-                color: isSelected ? _dark : Colors.black54,
-              ),
-            ),
-          ],
-        ),
+              letter(28, 'Bigger text', index + 1),
+            ],
+          ),
+        ],
       ),
     );
   }

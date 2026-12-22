@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'region3_address_service.dart';
 import '../models/farmer_registration_model.dart';
 import 'api_constants.dart';
 
@@ -21,185 +22,108 @@ class RegistrationService {
     'national_id',
   ];
 
-  /// Farmers and buyers register through V2 presigned uploads only; other
-  /// roles (logistics) use the V1 endpoints.
+  /// The seven documents /api/movers/v2/register/ (and v2/reapply/)
+  /// requires, one each.
+  static const List<String> moverDocumentTypes = [
+    'ltfrb_franchise_for_trucking',
+    'vehicle_photo',
+    'vehicle_driver_license',
+    'national_id',
+    'official_receipt',
+    'certificate_of_registration',
+    'nbi_clearance',
+  ];
+
+  /// Farmers, buyers and logistics companies all register through V2
+  /// presigned uploads.
   static Future<bool> submitRegistration({required String role, required Map<String, dynamic> data}) async {
     lastError = null;
     lastRegisterTimedOut = false;
 
     final bool isBusinessRole = (role == 'BulkBuyer' || role == 'Bulk Buyer' || role == 'Bulk_Buyer' || role == 'Business');
 
-    // Farmers and buyers register through V2 only. V1 can only send
-    // placeholder document links, so falling back to it after a V2 failure
-    // created accounts with fake documents. A V2 failure is shown as it is.
+    // Every role registers through V2 only. V1 can only send placeholder
+    // document links, so falling back to it after a V2 failure created
+    // accounts with fake documents. A V2 failure is shown as it is.
     if (isBusinessRole || role == 'Farmer') {
-      return _submitViaV2(data: data, isBusinessRole: isBusinessRole);
+      return _submitViaV2(data: data, kind: isBusinessRole ? _V2Kind.business : _V2Kind.farmer);
     }
 
-    // V1 is kept for logistics only. Any other role (e.g. a typo such as
-    // 'farmer') is refused rather than sent to V1 with fake documents.
-    if (role != 'Logistics') {
-      debugPrint('RegistrationService: unsupported role "$role"');
-      lastError = 'This account type cannot be registered from the app.';
-      return false;
+    if (role == 'Logistics' || role == 'Mover_Manager') {
+      return _submitViaV2(data: data, kind: _V2Kind.mover);
     }
 
-    // --- V1 DIRECT JSON / MULTIPART (logistics) ---
-    const String endpoint = ApiConstants.registerLogisticsEndpoint;
-
-    final String fullUrl = '${ApiConstants.baseUrl}$endpoint';
-    final Uri uri = Uri.parse(fullUrl);
-
-    // Build valid HTTP document URLs required by backend validators for the 'documents' field
-    List<String> cleanDocUrls = [];
-    if (data['documents'] is List) {
-      List docs = data['documents'];
-      for (int i = 0; i < docs.length; i++) {
-        var item = docs[i];
-        String url = '';
-        if (item is Map) {
-          url = (item['url'] ?? item['document_url'] ?? item['file'] ?? '').toString();
-        } else {
-          url = item?.toString() ?? '';
-        }
-
-        if (url.startsWith('http://') || url.startsWith('https://')) {
-          cleanDocUrls.add(url);
-        } else {
-          cleanDocUrls.add('${ApiConstants.baseUrl}/media/documents/doc_${i + 1}.jpg');
-        }
-      }
-    }
-
-    while (cleanDocUrls.length < 4) {
-      int next = cleanDocUrls.length + 1;
-      cleanDocUrls.add('${ApiConstants.baseUrl}/media/documents/doc_$next.jpg');
-    }
-
-    dynamic payloadDocuments;
-    if (data['documents'] is List && (data['documents'] as List).isNotEmpty && (data['documents'] as List).first is Map) {
-      payloadDocuments = data['documents'];
-    } else {
-      payloadDocuments = cleanDocUrls;
-    }
-
-    final String targetRole = data['role']?.toString() ?? role;
-
-    try {
-      debugPrint('Attempting Primary Method: JSON POST to $fullUrl with Role: $targetRole...');
-      final Map<String, dynamic> jsonPayload = Map<String, dynamic>.from(data);
-      jsonPayload['role'] = targetRole;
-
-      jsonPayload['documents'] = payloadDocuments;
-      jsonPayload['document_urls'] = cleanDocUrls;
-
-      final jsonResponse = await http.post(
-        uri,
-        headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-        body: jsonEncode(jsonPayload),
-      ).timeout(const Duration(seconds: 25));
-
-      debugPrint('Primary JSON Response Status: ${jsonResponse.statusCode}');
-
-      if (jsonResponse.statusCode == 200 || jsonResponse.statusCode == 201) {
-        debugPrint('✅ SUCCESS via Primary JSON POST.');
-        return true;
-      } else {
-        lastError = _parseServerError(jsonResponse.body);
-      }
-    } catch (jsonErr) {
-      debugPrint('Primary JSON POST Exception: $jsonErr');
-    }
-
-    // Multipart Fallback
-    const int maxRetries = 2;
-    for (int attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        var request = http.MultipartRequest('POST', uri);
-        request.headers.addAll({'Accept': 'application/json'});
-
-        request.fields['role'] = targetRole;
-
-        data.forEach((key, value) {
-          if (key == 'documents' || key == 'document_paths' || key == 'verification_code' || key == 'otp') return;
-
-          if (value is Map) {
-            request.fields[key] = jsonEncode(value);
-            value.forEach((subKey, subValue) {
-              if (subValue != null) {
-                String valStr = subValue.toString();
-                if (_shouldCapitalizeKey('${key}_$subKey')) valStr = _capitalize(valStr);
-                request.fields['${key}_$subKey'] = valStr;
-                request.fields['$key.$subKey'] = valStr;
-              }
-            });
-          } else if (value is List) {
-            request.fields[key] = jsonEncode(value);
-          } else if (value != null) {
-            String strVal = value.toString();
-            if (_shouldCapitalizeKey(key)) {
-              strVal = _capitalize(strVal);
-            }
-            request.fields[key] = strVal;
-          }
-        });
-
-        request.fields['documents'] = jsonEncode(payloadDocuments);
-        request.fields['document_urls'] = jsonEncode(cleanDocUrls);
-
-        List<String?> localFilePaths = [];
-        if (data['document_paths'] is List) {
-          localFilePaths = List<String?>.from((data['document_paths'] as List).map((e) => e?.toString()));
-        }
-
-        for (int i = 0; i < localFilePaths.length; i++) {
-          final String? localPath = localFilePaths[i];
-          if (localPath == null || localPath.isEmpty || localPath.startsWith('{')) continue;
-
-          try {
-            if (!kIsWeb) {
-              final file = File(localPath);
-              if (file.existsSync()) {
-                request.files.add(await http.MultipartFile.fromPath('files', localPath, filename: 'doc_${i + 1}.jpg'));
-              }
-            }
-          } catch (e) {
-            debugPrint('Error attaching document file at $localPath: $e');
-          }
-        }
-
-        var streamedResponse = await request.send().timeout(const Duration(seconds: 35));
-        var response = await http.Response.fromStream(streamedResponse);
-
-        if (response.statusCode == 200 || response.statusCode == 201) {
-          return true;
-        } else {
-          lastError = _parseServerError(response.body);
-        }
-      } catch (e) {
-        debugPrint('Multipart attempt $attempt error: $e');
-      }
-
-      if (attempt < maxRetries) {
-        await Future.delayed(const Duration(seconds: 1));
-      }
-    }
-
-    lastError ??= "Unable to register. Please verify your information and try again.";
+    // Any other role (e.g. a typo such as 'farmer') is refused.
+    debugPrint('RegistrationService: unsupported role "$role"');
+    lastError = 'This account type cannot be registered from the app.';
     return false;
   }
 
   /// V2 registration: presigned uploads of every required document, then
+  /// Farmer V2 registration needs a map pin for the residence and for the
+  /// Farm (`personal_gps_coordinates`, `farm_gps_coordinates`; capstone
+  /// ticket 22), each inside its barangay. The app has no map, so it sends
+  /// the barangay's pin from the Region III list, as Buyer and Logistics
+  /// sign-up do. A pin that can't be found is left out; the server then
+  /// says which address needs one.
+  static Future<void> _addFarmerPins(Map<String, dynamic> payload) async {
+    final homeCode = payload.remove('app_barangay_code')?.toString();
+    final farmCode = payload.remove('app_farm_barangay_code')?.toString();
+    try {
+      final catalogue = await Region3AddressService.load();
+      String? pin(String prefix, String? code) {
+        // By the barangay's code first (the picker's 9-digit PSGC code,
+        // or the 10-digit one the server uses), then by its name.
+        final byCode = catalogue.pins[psgc10(code)];
+        if (byCode != null) return byCode;
+        return catalogue.pinForNames(
+          province: '${payload['${prefix}province'] ?? ''}',
+          city: '${payload['${prefix}municipality'] ?? payload['${prefix}city'] ?? ''}',
+          barangay: '${payload['${prefix}barangay'] ?? payload['${prefix}baranggay'] ?? ''}',
+        );
+      }
+
+      final home = pin('', homeCode);
+      final farm = pin('farm_', farmCode);
+      debugPrint('RegistrationService: farmer pins home=${home != null} farm=${farm != null}');
+      // No pin in the list: register without one (capstone ticket 48); the
+      // Farmer adds it later with "Add map pin".
+      if (home != null) {
+        payload['personal_gps_coordinates'] = home;
+      } else {
+        payload['personal_no_pin'] = true;
+      }
+      if (farm != null) {
+        payload['farm_gps_coordinates'] = farm;
+      } else {
+        payload['farm_no_pin'] = true;
+      }
+    } catch (e) {
+      debugPrint('RegistrationService: Region III pins not loaded: ${e.runtimeType}');
+    }
+  }
+
+  /// A barangay's PSGC code in the server's 10-digit form: "035402001"
+  /// (region 03, province 54, town 02, barangay 001) becomes "0305402001".
+  @visibleForTesting
+  static String psgc10(String? code) {
+    final c = (code ?? '').trim();
+    if (c.length == 9 && RegExp(r'^\d{9}$').hasMatch(c)) return '${c.substring(0, 2)}0${c.substring(2)}';
+    return c;
+  }
+
   /// POST .../v2/register/ with one upload token per document type.
-  static Future<bool> _submitViaV2({required Map<String, dynamic> data, required bool isBusinessRole}) async {
+  static Future<bool> _submitViaV2({required Map<String, dynamic> data, required _V2Kind kind}) async {
     // Set just before the register request goes out: only a timeout after
     // that point can mean the account was created anyway.
     bool registerSent = false;
     try {
       debugPrint('--- [V2 PRESIGNED UPLOADS REGISTRATION PIPELINE] ---');
-      final String uploadUrlsEndpoint = isBusinessRole 
-          ? ApiConstants.businessV2UploadUrlsEndpoint 
-          : ApiConstants.farmerV2UploadUrlsEndpoint;
+      final String uploadUrlsEndpoint = switch (kind) {
+        _V2Kind.business => ApiConstants.businessV2UploadUrlsEndpoint,
+        _V2Kind.mover => ApiConstants.moverV2UploadUrlsEndpoint,
+        _V2Kind.farmer => ApiConstants.farmerV2UploadUrlsEndpoint,
+      };
 
       final Uri uploadSlotUri = Uri.parse('${ApiConstants.baseUrl}$uploadUrlsEndpoint');
 
@@ -225,8 +149,11 @@ class RegistrationService {
         docTypes = List<String>.from((data['document_types'] as List).map((e) => e.toString()));
       }
 
-      final List<String> requiredTypes =
-          isBusinessRole ? buyerDocumentTypes : FarmerRegistrationModel.requiredDocumentTypes;
+      final List<String> requiredTypes = switch (kind) {
+        _V2Kind.business => buyerDocumentTypes,
+        _V2Kind.mover => moverDocumentTypes,
+        _V2Kind.farmer => FarmerRegistrationModel.requiredDocumentTypes,
+      };
 
       // Default document types if missing
       if (docTypes.isEmpty) {
@@ -254,9 +181,9 @@ class RegistrationService {
       debugPrint('[V2] files ready (${pending.length}): '
           '${pending.map((p) => '${p.docType} [${p.contentType}, ${p.bytes.length} B]').join(' | ')}');
 
-      // Both v2/register/ endpoints accept exactly one upload for each of
-      // their doc_types (5 for farmers, 4 for buyers), so stop here with a
-      // clear message instead of uploading a partial set.
+      // Every v2/register/ endpoint accepts exactly one upload for each of
+      // its doc_types (5 for farmers, 4 for buyers, 7 for logistics), so stop
+      // here with a clear message instead of uploading a partial set.
       final have = pending.map((p) => p.docType).toSet();
       final missing = requiredTypes.where((type) => !have.contains(type)).toList();
       if (missing.isNotEmpty) {
@@ -266,115 +193,52 @@ class RegistrationService {
         return false;
       }
 
-      if (pending.isNotEmpty) {
-        final slotRequest = pending
-            .map((p) => {'doc_type': p.docType, 'content_type': p.contentType, 'size': p.bytes.length})
-            .toList();
-        debugPrint('[V2] POST $uploadSlotUri files=${jsonEncode(slotRequest)}');
-        final slotResponse = await http.post(
-          uploadSlotUri,
-          headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-          body: jsonEncode({'files': slotRequest}),
-        ).timeout(const Duration(seconds: 60)); // the free Render server can be slow to wake up
+      final tokensByType = await _uploadPending(uploadSlotUri, pending);
+      if (tokensByType == null) return false;
 
-        debugPrint('[V2] upload-urls status: ${slotResponse.statusCode}');
-        if (slotResponse.statusCode != 200 && slotResponse.statusCode != 201) {
-          debugPrint('[V2] upload-urls body: ${slotResponse.body}');
-          lastError = _parseServerError(slotResponse.body, statusCode: slotResponse.statusCode);
-          if (slotResponse.statusCode >= 400 && slotResponse.statusCode < 500) return false;
-        } else {
-          final decodedSlots = jsonDecode(slotResponse.body);
-          // The backend answers {"uploads": [{doc_type, upload_url, upload_headers, upload_token, ...}]}
-          final List slotItems = (decodedSlots is List)
-              ? decodedSlots
-              : (decodedSlots['uploads'] ?? decodedSlots['files'] ?? decodedSlots['data'] ?? []);
+      // Submit V2 Registration Payload with one upload token per doc_type.
+      final String v2RegisterEndpoint = switch (kind) {
+        _V2Kind.business => ApiConstants.businessV2RegisterEndpoint,
+        _V2Kind.mover => ApiConstants.moverV2RegisterEndpoint,
+        _V2Kind.farmer => ApiConstants.farmerV2RegisterEndpoint,
+      };
 
-          // Match slots to files by doc_type, not by list position.
-          final Map<String, Map> slotByType = {};
-          for (int i = 0; i < slotItems.length; i++) {
-            final slot = slotItems[i];
-            if (slot is! Map) continue;
-            final type = slot['doc_type']?.toString() ?? (i < pending.length ? pending[i].docType : null);
-            if (type != null) slotByType[type] = slot;
-          }
-          debugPrint('[V2] slots returned for: ${slotByType.keys.toList()}');
+      final Uri v2RegisterUri = Uri.parse('${ApiConstants.baseUrl}$v2RegisterEndpoint');
+      final Map<String, dynamic> v2Payload = Map<String, dynamic>.from(data);
 
-          final Map<String, String> tokensByType = {};
-          final List<String> failed = [];
-          for (final p in pending) {
-            final slot = slotByType[p.docType];
-            final String? uploadUrl = slot?['upload_url']?.toString();
-            final String? uploadToken = (slot?['upload_token'] ?? slot?['token'] ?? slot?['id'])?.toString();
-            if (slot == null || uploadUrl == null || uploadToken == null) {
-              debugPrint('[V2] ${p.docType}: no upload slot/token in response');
-              failed.add('${p.docType} (no upload slot)');
-              continue;
-            }
+      v2Payload['role'] = switch (kind) {
+        _V2Kind.business => 'Bulk_Buyer',
+        _V2Kind.mover => 'Mover_Manager',
+        _V2Kind.farmer => 'Farmer',
+      };
+      // Local file details are not part of the request.
+      v2Payload
+        ..remove('document_paths')
+        ..remove('document_types');
+      v2Payload['uploads'] = pending.map((p) => tokensByType[p.docType]!).toList();
+      v2Payload['password_confirm'] = data['password_confirm'] ?? data['password'];
+      if (kind == _V2Kind.farmer) await _addFarmerPins(v2Payload);
 
-            // Direct PUT with raw bytes and the exact signed headers (no Auth header).
-            final Map<String, String> putHeaders = {'Content-Type': p.contentType};
-            if (slot['upload_headers'] is Map) {
-              (slot['upload_headers'] as Map).forEach((k, v) => putHeaders[k.toString()] = v.toString());
-            }
-            try {
-              final putResp = await http
-                  .put(Uri.parse(uploadUrl), headers: putHeaders, body: p.bytes)
-                  .timeout(const Duration(seconds: 40));
-              debugPrint('[V2] PUT ${p.docType} -> ${putResp.statusCode}');
-              if (putResp.statusCode == 200 || putResp.statusCode == 201) {
-                tokensByType[p.docType] = uploadToken;
-              } else {
-                debugPrint('[V2] PUT ${p.docType} body: ${putResp.body}');
-                failed.add('${p.docType} (HTTP ${putResp.statusCode})');
-              }
-            } catch (e) {
-              debugPrint('[V2] PUT ${p.docType} exception: $e');
-              failed.add('${p.docType} (network error)');
-            }
-          }
+      _logV2Payload(v2RegisterUri, v2Payload, tokensByType);
+      registerSent = true;
+      final v2Resp = await http.post(
+        v2RegisterUri,
+        headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+        body: jsonEncode(v2Payload),
+      ).timeout(const Duration(seconds: 60));
 
-          if (failed.isNotEmpty) {
-            lastError = 'Could not upload: ${failed.join(', ')}. '
-                'Please check your connection and try again.';
-            debugPrint('[V2] ABORT before register: $lastError');
-            return false;
-          }
+      debugPrint('[V2] register status: ${v2Resp.statusCode}');
+      // The body can repeat the new user's details: debug builds only.
+      if (kDebugMode && v2Resp.statusCode >= 400) debugPrint('[V2] register body: ${v2Resp.body}');
 
-          // Submit V2 Registration Payload with one upload token per doc_type.
-          final String v2RegisterEndpoint = isBusinessRole
-              ? ApiConstants.businessV2RegisterEndpoint
-              : ApiConstants.farmerV2RegisterEndpoint;
-
-          final Uri v2RegisterUri = Uri.parse('${ApiConstants.baseUrl}$v2RegisterEndpoint');
-          final Map<String, dynamic> v2Payload = Map<String, dynamic>.from(data);
-
-          v2Payload['role'] = isBusinessRole ? 'Bulk_Buyer' : 'Farmer';
-          v2Payload['uploads'] = pending.map((p) => tokensByType[p.docType]!).toList();
-          v2Payload['password_confirm'] = data['password_confirm'] ?? data['password'];
-
-          _logV2Payload(v2RegisterUri, v2Payload, tokensByType);
-          registerSent = true;
-          final v2Resp = await http.post(
-            v2RegisterUri,
-            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-            body: jsonEncode(v2Payload),
-          ).timeout(const Duration(seconds: 60));
-
-          debugPrint('[V2] register status: ${v2Resp.statusCode}');
-          // The body can repeat the new user's details: debug builds only.
-          if (kDebugMode && v2Resp.statusCode >= 400) debugPrint('[V2] register body: ${v2Resp.body}');
-
-          if (v2Resp.statusCode == 200 || v2Resp.statusCode == 201) {
-            debugPrint('✅ SUCCESS via V2 Presigned Registration Pipeline.');
-            return true;
-          } else {
-            lastError = _parseServerError(v2Resp.body, statusCode: v2Resp.statusCode);
-            // The server's own answer (e.g. an address or username problem)
-            // is what the user sees.
-            return false;
-          }
-        }
+      if (v2Resp.statusCode == 200 || v2Resp.statusCode == 201) {
+        debugPrint('✅ SUCCESS via V2 Presigned Registration Pipeline.');
+        return true;
       }
+      // The server's own answer (e.g. an address or username problem) is
+      // what the user sees.
+      lastError = _parseServerError(v2Resp.body, statusCode: v2Resp.statusCode);
+      return false;
     } catch (v2Error) {
       debugPrint('V2 Pipeline Exception: $v2Error');
       if (v2Error is TimeoutException && registerSent) {
@@ -394,6 +258,153 @@ class RegistrationService {
     }
     lastError ??= 'Registration failed. Please try again.';
     return false;
+  }
+
+  /// Asks [slotUri] for one presigned upload per file, PUTs each file, and
+  /// returns the upload token of each doc_type. Null (with [lastError]) when
+  /// any step failed, so nothing half-uploaded is ever registered.
+  static Future<Map<String, String>?> _uploadPending(Uri slotUri, List<_PendingUpload> pending) async {
+    final slotRequest = pending
+        .map((p) => {'doc_type': p.docType, 'content_type': p.contentType, 'size': p.bytes.length})
+        .toList();
+    debugPrint('[V2] POST $slotUri files=${jsonEncode(slotRequest)}');
+    final slotResponse = await http.post(
+      slotUri,
+      headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+      body: jsonEncode({'files': slotRequest}),
+    ).timeout(const Duration(seconds: 60)); // the free Render server can be slow to wake up
+
+    debugPrint('[V2] upload-urls status: ${slotResponse.statusCode}');
+    if (slotResponse.statusCode != 200 && slotResponse.statusCode != 201) {
+      debugPrint('[V2] upload-urls body: ${slotResponse.body}');
+      lastError = _parseServerError(slotResponse.body, statusCode: slotResponse.statusCode);
+      return null;
+    }
+    final decodedSlots = jsonDecode(slotResponse.body);
+    // The backend answers {"uploads": [{doc_type, upload_url, upload_headers, upload_token, ...}]}
+    final List slotItems = (decodedSlots is List)
+        ? decodedSlots
+        : (decodedSlots['uploads'] ?? decodedSlots['files'] ?? decodedSlots['data'] ?? []);
+
+    // Match slots to files by doc_type, not by list position.
+    final Map<String, Map> slotByType = {};
+    for (int i = 0; i < slotItems.length; i++) {
+      final slot = slotItems[i];
+      if (slot is! Map) continue;
+      final type = slot['doc_type']?.toString() ?? (i < pending.length ? pending[i].docType : null);
+      if (type != null) slotByType[type] = slot;
+    }
+    debugPrint('[V2] slots returned for: ${slotByType.keys.toList()}');
+
+    final Map<String, String> tokensByType = {};
+    final List<String> failed = [];
+    for (final p in pending) {
+      final slot = slotByType[p.docType];
+      final String? uploadUrl = slot?['upload_url']?.toString();
+      final String? uploadToken = (slot?['upload_token'] ?? slot?['token'] ?? slot?['id'])?.toString();
+      if (slot == null || uploadUrl == null || uploadToken == null) {
+        debugPrint('[V2] ${p.docType}: no upload slot/token in response');
+        failed.add('${p.docType} (no upload slot)');
+        continue;
+      }
+
+      // Direct PUT with raw bytes and the exact signed headers (no Auth header).
+      final Map<String, String> putHeaders = {'Content-Type': p.contentType};
+      if (slot['upload_headers'] is Map) {
+        (slot['upload_headers'] as Map).forEach((k, v) => putHeaders[k.toString()] = v.toString());
+      }
+      try {
+        final putResp = await http
+            .put(Uri.parse(uploadUrl), headers: putHeaders, body: p.bytes)
+            .timeout(const Duration(seconds: 40));
+        debugPrint('[V2] PUT ${p.docType} -> ${putResp.statusCode}');
+        if (putResp.statusCode == 200 || putResp.statusCode == 201) {
+          tokensByType[p.docType] = uploadToken;
+        } else {
+          debugPrint('[V2] PUT ${p.docType} body: ${putResp.body}');
+          failed.add('${p.docType} (HTTP ${putResp.statusCode})');
+        }
+      } catch (e) {
+        debugPrint('[V2] PUT ${p.docType} exception: $e');
+        failed.add('${p.docType} (network error)');
+      }
+    }
+
+    if (failed.isNotEmpty) {
+      lastError = 'Could not upload: ${failed.join(', ')}. '
+          'Please check your connection and try again.';
+      debugPrint('[V2] ABORT before register: $lastError');
+      return null;
+    }
+    return tokensByType;
+  }
+
+  /// Reads the files of [paths] (one per doc_type in [types]) for upload.
+  static Future<List<_PendingUpload>> _readPending(List<String?> paths, List<String> types) async {
+    final pending = <_PendingUpload>[];
+    for (int i = 0; i < paths.length && i < types.length; i++) {
+      final path = paths[i];
+      if (path == null || path.isEmpty) continue;
+      try {
+        final Uint8List bytes = await File(path).readAsBytes();
+        pending.add(_PendingUpload(types[i], path, bytes, _detectContentType(bytes)));
+      } catch (e) {
+        debugPrint('[V2] ${types[i]}: cannot read $path: $e');
+      }
+    }
+    return pending;
+  }
+
+  /// POST /api/movers/v2/reapply/: a logistics company whose application was
+  /// rejected (and whose documents were removed) sends the 7 documents again
+  /// with its username and password. [paths] holds one file per
+  /// [moverDocumentTypes] entry, in that order.
+  static Future<bool> reapplyMover({
+    required String username,
+    required String password,
+    required List<String?> paths,
+  }) async {
+    lastError = null;
+    try {
+      final pending = await _readPending(paths, moverDocumentTypes);
+      final have = pending.map((p) => p.docType).toSet();
+      final missing = moverDocumentTypes.where((t) => !have.contains(t)).toList();
+      if (missing.isNotEmpty) {
+        lastError = 'All 7 documents are needed. Missing: ${missing.join(', ')}.';
+        return false;
+      }
+      final tokens = await _uploadPending(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.moverV2UploadUrlsEndpoint}'),
+        pending,
+      );
+      if (tokens == null) return false;
+      final response = await http.post(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.moverV2ReapplyEndpoint}'),
+        headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+        body: jsonEncode({
+          'username': username,
+          'password': password,
+          'uploads': [for (final p in pending) tokens[p.docType]!],
+        }),
+      ).timeout(const Duration(seconds: 60));
+      if (response.statusCode == 200 || response.statusCode == 201) return true;
+      if (response.statusCode == 401) {
+        lastError = 'Wrong username or password.';
+      } else if (response.statusCode == 409) {
+        lastError = 'This account can\'t send new documents: it is already verified, still being reviewed, '
+            'or its documents were kept. Contact the FTH team if you were told to reapply.';
+      } else {
+        lastError = _parseServerError(response.body, statusCode: response.statusCode);
+      }
+      return false;
+    } on TimeoutException {
+      lastError = 'The server took too long to answer. Please try again.';
+      return false;
+    } catch (e) {
+      debugPrint('Mover reapply failed: $e');
+      lastError = 'Could not reach the server. Please check your connection and try again.';
+      return false;
+    }
   }
 
   /// JPEG / PNG / PDF from the file's magic bytes (the backend verifies them).
@@ -477,45 +488,6 @@ class RegistrationService {
     return "Registration failed. Please check your information and try again.";
   }
 
-  /// Capitalizes text input into Title Case
-  static String _capitalize(String input) {
-    String trimmed = input.trim();
-    if (trimmed.isEmpty) return trimmed;
-    if (trimmed.contains('@') ||
-        trimmed.startsWith('http://') ||
-        trimmed.startsWith('https://') ||
-        trimmed.startsWith('blob:') ||
-        RegExp(r'^\d+$').hasMatch(trimmed)) {
-      return trimmed;
-    }
-    return trimmed.split(RegExp(r'\s+')).map((word) {
-      if (word.isEmpty) return word;
-      if (word.length == 1) return word.toUpperCase();
-      return word[0].toUpperCase() + word.substring(1).toLowerCase();
-    }).join(' ');
-  }
-
-  static bool _shouldCapitalizeKey(String key) {
-    String lower = key.toLowerCase();
-    if (lower == 'email' ||
-        lower.contains('email') ||
-        lower == 'username' ||
-        lower.contains('username') ||
-        lower == 'password' ||
-        lower.contains('password') ||
-        lower.contains('phone') ||
-        lower.contains('mobile') ||
-        lower == 'verification_code' ||
-        lower == 'code' ||
-        lower == 'otp' ||
-        lower == 'documents' ||
-        lower == 'document_types' ||
-        lower == 'role') {
-      return false;
-    }
-    return true;
-  }
-
   /// Strictly verifies the admin portal-issued code against the backend API
   ///
   /// Set [isBusiness] for bulk buyers: their codes live on the business
@@ -525,14 +497,17 @@ class RegistrationService {
     String? identifier,
     String? email,
     bool isBusiness = false,
+    bool isLogistics = false,
   }) async {
     lastError = null;
     final String inputCode = code.trim().toUpperCase();
     if (inputCode.isEmpty) return false;
 
-    final String endpoint = isBusiness
-        ? ApiConstants.verifyBusinessCodeEndpoint
-        : ApiConstants.verifyMailboxEndpoint;
+    // Logistics codes are checked by /api/movers/verify-code/
+    // ({phone_number, verification_code}).
+    final String endpoint = isLogistics
+        ? ApiConstants.verifyLogisticsCodeEndpoint
+        : (isBusiness ? ApiConstants.verifyBusinessCodeEndpoint : ApiConstants.verifyMailboxEndpoint);
     final String? cleanEmail = (email != null && email.contains('@'))
         ? email.trim()
         : ((identifier != null && identifier.contains('@')) ? identifier.trim() : null);
@@ -557,7 +532,7 @@ class RegistrationService {
 
     for (final phone in phoneVariants) {
       final body = <String, dynamic>{
-        if (phone != null) 'phone_number': phone,
+        'phone_number': ?phone,
         'verification_code': inputCode,
       };
       if (isBusiness) {
@@ -660,6 +635,8 @@ class RegistrationService {
 }
 
 /// One local file waiting for a presigned upload slot.
+enum _V2Kind { farmer, business, mover }
+
 class _PendingUpload {
   final String docType;
   final String path;

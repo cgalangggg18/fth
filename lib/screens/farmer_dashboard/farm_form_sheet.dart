@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../services/farm_service.dart';
 import '../../utils/number_input.dart';
 import 'form_back_guard.dart';
+import '../../localization/app_phrases.dart';
+import '../../services/region3_address_service.dart';
 
 Future<bool> showFarmFormSheet({
   required BuildContext context,
@@ -80,14 +83,15 @@ Future<bool> showFarmFormSheet({
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Expanded(
-                        child: Text(
-                          isEditing ? 'Edit Farm (#${existingFarm.id})' : 'Add Another Farm',
+                        child: TrText(
+                          isEditing ? 'Edit Farm (#{id})' : 'Add Another Farm',
+                          values: {'id': existingFarm?.id},
                           style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
                         ),
                       ),
                       IconButton(
                         icon: const Icon(Icons.close),
-                        tooltip: 'Close',
+                        tooltip: sheetContext.tr('Close'),
                         // Same as Back: waits while saving, asks about unsaved input.
                         onPressed: () => Navigator.maybePop(sheetContext),
                       ),
@@ -98,8 +102,8 @@ Future<bool> showFarmFormSheet({
                     controller: nameCtrl,
                     textCapitalization: TextCapitalization.words,
                     decoration: InputDecoration(
-                      labelText: 'Farm Label / Name (Optional)',
-                      hintText: 'e.g. Calulut Main Lot',
+                      labelText: sheetContext.tr('Farm Label / Name (Optional)'),
+                      hintText: sheetContext.tr('e.g. Calulut Main Lot'),
                       prefixIcon: const Icon(Icons.agriculture, color: primaryGreen),
                       border: inputBorder(),
                       focusedBorder: inputBorder(color: darkGreen),
@@ -116,8 +120,8 @@ Future<bool> showFarmFormSheet({
                           keyboardType: DecimalInput.keyboard,
                           inputFormatters: [FarmSizeInput.formatter],
                           decoration: InputDecoration(
-                            labelText: 'Farm Size (Hectares)',
-                            hintText: 'e.g. 12.30',
+                            labelText: sheetContext.tr('Farm Size (Hectares)'),
+                            hintText: sheetContext.tr('e.g. 12.30'),
                             prefixIcon: const Icon(Icons.square_foot, color: primaryGreen),
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
@@ -132,18 +136,18 @@ Future<bool> showFarmFormSheet({
                           // Large text shortens the choice instead of overflowing.
                           isExpanded: true,
                           decoration: InputDecoration(
-                            labelText: 'Status',
+                            labelText: sheetContext.tr('Status'),
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
                           ),
                           items: const [
                             DropdownMenuItem(
                               value: 'Active',
-                              child: Text('Active', maxLines: 1, overflow: TextOverflow.ellipsis),
+                              child: TrText('Active', maxLines: 1, overflow: TextOverflow.ellipsis),
                             ),
                             DropdownMenuItem(
                               value: 'Inactive',
-                              child: Text('Inactive', maxLines: 1, overflow: TextOverflow.ellipsis),
+                              child: TrText('Inactive', maxLines: 1, overflow: TextOverflow.ellipsis),
                             ),
                           ],
                           onChanged: (val) {
@@ -154,7 +158,7 @@ Future<bool> showFarmFormSheet({
                     ],
                   ),
                   const SizedBox(height: 16),
-                  const Text(
+                  const TrText(
                     'FARM ADDRESS',
                     style: TextStyle(
                       fontSize: 12,
@@ -167,8 +171,8 @@ Future<bool> showFarmFormSheet({
                   TextField(
                     controller: streetCtrl,
                     decoration: InputDecoration(
-                      labelText: 'Street Address / Lot',
-                      hintText: 'e.g. Blk 70 Lot 7 Purok 4',
+                      labelText: sheetContext.tr('Street Address / Landmark'),
+                      hintText: sheetContext.tr('e.g. Blk 70 Lot 7 Purok 4, near Barangay Hall'),
                       border: inputBorder(),
                       focusedBorder: inputBorder(color: darkGreen),
                     ),
@@ -180,8 +184,8 @@ Future<bool> showFarmFormSheet({
                         child: TextField(
                           controller: barangayCtrl,
                           decoration: InputDecoration(
-                            labelText: 'Barangay',
-                            hintText: 'e.g. Calulut',
+                            labelText: sheetContext.tr('Barangay'),
+                            hintText: sheetContext.tr('e.g. Calulut'),
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
                           ),
@@ -192,8 +196,8 @@ Future<bool> showFarmFormSheet({
                         child: TextField(
                           controller: cityCtrl,
                           decoration: InputDecoration(
-                            labelText: 'City / Municipality',
-                            hintText: 'e.g. San Fernando',
+                            labelText: sheetContext.tr('City / Municipality'),
+                            hintText: sheetContext.tr('e.g. San Fernando'),
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
                           ),
@@ -208,8 +212,8 @@ Future<bool> showFarmFormSheet({
                         child: TextField(
                           controller: provinceCtrl,
                           decoration: InputDecoration(
-                            labelText: 'Province',
-                            hintText: 'e.g. Pampanga',
+                            labelText: sheetContext.tr('Province'),
+                            hintText: sheetContext.tr('e.g. Pampanga'),
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
                           ),
@@ -221,8 +225,8 @@ Future<bool> showFarmFormSheet({
                           controller: postalCtrl,
                           keyboardType: TextInputType.number,
                           decoration: InputDecoration(
-                            labelText: 'Postal Code',
-                            hintText: 'e.g. 2000',
+                            labelText: sheetContext.tr('Postal Code'),
+                            hintText: sheetContext.tr('e.g. 2000'),
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
                           ),
@@ -237,8 +241,8 @@ Future<bool> showFarmFormSheet({
                         child: TextField(
                           controller: countryCtrl,
                           decoration: InputDecoration(
-                            labelText: 'Country',
-                            hintText: 'Philippines',
+                            labelText: sheetContext.tr('Country'),
+                            hintText: sheetContext.tr('Philippines'),
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
                           ),
@@ -249,8 +253,8 @@ Future<bool> showFarmFormSheet({
                         child: TextField(
                           controller: gpsCtrl,
                           decoration: InputDecoration(
-                            labelText: 'GPS / Region Note',
-                            hintText: 'e.g. Central Luzon',
+                            labelText: sheetContext.tr('Map pin'),
+                            hintText: sheetContext.tr('Filled in from the barangay'),
                             border: inputBorder(),
                             focusedBorder: inputBorder(color: darkGreen),
                           ),
@@ -265,7 +269,7 @@ Future<bool> showFarmFormSheet({
                       padding: const EdgeInsets.all(12),
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                        color: Colors.red.shade50,
+                        color: AppColors.pale(Colors.red.shade50),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: Colors.red.shade200),
                       ),
@@ -274,7 +278,7 @@ Future<bool> showFarmFormSheet({
                           const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
+                            child: TrText(
                               errorMessage!,
                               style: const TextStyle(
                                 fontSize: 12,
@@ -306,6 +310,44 @@ Future<bool> showFarmFormSheet({
                                 isSaving = true;
                                 errorMessage = null;
                               });
+
+                              // Delivery fees are worked out from the farm's
+                              // map pin, so every saved farm gets one: the
+                              // barangay's own pin (the same list as sign-up).
+                              if (!looksLikeMapPin(gpsCtrl.text)) {
+                                String? pin;
+                                var listLoaded = true;
+                                try {
+                                  final catalogue = await Region3AddressService.load();
+                                  pin = catalogue.pinForNames(
+                                    province: provinceCtrl.text,
+                                    city: cityCtrl.text,
+                                    barangay: barangayCtrl.text,
+                                  );
+                                } catch (_) {
+                                  listLoaded = false;
+                                }
+                                if (!sheetContext.mounted) return;
+                                if (pin != null) {
+                                  gpsCtrl.text = pin;
+                                } else if (listLoaded) {
+                                  setModalState(() {
+                                    isSaving = false;
+                                    errorMessage = sheetContext.trf(
+                                      'Barangay "{barangay}" wasn\'t found in {city}, {province}. Check the spelling of the barangay, '
+                                      'town and province, so the farm gets a map pin and deliveries can be priced.',
+                                      {
+                                        'barangay': barangayCtrl.text.trim(),
+                                        'city': cityCtrl.text.trim(),
+                                        'province': provinceCtrl.text.trim(),
+                                      },
+                                    );
+                                  });
+                                  return;
+                                }
+                                // The list couldn't load (no connection): save
+                                // anyway; the pin is added on the next save.
+                              }
 
                               final newAddress = FarmAddress(
                                 streetAddress: streetCtrl.text.trim(),
@@ -346,7 +388,7 @@ Future<bool> showFarmFormSheet({
                                 });
                                 ScaffoldMessenger.of(sheetContext).showSnackBar(
                                   SnackBar(
-                                    content: Text(opResult.message),
+                                    content: TrText(opResult.message),
                                     backgroundColor: Colors.red.shade700,
                                     behavior: SnackBarBehavior.floating,
                                   ),
@@ -364,7 +406,7 @@ Future<bool> showFarmFormSheet({
                               width: 20,
                               child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                             )
-                          : Text(
+                          : TrText(
                               isEditing ? 'Save Farm Changes' : 'Create Farm',
                               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                             ),
@@ -374,7 +416,7 @@ Future<bool> showFarmFormSheet({
               ),
             ),
           );
-          return FormBackGuard(saving: isSaving, hasChanges: hasChanges, child: form);
+          return FormBackGuard(isSheet: true, saving: isSaving, hasChanges: hasChanges, child: form);
         },
       );
 

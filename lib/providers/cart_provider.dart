@@ -36,6 +36,7 @@ class _SavedCartLine {
   final double kg;
   final DateTime? deliveryDate;
   final String? idempotencyKey;
+  final double? offerPricePerKg;
 
   /// Crop name, only for the "no longer available" note.
   final String name;
@@ -46,6 +47,7 @@ class _SavedCartLine {
     required this.name,
     this.deliveryDate,
     this.idempotencyKey,
+    this.offerPricePerKg,
   });
 
   factory _SavedCartLine.of(CartItem item) => _SavedCartLine(
@@ -54,6 +56,7 @@ class _SavedCartLine {
         name: item.crop.buyerDisplayName,
         deliveryDate: item.deliveryDate,
         idempotencyKey: item.idempotencyKey,
+        offerPricePerKg: item.offerPricePerKg,
       );
 
   /// Null when the stored entry can't be used.
@@ -65,12 +68,14 @@ class _SavedCartLine {
     final date = json['delivery_date'];
     final key = json['idempotency_key'];
     final name = json['name'];
+    final offer = json['offer_price_per_kg'];
     return _SavedCartLine(
       listingId: id,
       kg: kg.toDouble(),
       name: name is String && name.trim().isNotEmpty ? name.trim() : 'A crop',
       deliveryDate: date is String ? DateTime.tryParse(date) : null,
       idempotencyKey: key is String && key.isNotEmpty ? key : null,
+      offerPricePerKg: offer is num && offer.isFinite && offer >= 0 ? offer.toDouble() : null,
     );
   }
 
@@ -82,6 +87,7 @@ class _SavedCartLine {
       'name': name,
       if (date != null) 'delivery_date': DateFormat('yyyy-MM-dd', 'en_US').format(date),
       'idempotency_key': ?idempotencyKey,
+      'offer_price_per_kg': ?offerPricePerKg,
     };
   }
 }
@@ -185,8 +191,10 @@ class CartProvider with ChangeNotifier {
       _items[saved.listingId] = CartItem(
         crop: crop,
         quantityKg: saved.kg > max ? max : _round2(saved.kg),
-        deliveryDate: saved.deliveryDate,
+        // v3 Orders have no buyer-picked date (the farmer sets the pickup
+        // date), so a date saved by an older version is dropped.
         idempotencyKey: saved.idempotencyKey,
+        offerPricePerKg: saved.offerPricePerKg,
       );
     }
     _pending = const [];
@@ -292,20 +300,27 @@ class CartProvider with ChangeNotifier {
       return 'This listing can\'t be ordered: the server did not send its listing number.';
     }
     if (!crop.hasAvailableKg) return 'The farmer hasn\'t set the available stock for this listing yet.';
-    if (maxKgFor(crop) <= 0) return '${crop.buyerDisplayName} is sold out.';
-    if (!crop.hasHarvestDate) {
-      return 'This crop has no estimated harvest date set by the farmer yet, so it cannot be ordered.';
+    if (maxKgFor(crop) <= 0) {
+      return crop.isPreorder
+          ? 'Other buyers already reserved all the kilos open for pre-order.'
+          : '${crop.buyerDisplayName} is sold out.';
     }
+    // A missing harvest date no longer blocks ordering: the server accepts
+    // the order and the farmer confirms the schedule.
     return null;
   }
+
+  /// What "0 kg left" means: a crop still growing has all its pre-order kilos
+  /// reserved, a harvested one is sold out.
+  static String noKgLabel(CropData crop) => crop.isPreorder ? 'Fully reserved' : 'Sold out';
 
   /// Short label for a listing that can't be ordered ("Sold out", ...).
   static String? unavailableLabel(CropData crop) {
     final id = crop.listingId;
     if (id == null || int.tryParse(id) == null) return 'Unavailable';
     if (!crop.hasAvailableKg) return 'Stock not set';
-    if (maxKgFor(crop) <= 0) return 'Sold out';
-    if (!crop.hasHarvestDate) return 'No harvest date';
+    // Still growing: nothing was sold yet, all of it is reserved.
+    if (maxKgFor(crop) <= 0) return noKgLabel(crop);
     return null;
   }
 
@@ -367,6 +382,18 @@ class CartProvider with ChangeNotifier {
       _changed();
     }
     return value;
+  }
+
+  /// Sets the price per kg the buyer offers for a line (null: the listed
+  /// price). A changed offer is a new proposal, so it gets a new key.
+  void setOfferPrice(String listingId, double? price) {
+    final item = _items[listingId];
+    if (item == null) return;
+    final value = price == null ? null : _round2(price);
+    if (item.offerPricePerKg == value) return;
+    item.offerPricePerKg = value;
+    item.idempotencyKey = null;
+    _changed();
   }
 
   void setDeliveryDate(String listingId, DateTime? date) {

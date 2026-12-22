@@ -7,6 +7,7 @@
 
 import 'package:flutter/material.dart';
 import '../services/listing_management_service.dart';
+import 'farmer_listing_model.dart';
 
 /// OPEX categories offered when logging an expense.
 enum OpexCategory { seeds, fertilizer, pesticidesInputs, labor, irrigationFuel, transport, packaging, other }
@@ -322,6 +323,10 @@ class OpexCrop {
   /// Why the expenses couldn't be loaded, or null.
   final String? error;
 
+  /// The crop's listing and calendar, for its details; null when unknown.
+  final FarmerListingModel? listing;
+  final ListingCalendar? calendar;
+
   const OpexCrop({
     required this.id,
     required this.name,
@@ -331,6 +336,8 @@ class OpexCrop {
     this.expenses,
     this.isLoading = false,
     this.error,
+    this.listing,
+    this.calendar,
   });
 
   bool get expensesLoaded => expenses != null;
@@ -369,6 +376,8 @@ class OpexCrop {
         expenses: expenses ?? this.expenses,
         isLoading: isLoading ?? this.isLoading,
         error: clearError ? null : (error ?? this.error),
+        listing: listing,
+        calendar: calendar,
       );
 }
 

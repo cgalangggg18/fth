@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/crop_type_picker.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/crop_service.dart';
@@ -10,6 +11,8 @@ import '../../utils/number_input.dart';
 import 'crop_sheet_common.dart';
 import 'farm_form_sheet.dart';
 import 'form_back_guard.dart';
+import '../../localization/app_phrases.dart';
+import '../../widgets/more_info.dart';
 
 /// Opens the sheet for publishing a new listing. Returns the message to show
 /// once it is published, or null when the farmer closed the sheet.
@@ -30,7 +33,7 @@ Future<String?> showPublishListingSheet(BuildContext context) {
 /// Bottom sheet for publishing a new listing. It loads the farmer's own farms
 /// and the server's crop types, so the listing is never attached to a
 /// guessed farm or crop. A crop that is not in the list can be typed in
-/// ("Other (type your crop)", see [CustomCrop]). Pops the success message
+/// ("Type my crop", see [CustomCrop]). Pops the success message
 /// once the listing is published.
 class PublishListingSheet extends StatefulWidget {
   const PublishListingSheet({super.key});
@@ -40,7 +43,7 @@ class PublishListingSheet extends StatefulWidget {
 }
 
 class _PublishListingSheetState extends State<PublishListingSheet> {
-  /// Dropdown value of "Other (type your crop)".
+  /// Dropdown value of "Type my crop".
   static const String _otherChoice = '__other_crop__';
 
   final _titleCtrl = TextEditingController();
@@ -58,7 +61,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
   List<String> _serverTypes = [];
 
   /// The types in the dropdown: catch-alls like "Other" are left out, since
-  /// "Other (type your crop)" uses them and makes the farmer name the crop.
+  /// "Type my crop" uses them and makes the farmer name the crop.
   List<String> _cropTypes = [];
 
   FarmModel? _selectedFarm;
@@ -130,7 +133,9 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       _selectedFarm = farms.length == 1 ? farms.first : FarmService.instance.selectedFarm;
       if (_selectedFarm != null && !farms.any((f) => f.id == _selectedFarm!.id)) _selectedFarm = null;
       if (types.isEmpty) {
-        _optionsError = 'Couldn\'t load crop types from the server. Check your connection and try again.';
+        _optionsError = CropService.cropTypesEmptyOnServer
+            ? 'No crop types can be listed yet. The FTH team still has to set a category for each crop type. Please try again later.'
+            : 'Couldn\'t load crop types from the server. Check your connection and try again.';
       }
     });
   }
@@ -156,10 +161,13 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
   Future<void> _submit() async {
     final typedTitle = CustomCrop.clean(_titleCtrl.text);
     final price = DecimalInput.parse(_priceCtrl.text);
-    final stock = DecimalInput.parse(_stockCtrl.text);
+    // Blank stock = not harvested yet: 0 kg, and the crop calendar makes it a
+    // Preorder later.
+    final stockText = _stockCtrl.text.trim().isEmpty ? '0' : _stockCtrl.text;
+    final stock = DecimalInput.parse(stockText);
     // Price must be more than 0, stock 0 or more (both in kg, 2 decimals).
     final priceError = DecimalInput.check(_priceCtrl.text, fieldName: 'Price per kg');
-    final stockError = DecimalInput.check(_stockCtrl.text, fieldName: 'Available stock', allowZero: true);
+    final stockError = DecimalInput.check(stockText, fieldName: 'Available stock', allowZero: true);
     final nameError = _isCustom ? CustomCrop.validateName(_customNameCtrl.text) : null;
     final titleError = _needsTitle ? CustomCrop.validateTitle(typedTitle, customCrop: true) : null;
     final choice = (_isCustom && nameError == null) ? _customChoice() : null;
@@ -249,6 +257,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
   @override
   Widget build(BuildContext context) {
     return FormBackGuard(
+      isSheet: true,
       saving: _isSubmitting,
       hasChanges: () => _hasChanges,
       child: Padding(
@@ -263,7 +272,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              const TrText(
                 'PUBLISH CROP TO BUYER MARKETPLACE',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kSheetGreenDark),
               ),
@@ -291,9 +300,9 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       children: [
         const Icon(Icons.landscape_outlined, size: 40, color: kSheetGreen),
         const SizedBox(height: 10),
-        const Text('Add a farm first', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const TrText('Add a farm first', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        const Text(
+        const TrText(
           'Every listing belongs to one of your farms. Add your farm, then publish your crop.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12, color: Colors.grey),
@@ -306,7 +315,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
             if (added && mounted) _loadOptions();
           },
           icon: const Icon(Icons.add, color: Colors.white),
-          label: const Text('Add Farm', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          label: const TrText('Add Farm', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         ),
       ],
     );
@@ -317,13 +326,13 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       children: [
         Icon(Icons.cloud_off_rounded, size: 40, color: Colors.red.shade400),
         const SizedBox(height: 10),
-        Text(_optionsError!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
+        TrText(_optionsError!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
         const SizedBox(height: 12),
         TextButton.icon(
           onPressed: _loadOptions,
           style: TextButton.styleFrom(foregroundColor: kSheetGreenDark),
           icon: const Icon(Icons.refresh),
-          label: const Text('Try again'),
+          label: const TrText('Try again'),
         ),
       ],
     );
@@ -336,31 +345,45 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
         decoration: _decoration('Farm'),
         isExpanded: true,
         items: [
-          for (final farm in _farms) DropdownMenuItem(value: farm.id, child: Text(farm.name, overflow: TextOverflow.ellipsis)),
+          for (final farm in _farms) DropdownMenuItem(value: farm.id, child: TrText(farm.name, overflow: TextOverflow.ellipsis)),
         ],
         onChanged: _isSubmitting
             ? null
             : (id) => setState(() => _selectedFarm = _farms.firstWhere((f) => f.id == id)),
       ),
       const SizedBox(height: 12),
-      DropdownButtonFormField<String>(
-        initialValue: _selectedCropType,
-        decoration: _decoration('Crop type'),
-        isExpanded: true,
-        items: [
-          for (final type in _cropTypes) DropdownMenuItem(value: type, child: Text(type, overflow: TextOverflow.ellipsis)),
-          // Last, for a crop that is not in the list.
-          const DropdownMenuItem(
-            value: _otherChoice,
-            child: Text(
-              'Other (type your crop)',
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: FontWeight.w600, color: kSheetGreenDark),
-            ),
-          ),
-        ],
-        onChanged: _isSubmitting ? null : _onCropTypeChanged,
+      // A search box and one group per Produce Category (128 crop types).
+      InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: _isSubmitting
+            ? null
+            : () async {
+                final picked = await showCropTypePicker(
+                  context,
+                  types: _cropTypes,
+                  otherValue: _otherChoice,
+                  accent: kSheetGreenDark,
+                  // A waiting proposal shows in the list once loaded again.
+                  onProposed: _loadOptions,
+                );
+                if (picked != null && mounted) _onCropTypeChanged(picked);
+              },
+        child: InputDecorator(
+          decoration: _decoration('Crop type').copyWith(suffixIcon: const Icon(Icons.arrow_drop_down)),
+          isEmpty: _selectedCropType == null,
+          child: _selectedCropType == null
+              ? const SizedBox.shrink()
+              : TrText(
+                  _isCustom ? 'My own crop' : _selectedCropType!,
+                  overflow: TextOverflow.ellipsis,
+                ),
+        ),
       ),
+      if (!_isCustom && _selectedCropType != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: ReferencePriceNote(price: CropService.cropTypeInfo[_selectedCropType!.toLowerCase()]?.referencePrice),
+        ),
       if (_isCustom) ...[
         const SizedBox(height: 12),
         _buildCustomNameField(),
@@ -388,10 +411,20 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
               enabled: !_isSubmitting,
               keyboardType: DecimalInput.keyboard,
               inputFormatters: [DecimalInput.formatter(decimals: 2, maxIntegerDigits: 10)],
-              decoration: _decoration('Available stock', suffix: 'kg'),
+              decoration: _decoration('Available stock', hint: '0', suffix: 'kg'),
             ),
           ),
         ],
+      ),
+      const Padding(
+        padding: EdgeInsets.only(top: 6),
+        child: MoreInfo(
+          summary: 'Not harvested yet?',
+          icon: Icons.help_outline,
+          details: [
+            'Not harvested yet? Leave stock empty (0 kg). After publishing, set the crop calendar so buyers can pre-order.',
+          ],
+        ),
       ),
       const SizedBox(height: 12),
       TextField(
@@ -404,7 +437,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         activeThumbColor: kSheetGreen,
-        title: const Text('Visible to buyers immediately', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+        title: const TrText('Visible to buyers immediately', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
         value: _isActive,
         onChanged: _isSubmitting ? null : (val) => setState(() => _isActive = val),
       ),
@@ -426,7 +459,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
               ? const ButtonSpinner()
               : const FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(
+                  child: TrText(
                     'Publish Produce Listing',
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                   ),

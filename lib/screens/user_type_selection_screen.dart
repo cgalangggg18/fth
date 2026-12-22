@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../localization/app_localizations.dart';
 import '../providers/user_provider.dart';
@@ -29,7 +30,7 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
     final userProvider = Provider.of<UserProvider>(context, listen: false);
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       body: SafeArea(
         child: Column(
           children: [
@@ -42,18 +43,8 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                     tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                     icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
                   ),
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: const LinearProgressIndicator(
-                        value: 0.35,
-                        backgroundColor: Color(0xFFEEEEEE),
-                        valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF4CAF50)),
-                        minHeight: 10,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 40),
+                  // (The fixed progress bar that was here is removed.)
+                  const Spacer(),
                 ],
               ),
             ),
@@ -63,14 +54,14 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 20.0),
                 children: [
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 24),
                   Text(
                     l10n.translate('how_use'),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.w800,
-                      color: Colors.black,
+                      color: AppColors.text,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -130,7 +121,7 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                   backgroundColor: const Color(0xFF4CAF50),
                   disabledBackgroundColor: Colors.grey.shade300,
                   minimumSize: const Size(double.infinity, 56),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   elevation: 0,
                 ),
                 child: Text(
@@ -157,8 +148,8 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected ? const Color(0xFF4CAF50) : const Color(0xFFE0E0E0),
             width: isSelected ? 2 : 1,
@@ -181,10 +172,10 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: Colors.black87,
+                      color: AppColors.text,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -192,7 +183,7 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                     description,
                     style: TextStyle(
                       fontSize: 14,
-                      color: Colors.grey.shade600,
+                      color: AppColors.ink(Colors.grey.shade600),
                       height: 1.3,
                     ),
                   ),

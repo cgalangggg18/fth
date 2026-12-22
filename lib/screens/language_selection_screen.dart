@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../localization/app_localizations.dart';
 import '../providers/locale_provider.dart';
@@ -59,18 +60,9 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                       )
                     else
                       const SizedBox(width: 48, height: 48),
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: const LinearProgressIndicator(
-                          value: 0.2,
-                          backgroundColor: Color(0xFFE0E0E0),
-                          valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF4CAF50)),
-                          minHeight: 10,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 40),
+                    // (The fixed progress bar that was here is removed: two
+                    // short screens come before login, so it showed nothing.)
+                    const Spacer(),
                   ],
                 ),
               ),
@@ -80,16 +72,7 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                 child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 24.0),
                   children: [
-                    const SizedBox(height: 20),
-                    // Placeholder for the character image
-                    const Center(
-                      child: CircleAvatar(
-                        radius: 50,
-                        backgroundColor: Colors.transparent,
-                        child: Icon(Icons.person, size: 80, color: Color(0xFF4CAF50)), // Replace with actual asset
-                      ),
-                    ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 32),
                     Text(
                       l10n.translate('welcome'),
                       textAlign: TextAlign.center,
@@ -166,7 +149,7 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected ? const Color(0xFF4CAF50) : Colors.grey.shade300,
@@ -175,7 +158,7 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
           boxShadow: [
             if (isSelected)
               BoxShadow(
-                color: Colors.green.withOpacity(0.1),
+                color: Colors.green.withValues(alpha: 0.1),
                 blurRadius: 8,
                 offset: const Offset(0, 4),
               ),
@@ -189,7 +172,7 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                 color: iconBg,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(icon, color: Colors.black87),
+              child: Icon(icon, color: AppColors.text),
             ),
             const SizedBox(width: 16),
             Expanded(

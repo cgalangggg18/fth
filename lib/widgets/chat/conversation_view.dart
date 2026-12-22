@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,7 +7,10 @@ import 'package:image_picker/image_picker.dart';
 import '../../models/conversation_models.dart';
 import '../../services/conversation_inbox.dart';
 import '../../services/conversation_service.dart';
+import '../../services/unsent_messages.dart';
 import 'chat_widgets.dart';
+import 'farmer_auto_reply.dart';
+import '../../localization/app_phrases.dart';
 
 /// The chat screen shared by bulk buyers and farmers: a header, the
 /// messages (mine on the right, theirs on the left, with day lines and
@@ -44,6 +48,17 @@ class ConversationView extends StatefulWidget {
   /// How often to check for new messages while open.
   final Duration pollEvery;
 
+  /// Shows a local, clearly labelled auto-reply after the user sends a
+  /// message while the other person seems offline (bulk buyer → farmer).
+  /// Not sent to the server.
+  final bool farmerAutoReply;
+
+  /// On the farmer's side: shows, under each buyer message that got an
+  /// auto-reply on the buyer's phone, the same reply as the farmer's own
+  /// labelled note. [farmerName] is the name used in the reply.
+  final bool showSentAutoReplies;
+  final String farmerName;
+
   const ConversationView({
     super.key,
     required this.service,
@@ -56,6 +71,9 @@ class ConversationView extends StatefulWidget {
     this.emptyHint = 'Say hello to start the conversation.',
     this.otherWord = 'user',
     this.pollEvery = const Duration(seconds: 5),
+    this.farmerAutoReply = false,
+    this.showSentAutoReplies = false,
+    this.farmerName = '',
   });
 
   @override
@@ -67,13 +85,27 @@ class _Outgoing {
   final String body;
   final List<ChatPhoto> photos;
 
-  /// Why it failed, or null while it is being sent.
+  /// Why it failed, or null while it is being sent. Empty for a message
+  /// kept on the phone from an earlier visit.
   String? error;
 
-  _Outgoing({required this.body, required this.photos});
+  _Outgoing({required this.body, required this.photos, this.error});
+
+  /// Kept on the phone when it fails: text only (photos are too big).
+  bool get canKeep => photos.isEmpty && body.trim().isNotEmpty;
 }
 
 /// The line between two days in the message list.
+/// A local auto-reply shown after the message it answers (never sent).
+class _AutoReplyNote {
+  final int afterMessageId;
+  final String text;
+
+  /// True on the farmer's side: the farmer's own reply, on the right.
+  final bool mine;
+  const _AutoReplyNote(this.afterMessageId, this.text, {this.mine = false});
+}
+
 class _DayLine {
   final DateTime day;
   const _DayLine(this.day);
@@ -86,6 +118,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
 
   /// Messages from the server, oldest first, without duplicates.
   final List<ChatMessage> _messages = [];
+  final List<_AutoReplyNote> _autoReplies = [];
   final Set<int> _messageIds = {};
 
   /// Ids of messages sent from this screen (always mine).
@@ -133,6 +166,61 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadAll();
+    _loadSavedAutoReplies();
+    _loadUnsent();
+    _text.addListener(_draftChanged);
+  }
+
+  // --- Unsent text kept on the phone (weak signal) ---
+
+  Timer? _draftTimer;
+
+  /// Messages that failed on an earlier visit, and the unsent typed text.
+  Future<void> _loadUnsent() async {
+    final failed = await UnsentMessages.failed(widget.myUserId, _id);
+    final draft = await UnsentMessages.draft(widget.myUserId, _id);
+    if (!mounted) return;
+    setState(() {
+      for (final body in failed) {
+        if (!_outgoing.any((o) => o.body == body)) {
+          _outgoing.add(_Outgoing(body: body, photos: const [], error: ''));
+        }
+      }
+    });
+    if (draft.isNotEmpty && _text.text.isEmpty) {
+      _text.value = TextEditingValue(text: draft, selection: TextSelection.collapsed(offset: draft.length));
+    }
+  }
+
+  /// Saves the failed text messages of this chat.
+  void _keepFailed() {
+    unawaited(UnsentMessages.saveFailed(
+      widget.myUserId,
+      _id,
+      [for (final o in _outgoing) if (o.error != null && o.canKeep) o.body],
+    ));
+  }
+
+  /// Saves what is typed, a moment after typing stops.
+  void _draftChanged() {
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 600), _saveDraft);
+  }
+
+  void _saveDraft() => unawaited(UnsentMessages.saveDraft(widget.myUserId, _id, _text.text));
+
+  /// Auto-replies shown in this chat before stay where they were.
+  Future<void> _loadSavedAutoReplies() async {
+    if (!widget.farmerAutoReply) return;
+    final saved = await FarmerAutoReply.savedFor(widget.myUserId, _id);
+    if (!mounted || saved.isEmpty) return;
+    setState(() {
+      for (final r in saved) {
+        if (!_autoReplies.any((n) => n.afterMessageId == r.afterMessageId)) {
+          _autoReplies.add(_AutoReplyNote(r.afterMessageId, r.text));
+        }
+      }
+    });
   }
 
   @override
@@ -162,6 +250,9 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     WidgetsBinding.instance.removeObserver(this);
     _stopPolling();
     widget.inbox?.chatClosed(_screen ?? this);
+    _draftTimer?.cancel();
+    _text.removeListener(_draftChanged);
+    _saveDraft();
     _text.dispose();
     _scroll.dispose();
     super.dispose();
@@ -313,6 +404,8 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
       _photos.clear();
     });
     _text.clear();
+    _draftTimer?.cancel();
+    _saveDraft();
     _scrollToNewest();
     await _deliver(outgoing);
   }
@@ -339,16 +432,43 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
       setState(() {
         _outgoing.remove(outgoing);
         _add([message]);
+        _maybeAutoReply(message);
       });
+      _keepFailed();
     } on ConversationException catch (e) {
       if (!mounted) return;
       setState(() {
         outgoing.error = e.message;
         if (e.messagingUnavailable) _conversation = _conversation.copyWith(blocked: true);
       });
+      _keepFailed();
       _askToLogin(e);
     } finally {
       if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  /// Farmer looks offline (no message from them in a while): show one
+  /// labelled auto-reply under the buyer's message, once per chat.
+  void _maybeAutoReply(ChatMessage sent) {
+    if (!widget.farmerAutoReply || _conversation.participant.role != 'Farmer') return;
+    DateTime? lastFarmerAt;
+    for (final m in _messages.reversed) {
+      if (!_isMine(m)) {
+        lastFarmerAt = m.createdAt;
+        break;
+      }
+    }
+    final text = FarmerAutoReply.replyFor(
+      conversationId: _id,
+      farmerName: _conversation.participant.name,
+      buyerMessage: sent.body,
+      lastFarmerMessageAt: lastFarmerAt,
+    );
+    if (text != null) {
+      _autoReplies.add(_AutoReplyNote(sent.id, text));
+      // Kept on the phone, so it is still there when the chat is opened again.
+      FarmerAutoReply.remember(widget.myUserId, _id, sent.id, text).ignore();
     }
   }
 
@@ -368,13 +488,15 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
             children: [
               ListTile(
                 leading: Icon(Icons.photo_camera_outlined, color: _palette.accent),
-                title: const Text('Take a photo'),
+                title: const TrText('Take a photo'),
                 onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
               ),
               ListTile(
                 leading: Icon(Icons.photo_library_outlined, color: _palette.accent),
-                title: const Text('Choose from gallery'),
-                subtitle: Text(remaining == 1 ? 'You can add 1 more photo' : 'You can add up to $remaining photos'),
+                title: const TrText('Choose from gallery'),
+                subtitle: Text(remaining == 1
+                    ? context.tr('You can add 1 more photo')
+                    : context.trf('You can add up to {count} photos', {'count': remaining})),
                 onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
               ),
             ],
@@ -443,17 +565,20 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('Block $name?'),
+        title: Text(context.trf('Block {name}?', {'name': name})),
         content: SingleChildScrollView(
           child: Text(
-            'You won\'t be able to send each other messages. You can unblock $name later from this menu.',
+            context.trf(
+              'You won\'t be able to send each other messages. You can unblock {name} later from this menu.',
+              {'name': name},
+            ),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const TrText('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Block', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+            child: const TrText('Block', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -500,29 +625,37 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   }
 
   void _snack(String message) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: TrText(message)));
   }
 
   // --- Leaving with an unsent message ---
 
   /// True when something here hasn't reached the server yet: typed text,
   /// picked photos, or a message that is still sending or failed.
-  bool get _hasUnsent => _text.text.trim().isNotEmpty || _photos.isNotEmpty || _outgoing.isNotEmpty;
+  /// Typed text and failed text messages are kept on the phone, so only
+  /// photos and a message still sending need asking (or everything, when
+  /// the account isn't known and nothing can be kept).
+  bool get _hasUnsent {
+    if (widget.myUserId == null || widget.myUserId!.isEmpty) {
+      return _text.text.trim().isNotEmpty || _photos.isNotEmpty || _outgoing.isNotEmpty;
+    }
+    return _photos.isNotEmpty || _outgoing.any((o) => o.error == null || !o.canKeep);
+  }
 
   /// Back with an unsent message: ask before leaving the chat.
   Future<void> _confirmLeave() async {
     final leave = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Leave this chat?'),
+        title: const TrText('Leave this chat?'),
         content: const SingleChildScrollView(
-          child: Text('Your message hasn\'t been sent yet. If you leave now, it may be lost.'),
+          child: TrText('Your message hasn\'t been sent yet. If you leave now, it may be lost.'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Stay')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const TrText('Stay')),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Leave', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+            child: const TrText('Leave', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -538,7 +671,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     final page = AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark,
       child: Scaffold(
-        backgroundColor: const Color(0xFFF8F9FA),
+        backgroundColor: AppColors.page,
         body: LayoutBuilder(
           builder: (context, constraints) => Column(
             children: [
@@ -575,7 +708,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   Widget _buildHeader() {
     final participant = _conversation.participant;
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       elevation: 1,
       child: SafeArea(
         bottom: false,
@@ -586,17 +719,17 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
               const BackButton(),
               Expanded(child: widget.headerBuilder(context, _conversation)),
               PopupMenuButton<_ChatAction>(
-                tooltip: 'More options',
-                icon: const Icon(Icons.more_vert, color: Colors.black54),
+                tooltip: context.tr('More options'),
+                icon: Icon(Icons.more_vert, color: AppColors.textMuted),
                 onSelected: _onMenu,
                 itemBuilder: (context) => [
                   if (_conversation.blockedByMe)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: _ChatAction.unblock,
                       child: ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.lock_open, color: Colors.black54),
-                        title: Text('Unblock'),
+                        leading: Icon(Icons.lock_open, color: AppColors.textMuted),
+                        title: TrText('Unblock'),
                       ),
                     )
                   else if (participant.isAvailable)
@@ -605,7 +738,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                       child: ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(Icons.block, color: Colors.red),
-                        title: Text('Block'),
+                        title: TrText('Block'),
                       ),
                     ),
                   PopupMenuItem(
@@ -613,7 +746,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.flag_outlined, color: _palette.accent),
-                      title: const Text('Report'),
+                      title: const TrText('Report'),
                     ),
                   ),
                 ],
@@ -640,7 +773,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
             : OutlinedButton.icon(
                 onPressed: _loadAll,
                 icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
+                label: const TrText('Retry'),
                 style: OutlinedButton.styleFrom(foregroundColor: _palette.accent),
               ),
       );
@@ -665,6 +798,16 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   List<Object> _entries() {
     final entries = <Object>[];
     DateTime? lastDay;
+    final notes = widget.showSentAutoReplies
+        ? [
+            for (final r in FarmerAutoReply.farmerSideReplies(
+              messages: _messages,
+              isFarmer: _isMine,
+              farmerName: widget.farmerName,
+            ))
+              _AutoReplyNote(r.afterMessageId, r.text, mine: true),
+          ]
+        : _autoReplies;
     for (final message in _messages) {
       final at = message.createdAt;
       if (at != null && (lastDay == null || !isSameChatDay(lastDay, at))) {
@@ -672,6 +815,9 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         lastDay = at;
       }
       entries.add(message);
+      for (final note in notes) {
+        if (note.afterMessageId == message.id) entries.add(note);
+      }
     }
     if (_outgoing.isNotEmpty) {
       final now = DateTime.now();
@@ -685,19 +831,69 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     if (entry is _DayLine) return ChatDaySeparator(day: entry.day);
     if (entry is ChatMessage) return _buildMessage(entry);
     if (entry is _Outgoing) return _buildOutgoing(entry);
+    if (entry is _AutoReplyNote) {
+      return entry.mine
+          ? _AutoReplyBubble(
+              text: entry.text,
+              mine: true,
+              color: _palette.accent,
+              label: FarmerAutoReply.farmerSideLabel,
+            )
+          : _AutoReplyBubble(text: entry.text);
+    }
     return const SizedBox.shrink();
   }
 
   Widget _buildMessage(ChatMessage message) {
     final at = message.createdAt;
-    return _Bubble(
+    final mine = _isMine(message);
+    final bubble = _Bubble(
       key: ValueKey('message-${message.id}'),
-      mine: _isMine(message),
+      mine: mine,
       palette: _palette,
-      body: message.body,
+      body: message.unsent ? '' : message.body,
+      unsent: message.unsent,
       time: at == null ? null : chatTimeLabel(at),
-      photos: message.imageIds.isEmpty ? null : _remotePhotos(message.imageIds),
+      photos: message.unsent || message.imageIds.isEmpty ? null : _remotePhotos(message.imageIds),
     );
+    // Hold your own message to unsend it, while that is still allowed.
+    if (!mine || !message.canUnsend) return bubble;
+    return GestureDetector(
+      key: ValueKey('unsend-${message.id}'),
+      behavior: HitTestBehavior.translucent,
+      onLongPress: () => _unsend(message),
+      child: bubble,
+    );
+  }
+
+  Future<void> _unsend(ChatMessage message) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const TrText('Unsend this message?'),
+        content: const TrText('It will be removed for both of you. They may have read it already.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: TrText('Unsend', style: TextStyle(color: AppColors.ink(Colors.red.shade700), fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    try {
+      final updated = await _service.unsend(_id, message.id);
+      if (!mounted) return;
+      setState(() {
+        final i = _messages.indexWhere((m) => m.id == message.id);
+        if (i >= 0) _messages[i] = updated;
+      });
+    } on ConversationException catch (e) {
+      if (mounted) _snack(e.message);
+    } catch (_) {
+      if (mounted) _snack('Couldn\'t unsend the message. Please try again.');
+    }
   }
 
   Widget _remotePhotos(List<int> imageIds) {
@@ -768,7 +964,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                   child: CircularProgressIndicator(strokeWidth: 1.5, color: _palette.accent),
                 ),
                 const SizedBox(width: 6),
-                Text('Sending…', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                TrText('Sending…', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
               ],
             ),
           )
@@ -778,15 +974,24 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
             children: [
-              Icon(Icons.error_outline, size: 16, color: Colors.red.shade700),
-              Text('Not sent: $error', style: TextStyle(fontSize: 12, color: Colors.red.shade700)),
+              Icon(Icons.error_outline, size: 16, color: AppColors.ink(Colors.red.shade700)),
+              if (error.isEmpty)
+                TrText(
+                  'Not sent. Saved on this phone: tap Retry when you have signal.',
+                  style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
+                )
+              else
+                Text(context.trf('Not sent: {error}', {'error': error}), style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700))),
               TextButton(
                 onPressed: _sending || _conversation.blocked ? null : () => _deliver(outgoing),
-                child: Text('Retry', style: TextStyle(color: _palette.accent, fontWeight: FontWeight.bold)),
+                child: TrText('Retry', style: TextStyle(color: _palette.accent, fontWeight: FontWeight.bold)),
               ),
               TextButton(
-                onPressed: () => setState(() => _outgoing.remove(outgoing)),
-                child: Text('Delete', style: TextStyle(color: Colors.grey.shade700)),
+                onPressed: () {
+                  setState(() => _outgoing.remove(outgoing));
+                  _keepFailed();
+                },
+                child: TrText('Delete', style: TextStyle(color: AppColors.ink(Colors.grey.shade700))),
               ),
             ],
           ),
@@ -806,16 +1011,16 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         note = 'You can\'t send messages in this chat right now.';
       }
       return Material(
-        color: Colors.grey.shade100,
+        color: AppColors.pale(Colors.grey.shade100),
         child: SafeArea(
           top: false,
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                Icon(Icons.lock_outline, color: Colors.grey.shade700),
+                Icon(Icons.lock_outline, color: AppColors.ink(Colors.grey.shade700)),
                 const SizedBox(width: 10),
-                Expanded(child: Text(note, style: TextStyle(fontSize: 13, color: Colors.grey.shade800))),
+                Expanded(child: TrText(note, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade800)))),
               ],
             ),
           ),
@@ -826,7 +1031,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     // Fewer lines for the text box when the text is very large.
     final bigText = MediaQuery.textScalerOf(context).scale(14) > 21;
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       elevation: 8,
       child: SafeArea(
         top: false,
@@ -853,7 +1058,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IconButton(
-                    tooltip: 'Add photos',
+                    tooltip: context.tr('Add photos'),
                     onPressed: _picking || _sending || _photos.length >= ConversationService.maxPhotos ? null : _pickPhotos,
                     icon: Icon(Icons.add_photo_alternate_outlined, color: _palette.accent),
                   ),
@@ -864,9 +1069,15 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                       maxLines: bigText ? 3 : 5,
                       keyboardType: TextInputType.multiline,
                       textCapitalization: TextCapitalization.sentences,
+                      // Enter (the keyboard's send key) sends right away;
+                      // long messages still wrap onto more lines.
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(),
+                      // Keeps the keyboard open for the next message.
+                      onEditingComplete: () {},
                       inputFormatters: [LengthLimitingTextInputFormatter(ConversationService.maxBodyLength)],
                       decoration: InputDecoration(
-                        hintText: 'Write a message…',
+                        hintText: context.tr('Write a message…'),
                         isDense: true,
                         filled: true,
                         fillColor: const Color(0xFFF3F4F6),
@@ -894,7 +1105,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                       }
                       final canSend = value.text.trim().isNotEmpty || _photos.isNotEmpty;
                       return IconButton.filled(
-                        tooltip: 'Send',
+                        tooltip: context.tr('Send'),
                         onPressed: canSend ? _send : null,
                         style: IconButton.styleFrom(
                           backgroundColor: _palette.accent,
@@ -923,12 +1134,23 @@ class _Bubble extends StatelessWidget {
   final String? time;
   final Widget? photos;
 
-  const _Bubble({super.key, required this.mine, required this.palette, required this.body, this.time, this.photos});
+  /// The sender unsent it: shown as "Message unsent".
+  final bool unsent;
+
+  const _Bubble({
+    super.key,
+    required this.mine,
+    required this.palette,
+    required this.body,
+    this.time,
+    this.photos,
+    this.unsent = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final maxWidth = MediaQuery.sizeOf(context).width * 0.78;
-    final textColor = mine ? Colors.white : Colors.black87;
+    final textColor = mine ? Colors.white : AppColors.text;
     const round = Radius.circular(16);
     const tail = Radius.circular(4);
     return Align(
@@ -939,7 +1161,7 @@ class _Bubble extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 3),
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
           decoration: BoxDecoration(
-            color: mine ? palette.mine : palette.theirs,
+            color: mine ? palette.mine : AppColors.pale(palette.theirs),
             border: mine ? null : Border.all(color: palette.border),
             borderRadius: BorderRadius.only(
               topLeft: round,
@@ -955,12 +1177,28 @@ class _Bubble extends StatelessWidget {
               ?photos,
               if (photos != null && body.isNotEmpty) const SizedBox(height: 6),
               if (body.isNotEmpty) Text(body, style: TextStyle(color: textColor, fontSize: 15, height: 1.3)),
+              if (unsent)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.block_rounded, size: 15, color: mine ? Colors.white70 : AppColors.textMuted),
+                    const SizedBox(width: 6),
+                    TrText(
+                      'Message unsent',
+                      style: TextStyle(
+                        color: mine ? Colors.white70 : AppColors.textMuted,
+                        fontSize: 14,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ],
+                ),
               if (time != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 3),
-                  child: Text(
+                  child: TrText(
                     time!,
-                    style: TextStyle(fontSize: 12, color: mine ? Colors.white70 : Colors.grey.shade600),
+                    style: TextStyle(fontSize: 12, color: mine ? Colors.white70 : AppColors.ink(Colors.grey.shade600)),
                   ),
                 ),
             ],
@@ -991,14 +1229,15 @@ class _PhotoPreview extends StatelessWidget {
           top: -6,
           right: -6,
           child: Material(
-            color: Colors.black54,
+            color: AppColors.textMuted,
             shape: const CircleBorder(),
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: onRemove,
+              // Bigger than it looks needed, so the x is easy to hit.
               child: const Padding(
-                padding: EdgeInsets.all(3),
-                child: Icon(Icons.close, size: 16, color: Colors.white),
+                padding: EdgeInsets.all(6),
+                child: Icon(Icons.close, size: 18, color: Colors.white),
               ),
             ),
           ),
@@ -1031,13 +1270,13 @@ class _CenteredNote extends StatelessWidget {
                 children: [
                   Icon(icon, size: 56, color: Colors.grey.shade400),
                   const SizedBox(height: 12),
-                  Text(
+                  TrText(
                     title,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.black87),
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.text),
                   ),
                   const SizedBox(height: 6),
-                  Text(message, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, height: 1.4)),
+                  TrText(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.ink(Colors.grey.shade600), height: 1.4)),
                   if (action != null) ...[const SizedBox(height: 16), action!],
                 ],
               ),
@@ -1073,13 +1312,13 @@ class _ReportDialogState extends State<_ReportDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('Report ${widget.name}?'),
+      title: Text(context.trf('Report {name}?', {'name': widget.name})),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('The FTH team will review this chat. Tell us what went wrong.'),
+            const TrText('The FTH team will review this chat. Tell us what went wrong.'),
             const SizedBox(height: 12),
             TextField(
               controller: _reason,
@@ -1089,21 +1328,80 @@ class _ReportDialogState extends State<_ReportDialog> {
               maxLength: 2000,
               textCapitalization: TextCapitalization.sentences,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: 'e.g. spam, rude messages, a suspicious offer',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                hintText: context.tr('e.g. spam, rude messages, a suspicious offer'),
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const TrText('Cancel')),
         TextButton(
           onPressed: _reason.text.trim().isEmpty ? null : () => Navigator.pop(context, _reason.text.trim()),
-          child: Text('Send report', style: TextStyle(color: widget.accent, fontWeight: FontWeight.bold)),
+          child: TrText('Send report', style: TextStyle(color: widget.accent, fontWeight: FontWeight.bold)),
         ),
       ],
+    );
+  }
+}
+
+/// The farmer's auto-reply: left side, cream with an orange label, so it is
+/// clearly an automatic note and not a message the farmer typed.
+class _AutoReplyBubble extends StatelessWidget {
+  final String text;
+
+  /// The farmer's side: on the right, in the farmer's colour.
+  final bool mine;
+  final Color color;
+  final String label;
+
+  const _AutoReplyBubble({
+    required this.text,
+    this.mine = false,
+    this.color = _orange,
+    this.label = FarmerAutoReply.label,
+  });
+
+  static const Color _orange = Color(0xFFF57C00);
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: mine ? color.withValues(alpha: 0.08) : AppColors.pale(Color(0xFFFFF5E6)),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: color.withValues(alpha: 0.4)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.schedule_send, size: 14, color: color),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: TrText(
+                      label,
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: color),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(text, style: TextStyle(fontSize: 14, color: AppColors.text)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

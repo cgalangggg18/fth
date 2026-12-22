@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'logistics_signup/logistics_register_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../localization/app_localizations.dart';
@@ -8,11 +10,11 @@ import '../providers/farmer_registration_provider.dart';
 import 'farmer_signup/account_details_screen.dart';
 import 'farmer_signup/mailbox_verification_screen.dart';
 import 'farmer_signup/request_code_button.dart';
-import 'logistics_signup/logistics_account_details_screen.dart';
 import 'buyer_register_screen.dart';
 import 'bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
 import 'farmer_dashboard/farmer_dashboard_screen.dart';
 import 'buyer_dashboard/buyer_dashboard_screen.dart';
+import 'logistics_dashboard/logistics_dashboard_screen.dart';
 import 'forgot_password_screen.dart';
 import '../services/auth_service.dart';
 import '../services/registration_service.dart';
@@ -74,10 +76,8 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     super.initState();
     // Wake the sleeping server while the user types.
     AuthService.warmUpServer();
-    // Fill in the username last used for this role on this phone. The
-    // password is never remembered.
-    final users = Provider.of<UserProvider>(context, listen: false);
-    _identifierController.text = users.lastUsernameFor(users.selectedRole);
+    // The username field starts empty every time: nothing from an earlier
+    // login is filled in, and the password is never remembered.
   }
 
   @override
@@ -104,16 +104,6 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final role = userProvider.selectedRole;
 
-    // There is no logistics login on the server yet. Sending these users to
-    // the farmer login would open the farmer dashboard for them.
-    if (role == UserRole.logistics) {
-      await _showMessageDialog(
-        title: l10n.translate('not_available_title'),
-        message: l10n.translate('logistics_unavailable'),
-      );
-      return;
-    }
-
     final identifier = _identifierController.text.trim();
     final password = _passwordController.text.trim();
 
@@ -135,10 +125,12 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     });
 
     final asBusiness = role == UserRole.bulkBuyer;
+    final asLogistics = role == UserRole.logistics;
     final LoginResult result = await _authService.login(
       identifier,
       password,
       asBusiness: asBusiness,
+      asLogistics: asLogistics,
     );
 
     _slowHintTimer?.cancel();
@@ -161,6 +153,18 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     scaffoldMessenger.showSnackBar(
       SnackBar(content: Text(l10n.translate('login_success'))),
     );
+
+    // Logistics managers have their own dashboard (/api/movers/...).
+    if (asLogistics) {
+      unawaited(userProvider.rememberLogin(UserRole.logistics, identifier));
+      userProvider.setRole(UserRole.logistics);
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const LogisticsDashboardScreen()),
+        (route) => false,
+      );
+      return;
+    }
 
     final farmerProvider = Provider.of<FarmerRegistrationProvider>(context, listen: false);
     String? backendRole;
@@ -213,12 +217,47 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     // The code screens need the mobile number; the username can't be used.
     final String? phone = RegistrationService.isPhMobileNumber(identifier) ? identifier : null;
 
+    // Logistics: the server refuses accounts that are not verified yet or
+    // are not logistics accounts; there is no code screen for them.
+    if (result.failure == AuthFailure.forbidden && userProvider.selectedRole == UserRole.logistics) {
+      // The server gives the same answer for "not verified yet" and "not a
+      // logistics account". A new account is verified with the code the
+      // FTH team mails after reviewing it.
+      final choice = await _showChoiceDialog(
+        title: 'Account not verified yet',
+        message: 'New logistics accounts can log in after they are verified. When the FTH team has '
+            'reviewed your registration, they mail you an 8-character verification code. '
+            'Enter it now, or request a new one.\n\nIf this is not a logistics account, choose your role again.',
+        firstChoice: 'Enter my code',
+      );
+      if (choice == 1 && mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => BuyerMailboxVerificationScreen(
+              phoneNumber: phone,
+              username: identifier,
+              password: password,
+              fromLogin: true,
+              forLogistics: true,
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
     if (result.failure == AuthFailure.forbidden && !isBuyerLogin && result.needsVerification) {
       // The farmer's account is waiting for its mailed code.
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (context) => MailboxVerificationScreen(phoneNumber: phone, fromLogin: true),
+          builder: (context) => MailboxVerificationScreen(
+            phoneNumber: phone,
+            fromLogin: true,
+            username: identifier,
+            password: password,
+          ),
         ),
       );
       return;
@@ -389,7 +428,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
               style: TextButton.styleFrom(
-                foregroundColor: Colors.grey.shade700,
+                foregroundColor: AppColors.ink(Colors.grey.shade700),
                 minimumSize: const Size(double.infinity, 48),
               ),
               child: Text(dialogContext.loc('cancel')),
@@ -450,18 +489,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 24.0),
                     child: Column(
                       children: [
-                        const SizedBox(height: 20),
-                        // Character image
-                        Container(
-                          height: 120,
-                          width: 120,
-                          decoration: BoxDecoration(
-                            color: Colors.grey.shade200,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(Icons.person, size: 80, color: primaryColor),
-                        ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 40),
                         Text(
                           l10n.translate('welcome_caps'),
                           textAlign: TextAlign.center,
@@ -510,7 +538,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                             style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                             child: Text(
                               l10n.translate('forgot_password'),
-                              style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.w500),
+                              style: TextStyle(color: AppColors.text, fontWeight: FontWeight.w500),
                             ),
                           ),
                         ),
@@ -541,7 +569,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                             child: Text(
                               l10n.translate('login_slow_hint'),
                               textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.black54, fontSize: 13),
+                              style: TextStyle(color: AppColors.textMuted, fontSize: 13),
                             ),
                           ),
                         ],
@@ -562,9 +590,10 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                                     MaterialPageRoute(builder: (context) => const AccountDetailsScreen()),
                                   );
                                 } else if (userProvider.selectedRole == UserRole.logistics) {
+                                  // v2 sign-up: the 7 documents are uploaded first.
                                   Navigator.push(
                                     context,
-                                    MaterialPageRoute(builder: (context) => const LogisticsAccountDetailsScreen()),
+                                    MaterialPageRoute(builder: (context) => const LogisticsRegisterScreen()),
                                   );
                                 } else if (userProvider.selectedRole == UserRole.bulkBuyer) {
                                   Navigator.push(
@@ -613,7 +642,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
       children: [
         Text(
           label,
-          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87, fontSize: 12),
+          style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.text, fontSize: 12),
         ),
         const SizedBox(height: 8),
         TextField(

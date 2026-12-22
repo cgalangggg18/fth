@@ -9,6 +9,7 @@ class FarmerRegistrationModel {
   String firstName = '';
   String middleName = '';
   String lastName = '';
+  String dateOfBirth = ''; // YYYY-MM-DD, must be 18+
   String userCountry = '';
   String userRegion = '';
   String userRegionCode = '';
@@ -84,6 +85,7 @@ class FarmerRegistrationModel {
         password.isNotEmpty &&
         firstName.isNotEmpty &&
         lastName.isNotEmpty &&
+        dateOfBirth.isNotEmpty &&
         userBarangay.isNotEmpty &&
         userMunicipality.isNotEmpty &&
         farmSize.isNotEmpty &&
@@ -135,6 +137,7 @@ class FarmerRegistrationModel {
       if (middleName.isNotEmpty) 'middle_name': middleName,
       'lastname': lastName,
       'last_name': lastName,
+      if (dateOfBirth.isNotEmpty) 'date_of_birth': dateOfBirth,
       'role': 'Farmer',
       // Flattened Address fields
       'region': userRegion,
@@ -158,6 +161,9 @@ class FarmerRegistrationModel {
       'farm_house_number': farmHouseNumber,
       'farm_street': farmStreetAddress,
       'farm_postal_code': farmPostalCode,
+      // For the map pins only (taken out before sending).
+      if (userBarangayCode.isNotEmpty) 'app_barangay_code': userBarangayCode,
+      if (farmBarangayCode.isNotEmpty) 'app_farm_barangay_code': farmBarangayCode,
       // Guarantee valid http/https URLs in documents array and separate local file paths
       'documents': httpDocUrls,
       'document_paths': localDocPaths,

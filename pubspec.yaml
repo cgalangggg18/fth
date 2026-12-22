@@ -34,10 +34,24 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   http: ^1.1.0
+  # Order receipt QR: show it (buyer) and scan it (driver).
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.5.1
   file_picker: ^11.0.2
   image_picker: ^1.2.3
   shared_preferences: ^2.2.2
   intl: ^0.20.2
+  # Save chat images to the device gallery (Android/iOS).
+  gal: ^3.0.2
+  # Browser download of chat images on web.
+  web: ^1.1.0
+  # Downloadable order summaries (PDF).
+  pdf: ^3.11.0
+  printing: ^5.14.0
+  # Opens Google Maps directions for logistics drivers.
+  url_launcher: ^6.3.1
+  # New inbox items in the phone's notification bar (no Firebase).
+  flutter_local_notifications: ^19.5.0
 
 dev_dependencies:
   flutter_test:
@@ -65,6 +79,8 @@ flutter:
     # One backend-verified map point per Region III barangay, sent as the
     # registration address pin (built by tool/build_region3_pins.py).
     - assets/data/region3_pins.json
+    # The AniHatid logo (welcome, role and login screens).
+    - assets/images/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

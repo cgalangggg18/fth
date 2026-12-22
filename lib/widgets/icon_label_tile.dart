@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 
 class IconLabelTile extends StatelessWidget {
   final String label;
@@ -24,7 +25,7 @@ class IconLabelTile extends StatelessWidget {
       button: true,
       label: '$label shortcut',
       child: Material(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         elevation: 1,
         child: InkWell(
@@ -63,7 +64,7 @@ class IconLabelTile extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                           decoration: BoxDecoration(
                             color: Colors.redAccent,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
                             badgeText!,
@@ -80,10 +81,10 @@ class IconLabelTile extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
-                    color: Colors.black87,
+                    color: AppColors.text,
                   ),
                   textAlign: TextAlign.center,
                   // Two lines, so "Add Crop" wraps instead of becoming "Add…".

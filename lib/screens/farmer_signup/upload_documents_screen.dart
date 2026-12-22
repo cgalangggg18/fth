@@ -1,12 +1,14 @@
 import 'dart:io';
+import '../../widgets/signup_style.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:image_picker/image_picker.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/farmer_registration_provider.dart';
 import '../../widgets/help_sheet.dart';
 import 'review_submit_screen.dart';
+import '../../widgets/document_source_picker.dart';
 
 class UploadDocumentsScreen extends StatefulWidget {
   const UploadDocumentsScreen({super.key});
@@ -16,7 +18,6 @@ class UploadDocumentsScreen extends StatefulWidget {
 }
 
 class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
-  final ImagePicker _picker = ImagePicker();
   bool _isManualEditMode = false; // To track if user clicked 'Edit' when verified
 
   void _viewFile(String path, bool isPdf) {
@@ -103,7 +104,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                   backgroundColor: const Color(0xFF4CAF50),
                   foregroundColor: Colors.white,
                   minimumSize: const Size(double.infinity, 48),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
             ),
@@ -127,18 +128,9 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
   }
 
   Future<void> _pickFile(BuildContext context, bool isPdf, Function(String?) onFilePicked, {bool selfie = false}) async {
-    // The photo is made smaller right away (about 0.3-1 MB instead of
-    // 3-10 MB) so all five upload on slow mobile data. 1600 px keeps the
-    // words on an ID easy to read.
-    final XFile? image = await _picker.pickImage(
-      source: ImageSource.camera,
-      preferredCameraDevice: selfie ? CameraDevice.front : CameraDevice.rear,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      imageQuality: 85,
-    );
-    if (image != null) {
-      onFilePicked(image.path);
+    final picked = await DocumentSourcePicker.pick(context, title: 'Add document', accentColor: const Color(0xFF4CAF50), selfie: selfie);
+    if (picked != null) {
+      onFilePicked(picked.path);
     }
   }
 
@@ -148,38 +140,22 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
     final provider = Provider.of<FarmerRegistrationProvider>(context);
 
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        // Photos are saved in the sign-up as soon as they are taken, so
-        // Back needs no question here.
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: Text(
-          provider.model.isVerified 
-              ? l10n.translate('verified_documents') 
-              : '${l10n.translate('step_x_of_y').replaceAll('{current}', '3').replaceAll('{total}', '5')} . ${l10n.translate('step_farmers')}',
-          style: const TextStyle(color: Color(0xFF4CAF50), fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-        actions: [
+      appBar: signUpAppBar(
+        context,
+        accent: const Color(0xFF4CAF50),
+        role: 'Farmer',
+        step: provider.model.isVerified ? null : 4,
+        total: provider.model.isVerified ? null : 5,
+        stepText: 'Verified documents',
+        extraActions: [
           if (provider.model.isVerified)
             IconButton(
               icon: Icon(_isManualEditMode ? Icons.close : Icons.edit, color: const Color(0xFF4CAF50)),
               tooltip: _isManualEditMode ? 'Stop editing' : 'Edit documents',
-              onPressed: () {
-                setState(() {
-                  _isManualEditMode = !_isManualEditMode;
-                });
-              },
+              onPressed: () => setState(() => _isManualEditMode = !_isManualEditMode),
             ),
-          TextButton(
-            onPressed: () => showHelpSheet(context, topic: 'documents'),
-            child: Text(l10n.translate('help'), style: const TextStyle(color: Color(0xFF4CAF50), fontWeight: FontWeight.bold)),
-          ),
         ],
+        onHelp: () => showHelpSheet(context, topic: 'documents'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
@@ -191,7 +167,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 margin: const EdgeInsets.only(bottom: 20),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(
-                  color: Colors.green.shade50,
+                  color: AppColors.pale(Colors.green.shade50),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: Colors.green.shade200),
                 ),
@@ -208,29 +184,13 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 ),
               ),
             if (!provider.model.isVerified)
-              const Row(
-                children: [
-                  Expanded(child: Divider(color: Color(0xFF4CAF50), thickness: 4)),
-                  SizedBox(width: 4),
-                  Expanded(child: Divider(color: Color(0xFF4CAF50), thickness: 4)),
-                  SizedBox(width: 4),
-                  Expanded(child: Divider(color: Color(0xFF4CAF50), thickness: 4)),
-                  SizedBox(width: 4),
-                  Expanded(child: Divider(color: Color(0xFFE0E0E0), thickness: 4)),
-                  SizedBox(width: 4),
-                  Expanded(child: Divider(color: Color(0xFFE0E0E0), thickness: 4)),
-                ],
-              ),
-            const SizedBox(height: 24),
-            Text(l10n.translate('upload_documents'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Text(
+              const SignUpStepBar(step: 4, total: 5, accent: Color(0xFF4CAF50)),
+            SignUpTitle(
+              l10n.translate('upload_documents'),
               provider.model.isVerified && !_isManualEditMode
                   ? l10n.translate('view_verified_docs_sub')
                   : l10n.translate('upload_documents_sub'),
-              style: const TextStyle(fontSize: 14, color: Colors.grey),
             ),
-            const SizedBox(height: 30),
             GridView.count(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -251,7 +211,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: provider.model.isVerified ? Colors.green.shade50 : Colors.blue.shade50,
+                color: provider.model.isVerified ? Colors.green.shade50 : AppColors.pale(Colors.blue.shade50),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
@@ -331,7 +291,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.black87), maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.text), maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 8),
         Expanded(
           child: Stack(
@@ -341,7 +301,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 child: Container(
                   width: double.infinity,
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: isUploaded ? const Color(0xFF4CAF50) : Colors.grey.shade300, width: isUploaded ? 2 : 1),
                   ),
@@ -381,9 +341,9 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                     child: GestureDetector(
                       onTap: onPick,
                       child: CircleAvatar(
-                        radius: 12,
+                        radius: 16,
                         backgroundColor: const Color(0xFF4CAF50).withValues(alpha: 0.9),
-                        child: const Icon(Icons.sync, size: 14, color: Colors.white),
+                        child: const Icon(Icons.sync, size: 18, color: Colors.white),
                       ),
                     ),
                   ),
@@ -394,7 +354,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                   right: 4,
                   child: Container(
                     padding: const EdgeInsets.all(2),
-                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                    decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
                     child: const Icon(Icons.verified, size: 18, color: Color(0xFF4CAF50)),
                   ),
                 ),

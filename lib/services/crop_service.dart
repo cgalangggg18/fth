@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/buyer_farmer_profile.dart';
+import '../models/freshness.dart';
 import '../models/buyer_marketplace_models.dart' show StagePhoto;
 import 'api_constants.dart';
 import 'api_errors.dart';
 import 'auth_service.dart';
 import 'buyer_farmer_service.dart';
 import 'farm_service.dart';
+import 'ratings_service.dart' show RatingSummary;
 
 class CropData {
   String id;
@@ -39,8 +42,6 @@ class CropData {
   // so buyer screens can show "Not set" instead of a made-up date.
   bool hasPlantingDate;
   bool hasHarvestDate;
-  // False when growthStage is the 'Vegetative Growth' placeholder.
-  bool hasGrowthStage;
 
   /// Stock the buyer can order, in kg (price is per kg). Defaults to
   /// [stockQuantity]; the marketplace parser reads `available_stock_kg`.
@@ -86,6 +87,30 @@ class CropData {
   /// Crop calendar id of a marketplace listing (buyer orders point at it).
   String? calendarId;
 
+  // --- v3 feed (/api/businesses/v3/listings/) ---------------------------------
+
+  /// The crop has no stock yet but takes Preorders, collected during the
+  /// harvest. [availableKg] is then the Preorder kg still open.
+  bool isPreorder = false;
+
+  /// The farmer carries delivered orders themselves (no Mover).
+  bool farmerDelivers = false;
+
+  /// The Farmer's rating summary from the v3 feed (`farmer_rating`), or
+  /// null while they have fewer than 3 revealed Ratings.
+  RatingSummary? farmerRating;
+
+  /// The harvest's Freshness (an estimate, not proof of quality).
+  Freshness? freshness;
+
+  /// The crop type's Produce Category key and name (`vegetable`, "Vegetable").
+  String? category;
+  String? categoryName;
+
+  /// Preorder Listings: the crop type's typical season in Central Luzon
+  /// ("Usually available from January to May (Pampanga)."), not a guarantee.
+  String? regionalSeason;
+
   CropData({
     required this.id,
     this.cropId,
@@ -112,7 +137,19 @@ class CropData {
     this.photoUrl,
     this.hasPlantingDate = true,
     this.hasHarvestDate = true,
-  });
+    double? availableKg,
+    this.hasAvailableKg = true,
+    this.farmerId,
+    this.expectedQuantityKg,
+    this.farmerVerified = false,
+    this.farmerPhotoUrl,
+    this.farmPhotoUrl,
+    this.landPreparationDate,
+    this.harvestEndDate,
+    this.growthStageUpdatedOn,
+    List<StagePhoto>? stagePhotos,
+  })  : availableKg = availableKg ?? stockQuantity.toDouble(),
+        stagePhotos = stagePhotos ?? <StagePhoto>[];
 
   double get totalOpex => seedsCost + fertilizerCost + laborCost + irrigationMiscCost;
   double get grossRevenue => stockQuantity * price;
@@ -142,6 +179,62 @@ class MarketplaceException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// A Staff-recorded market price for a crop type (capstone ticket 33):
+/// a reference, not a set price.
+class ReferencePrice {
+  final double? low;
+  final double? high;
+  final String? market;
+  final DateTime? observedOn;
+  final String? source;
+
+  /// Observed more than 14 days ago.
+  final bool isOld;
+
+  const ReferencePrice({this.low, this.high, this.market, this.observedOn, this.source, this.isOld = false});
+
+  static ReferencePrice? tryParse(dynamic json) {
+    if (json is! Map) return null;
+    double? number(dynamic v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
+    String? text(dynamic v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
+    final day = text(json['observed_on']);
+    final price = ReferencePrice(
+      low: number(json['low']),
+      high: number(json['high']),
+      market: text(json['market']),
+      observedOn: day == null ? null : DateTime.tryParse(day),
+      source: text(json['source']),
+      isOld: json['is_old'] == true,
+    );
+    return price.low == null && price.high == null ? null : price;
+  }
+}
+
+/// One crop type of `GET crop-types/`, with its Produce Category.
+class CropTypeInfo {
+  final int id;
+  final String name;
+
+  /// The category key (`fruit`, `vegetable`, …) and its name as Staff keep it.
+  final String? category;
+  final String? categoryName;
+
+  /// `approved`, or `waiting` for this Farmer's own proposal (not listable yet).
+  final String proposalStatus;
+  final ReferencePrice? referencePrice;
+
+  const CropTypeInfo({
+    required this.id,
+    required this.name,
+    this.category,
+    this.categoryName,
+    this.proposalStatus = 'approved',
+    this.referencePrice,
+  });
+
+  bool get isWaiting => proposalStatus == 'waiting';
 }
 
 class CropService {
@@ -181,7 +274,39 @@ class CropService {
 
   static List<CropData> get savedCrops => _savedCrops;
   static List<String> get cropTypes => _cropTypes;
+
+  /// Details of each crop type of the last server list, by lower-case name:
+  /// category for grouping, "Waiting for Staff", and the Reference Price.
+  static final Map<String, CropTypeInfo> cropTypeInfo = {};
+
+  /// The server answered, but with no crop types: none has a Produce
+  /// Category yet (Staff set them on the Crop types page), so nothing can
+  /// be listed. Not a connection problem.
+  static bool cropTypesEmptyOnServer = false;
   static int? get primaryFarmId => _primaryFarmId;
+
+  /// Every active Produce Category (key -> name as Staff keep it), from
+  /// `GET /api/businesses/v3/produce-categories/` (capstone ticket 25).
+  /// Empty until loaded; the Category filter then uses the listings' own.
+  static Map<String, String> produceCategories = const {};
+
+  static Future<void> loadProduceCategories() async {
+    try {
+      final url = Uri.parse('${ApiConstants.baseUrl}/api/businesses/v3/produce-categories/');
+      final r = await AuthService.sendAuthorized(
+        () => http.get(url, headers: AuthService.authenticatedHeaders).timeout(const Duration(seconds: 20)),
+      );
+      if (r.statusCode != 200) return;
+      final rows = jsonDecode(utf8.decode(r.bodyBytes));
+      if (rows is! List) return;
+      produceCategories = {
+        for (final row in rows)
+          if (row is Map && row['category'] is String) row['category'] as String: (row['category_name'] ?? row['category']).toString(),
+      };
+    } catch (e) {
+      debugPrint('Produce categories not loaded: ${e.runtimeType}');
+    }
+  }
 
   static int? getCropTypeId(String cropName) {
     return _cropTypeIdByName[cropName.trim().toLowerCase()];
@@ -212,6 +337,7 @@ class CropService {
       'Garlic',
     ];
 
+    cropTypesEmptyOnServer = false;
     try {
       final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.cropTypesEndpoint}');
       // sendAuthorized renews the 15-minute login token when it has run out.
@@ -222,10 +348,12 @@ class CropService {
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
         final List data = decoded is List ? decoded : (decoded['results'] ?? []);
+        cropTypesEmptyOnServer = data.isEmpty;
 
         final fetchedTypes = <String>[];
         final seen = <String>{};
         _cropTypeIdByName.clear();
+        cropTypeInfo.clear();
         // Same list object, so it always matches the ids being filled in.
         _serverCropTypes = fetchedTypes;
 
@@ -240,6 +368,15 @@ class CropService {
               fetchedTypes.add(name);
               if (id != null) {
                 _cropTypeIdByName[name.toLowerCase()] = id;
+                String? text(dynamic v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
+                cropTypeInfo[name.toLowerCase()] = CropTypeInfo(
+                  id: id,
+                  name: name,
+                  category: text(item['category']),
+                  categoryName: text(item['category_name']),
+                  proposalStatus: text(item['proposal_status']) ?? 'approved',
+                  referencePrice: ReferencePrice.tryParse(item['reference_price']),
+                );
               }
             }
           }
@@ -527,8 +664,7 @@ class CropService {
       photoUrl: _parsePhotoUrl(json),
       hasPlantingDate: json['planting_date'] != null && DateTime.tryParse(json['planting_date'].toString()) != null,
       hasHarvestDate: hDateStr.isNotEmpty,
-      hasGrowthStage: json['growth_stage'] != null && json['growth_stage'].toString().trim().isNotEmpty,
-    );
+    )..freshness = Freshness.tryParse(json['freshness']);
   }
 
   // ---------------------------------------------------------------------------
@@ -539,6 +675,8 @@ class CropService {
   /// GET /api/businesses/listings/ (requires the business login token).
   /// Throws [MarketplaceException] so the UI can show an error state.
   static Future<List<CropData>> loadMarketplaceListings() async {
+    // The Category filter's names (once per session; a failure is ignored).
+    if (produceCategories.isEmpty) unawaited(loadProduceCategories());
     final List<CropData> listings = [];
     Uri? next = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.businessListingsEndpoint}');
     int page = 0;
@@ -616,6 +754,9 @@ class CropService {
       next = nextUrl == null ? null : Uri.parse(ApiConstants.baseUrl).resolve(nextUrl);
     }
 
+    // Real farmer names the buyer already knows (from their chats) first, so
+    // fewer listings need the farmer profile request below.
+    _applyKnownFarmerNames(listings);
     await _enrichMarketplaceListings(listings);
 
     listings.sort((a, b) {
@@ -624,9 +765,59 @@ class CropService {
       if (!a.hasHarvestDate) return 0;
       return a.harvestDate.compareTo(b.harvestDate);
     });
-    _lastMarketplaceListings = List.unmodifiable(listings);
+    // Blocked farmers' listings never reach any buyer screen.
+    final visible = _withoutHiddenFarmers(listings);
+    _lastMarketplaceListings = List.unmodifiable(visible);
     marketplaceFeedVersion.value++;
-    return listings;
+    return visible;
+  }
+
+  /// Farmer ids whose listings the bulk buyer must not see (farmers they
+  /// blocked). Set by the buyer dashboard; null hides nothing.
+  static Set<String> Function()? hiddenFarmerIds;
+
+  static List<CropData> _withoutHiddenFarmers(List<CropData> listings) {
+    final hidden = hiddenFarmerIds?.call() ?? const <String>{};
+    if (hidden.isEmpty) return listings;
+    return listings.where((c) => !hidden.contains(c.farmerId?.trim())).toList();
+  }
+
+  /// Re-applies [hiddenFarmerIds] to the last feed (after a block) and tells
+  /// the screens, without a network request.
+  static void applyHiddenFarmers() {
+    final visible = _withoutHiddenFarmers(_lastMarketplaceListings);
+    if (visible.length == _lastMarketplaceListings.length) return;
+    _lastMarketplaceListings = List.unmodifiable(visible);
+    marketplaceFeedVersion.value++;
+  }
+
+  /// Real names of farmers by farmer id, from places the buyer app already
+  /// has them (the buyer's chats send each farmer's name). The listings feed
+  /// only sends the farm name, so without this a farmer is shown by their
+  /// farm's name. Set by the buyer dashboard; null knows no names.
+  static Map<String, String> Function()? knownFarmerNames;
+
+  /// Puts [knownFarmerNames] on listings that have no farmer name. True when
+  /// any listing changed.
+  static bool _applyKnownFarmerNames(List<CropData> listings) {
+    final names = knownFarmerNames?.call() ?? const <String, String>{};
+    if (names.isEmpty) return false;
+    var changed = false;
+    for (final crop in listings) {
+      if (crop.farmerName != null) continue;
+      final name = names[crop.farmerId?.trim()];
+      if (name != null && name.isNotEmpty) {
+        crop.farmerName = name;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /// Re-applies [knownFarmerNames] to the last feed (e.g. after the chats
+  /// loaded) and tells the screens, without a network request.
+  static void applyKnownFarmerNames() {
+    if (_applyKnownFarmerNames(_lastMarketplaceListings)) marketplaceFeedVersion.value++;
   }
 
   /// Fills in missing farmer names, farm locations and harvest dates from
@@ -833,7 +1024,24 @@ class CropService {
     ]);
     crop.hasAvailableKg = stock != null;
     crop.availableKg = (stock == null || stock < 0) ? 0 : stock;
+    // A Preorder listing has no stock yet: what can be ordered is the
+    // Preorder room (80% of the expected harvest, less accepted Preorders).
+    crop.isPreorder = item['is_preorder'] == true;
+    crop.farmerDelivers = item['farmer_delivers'] == true;
+    crop.farmerRating = RatingSummary.tryParse(item['farmer_rating']);
+    crop.freshness = Freshness.tryParse(item['freshness']);
+    crop.category = item['category'] is String ? item['category'] as String : null;
+    crop.categoryName = item['category_name'] is String ? item['category_name'] as String : null;
+    final season = item['regional_season'];
+    crop.regionalSeason = season is Map && season['availability'] is String ? season['availability'] as String : null;
+    if (crop.isPreorder) {
+      final room = _firstDouble(item, const ['preorder_available_kg']);
+      crop.hasAvailableKg = room != null;
+      crop.availableKg = (room == null || room < 0) ? 0 : room;
+    }
     crop.stockQuantity = crop.availableKg.floor();
+    // Where the produce is collected (barangay, town, province), no street.
+    crop.farmLocation = publicPlace(item['farm_area']) ?? crop.farmLocation;
 
     // Calendar: the farmer-side calendar uses planting_start / harvesting_*.
     // Exact dates are checked before expected_harvest_month so a month string

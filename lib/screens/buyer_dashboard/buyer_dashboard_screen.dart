@@ -1,29 +1,39 @@
 import 'dart:async' show Timer;
+import '../../widgets/map_pin_banner.dart';
+import '../../services/ratings_service.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
+import '../../widgets/first_time_guide.dart';
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:provider/provider.dart';
 import 'package:farmm/services/crop_service.dart';
 import 'package:farmm/providers/cart_provider.dart';
 import 'package:farmm/utils/crop_status.dart';
-import 'package:farmm/utils/delivery_estimate.dart' show SeenListings;
+import 'package:farmm/utils/delivery_estimate.dart' show SeenListings, orderAwaitsPayment;
 import '../../services/auth_service.dart';
 import '../../services/buyer_saved_farmers.dart';
+import '../../services/buyer_saved_listings.dart';
+import 'buyer_blocked_farmers.dart';
+import 'crop_watchlist.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/notification_bell_button.dart' show showNewAlertsSnackBar;
-import 'add_to_cart_sheet.dart';
 import 'browse_filters.dart';
 import 'buyer_farmers_tab.dart';
 import 'buyer_messages.dart';
 import 'buyer_order_notifications.dart';
 import 'buyer_session.dart';
-import 'cart_screen.dart';
 import 'crop_details_screen.dart';
 import 'harvest_alerts.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
 import 'order_tracking_screen.dart';
-import '../settings_screen.dart';
+import 'buyer_header.dart';
+import 'buyer_profile_tab.dart';
+import '../../localization/app_phrases.dart';
+import '../../providers/order_provider.dart';
+import '../../widgets/needs_attention.dart';
+import '../../services/phone_alerts.dart';
 
 class BuyerDashboardScreen extends StatefulWidget {
   const BuyerDashboardScreen({super.key});
@@ -63,6 +73,14 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
   @override
   void initState() {
     super.initState();
+    // Ratings Due: rate or skip first (opens the rating screen when due).
+    RatingsDue.check(force: true);
+    // Order updates in the phone's notification bar (asks once).
+    PhoneAlerts.instance.askPermission();
+    // The short guide, the first time this account opens Home here.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) FirstTimeGuide.showIfNew(context, GuideRole.buyer);
+    });
     // Crops this account asked to hear about ("Notify me when ready").
     HarvestAlerts.instance.attach(buyerAccountId());
     // Keeps every listing the feed shows, so an order that bought the last
@@ -73,6 +91,14 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
     Provider.of<CartProvider>(context, listen: false).attach(buyerAccountId());
     _listingsFuture = _loadListings();
     SavedFarmers.instance.attach(buyerAccountId()); // saved farmers of this account (safe to repeat)
+    SavedListings.instance.attach(buyerAccountId()); // saved crops of this account (safe to repeat)
+    CropWatchlist.instance.attach(buyerAccountId()); // crops watched by name
+    // Listings of farmers this buyer blocked are dropped from every feed.
+    CropService.hiddenFarmerIds = BlockedFarmers.ids;
+    CropService.knownFarmerNames = BlockedFarmers.farmerNames;
+    _blockedIds = BlockedFarmers.ids();
+    BuyerMessagesController.instance.addListener(_onInboxChanged);
+    BuyerMessagesController.instance.refresh();
     BuyerSession.requestedTab.addListener(_onTabRequested);
     CropService.marketplaceFeedVersion.addListener(_onFeedReloadedElsewhere);
     WidgetsBinding.instance.addObserver(this);
@@ -84,6 +110,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
     CropService.marketplaceFeedVersion.removeListener(_onFeedReloadedElsewhere);
     WidgetsBinding.instance.removeObserver(this);
     BuyerSession.requestedTab.removeListener(_onTabRequested);
+    BuyerMessagesController.instance.removeListener(_onInboxChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -130,7 +157,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(
-        content: Text('Press back again to exit'),
+        content: TrText('Press back again to exit'),
         duration: _exitWindow,
         behavior: SnackBarBehavior.floating,
       ));
@@ -153,6 +180,25 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
       // Shown by the tabs' error state.
     });
     return future;
+  }
+
+  /// Farmers blocked when the inbox last changed.
+  Set<String> _blockedIds = const {};
+
+  /// A block or unblock happened (here, in a chat or on another device):
+  /// hide the newly blocked farmers' listings, or reload to show unblocked ones.
+  void _onInboxChanged() {
+    // Farmer names from the chats replace farm names on the listings.
+    CropService.applyKnownFarmerNames();
+    final now = BlockedFarmers.ids();
+    final before = _blockedIds;
+    _blockedIds = now;
+    if (!mounted) return;
+    if (before.difference(now).isNotEmpty) {
+      _reloadInBackground();
+    } else if (now.difference(before).isNotEmpty) {
+      CropService.applyHiddenFarmers();
+    }
   }
 
   /// Another screen (farmer profile, Buy again, a harvest alert) reloaded the
@@ -181,7 +227,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
     if (dropped.isEmpty || !mounted) return;
     final what = dropped.length == 1 ? dropped.first : '${dropped.length} crops';
     messenger.showSnackBar(SnackBar(
-      content: Text('$what from your saved cart ${dropped.length == 1 ? 'is' : 'are'} no longer available and '
+      content: TrText('$what from your saved cart ${dropped.length == 1 ? 'is' : 'are'} no longer available and '
           '${dropped.length == 1 ? 'was' : 'were'} removed.'),
       behavior: SnackBarBehavior.floating,
     ));
@@ -190,10 +236,12 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
   /// Turns watched crops that are ready now into buyer notifications.
   Future<void> _deliverHarvestAlerts(List<CropData> listings) async {
     final events = await HarvestAlerts.instance.checkListingsWhenLoaded(listings);
-    if (events.isEmpty) return;
+    // Crops watched by name (Spend summary & watchlist screen).
+    final watched = await CropWatchlist.instance.check(listings);
+    if (events.isEmpty && watched.isEmpty) return;
     final fresh = await NotificationService.buyer.addBuyerAlerts(
       buyerAccountId(),
-      [for (final e in events) e.toNotification()],
+      [for (final e in events) e.toNotification(), ...watched],
     );
     if (!mounted) return;
     showNewAlertsSnackBar(
@@ -239,8 +287,8 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
 
   @override
   Widget build(BuildContext context) {
-    // In the order of BuyerSession.browseTab, farmersTab, messagesTab and
-    // ordersTab.
+    // In the order of BuyerSession.browseTab, farmersTab, messagesTab,
+    // ordersTab and profileTab.
     final List<Widget> tabs = [
       BrowseCropsTab(
         searchQuery: _searchQuery,
@@ -253,17 +301,19 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
       ),
       BuyerMessagesTab(active: _selectedIndex == BuyerSession.messagesTab),
       OrderTrackingScreen(active: _selectedIndex == BuyerSession.ordersTab),
+      BuyerProfileTab(onOpenTab: (tab) => setState(() => _selectedIndex = tab)),
     ];
 
-    const navItems = <BottomNavigationBarItem>[
-      BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Browse'),
-      BottomNavigationBarItem(icon: Icon(Icons.groups_outlined), activeIcon: Icon(Icons.groups), label: 'Farmers'),
+    final navItems = <BottomNavigationBarItem>[
+      BottomNavigationBarItem(icon: const Icon(Icons.search), label: context.tr('Browse')),
+      BottomNavigationBarItem(icon: const Icon(Icons.groups_outlined), activeIcon: const Icon(Icons.groups), label: context.tr('Farmers')),
       BottomNavigationBarItem(
         icon: BuyerMessagesNavIcon(),
         activeIcon: BuyerMessagesNavIcon(selected: true),
-        label: 'Messages',
+        label: context.tr('Messages'),
       ),
-      BottomNavigationBarItem(icon: Icon(Icons.shopping_bag), label: 'Orders'),
+      BottomNavigationBarItem(icon: const Icon(Icons.shopping_bag_outlined), activeIcon: const Icon(Icons.shopping_bag), label: context.tr('Orders')),
+      BottomNavigationBarItem(icon: const Icon(Icons.person_outline), activeIcon: const Icon(Icons.person), label: context.tr('Profile')),
     ];
 
     // Back never closes the app by accident (see _onBackPressed).
@@ -273,7 +323,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
         if (!didPop) _onBackPressed();
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFFF8F9FA),
+        backgroundColor: AppColors.page,
         // The other tabs have their own app bars.
         appBar: _selectedIndex == BuyerSession.browseTab ? _buildAppBar() : null,
         // Loads orders on open, on resume and every 60 s for notifications,
@@ -296,8 +346,12 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
         bottomNavigationBar: BottomNavigationBar(
           currentIndex: _selectedIndex,
           onTap: (index) => setState(() => _selectedIndex = index),
-          selectedItemColor: Colors.orange[700],
-          unselectedItemColor: Colors.grey,
+          backgroundColor: AppColors.surface,
+          selectedItemColor: BuyerColors.orange,
+          unselectedItemColor: Colors.grey.shade500,
+          selectedFontSize: 12,
+          unselectedFontSize: 12,
+          selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700),
           showUnselectedLabels: true,
           type: BottomNavigationBarType.fixed,
           items: navItems,
@@ -306,173 +360,48 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
     );
   }
 
-  String get _subtitle {
-    final name = BuyerSession.businessName();
-    return (name != null && name.isNotEmpty) ? name.toUpperCase() : 'FARM-FRESH LISTINGS';
-  }
-
-  Widget _buildAccountMenu() {
-    final name = BuyerSession.businessName();
-    final account = BuyerSession.accountLine();
-    return PopupMenuButton<String>(
-      tooltip: 'Account',
-      icon: const Icon(Icons.account_circle_outlined, color: Colors.orange),
-      onSelected: (value) {
-        switch (value) {
-          case 'orders':
-            setState(() => _selectedIndex = BuyerSession.ordersTab);
-          case 'text_size':
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => const SettingsScreen(forBuyer: true)),
-            );
-          case 'logout':
-            BuyerSession.confirmLogout(context);
-        }
-      },
-      itemBuilder: (context) => [
-        PopupMenuItem<String>(
-          enabled: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name ?? 'Bulk buyer account',
-                style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87),
-              ),
-              if (account != null) Text(account, style: TextStyle(fontSize: 12, color: Colors.grey[600])),
-            ],
-          ),
-        ),
-        const PopupMenuDivider(),
-        const PopupMenuItem<String>(
-          value: 'orders',
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.shopping_bag_outlined, color: Colors.orange),
-            title: Text('My orders'),
-          ),
-        ),
-        const PopupMenuItem<String>(
-          value: 'text_size',
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.text_fields, color: Colors.orange),
-            title: Text('Font size'),
-          ),
-        ),
-        const PopupMenuItem<String>(
-          value: 'logout',
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.logout, color: Colors.redAccent),
-            title: Text('Log out'),
-          ),
-        ),
-      ],
-    );
-  }
-
   PreferredSizeWidget _buildAppBar() {
-    return AppBar(
-      backgroundColor: Colors.white,
-      elevation: 0,
-      toolbarHeight: 120,
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Fresh Picks',
-                      style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 24),
-                    ),
-                    Text(
-                      _subtitle,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.grey, fontSize: 12, letterSpacing: 1.2),
-                    ),
-                  ],
-                ),
-              ),
-              Stack(
-                children: [
-                  // The tooltip is also what a screen reader says.
-                  Consumer<CartProvider>(
-                    builder: (context, cart, _) => IconButton(
-                      tooltip: cart.itemCount == 0
-                          ? 'Cart (empty)'
-                          : 'Cart (${cart.itemCount} ${cart.itemCount == 1 ? 'item' : 'items'})',
-                      icon: const Icon(Icons.shopping_cart_outlined, color: Colors.orange),
+    return buyerAppBar(
+      title: 'Fresh Picks',
+      // "Good morning, Maria!" and today's date, like the farmer Home.
+      titleWidget: BuyerGreeting(
+        onAvatarTap: () => setState(() => _selectedIndex = BuyerSession.profileTab),
+      ),
+      actions: const [BuyerCartButton(), BuyerNotificationBell()],
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(60),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: TextField(
+            controller: _searchController,
+            onChanged: (value) => setState(() => _searchQuery = value),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Search crops, farmers or locations...',
+              hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 14),
+              prefixIcon: const Icon(Icons.search, color: BuyerColors.orange),
+              suffixIcon: _searchQuery.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear search',
+                      icon: Icon(Icons.close, color: AppColors.ink(Colors.grey.shade600), size: 20),
                       onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (context) => const CartScreen()),
-                        );
+                        _searchController.clear();
+                        setState(() => _searchQuery = '');
                       },
                     ),
-                  ),
-                  const _CartBadge(),
-                ],
+              isDense: true,
+              filled: true,
+              fillColor: AppColors.pale(Colors.grey.shade100),
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
               ),
-              const BuyerNotificationBell(),
-              _buildAccountMenu(),
-            ],
-          ),
-          const SizedBox(height: 15),
-          Container(
-            height: 45,
-            decoration: BoxDecoration(
-              color: Colors.grey[100],
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: TextField(
-              controller: _searchController,
-              onChanged: (value) => setState(() => _searchQuery = value),
-              decoration: const InputDecoration(
-                hintText: 'Search crops, farmers or locations...',
-                prefixIcon: Icon(Icons.search, color: Colors.grey),
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(vertical: 10),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: BuyerColors.orange),
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CartBadge extends StatelessWidget {
-  const _CartBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    final cart = Provider.of<CartProvider>(context);
-    if (cart.itemCount == 0) return const SizedBox.shrink();
-    return Positioned(
-      right: 8,
-      top: 8,
-      // The cart button's tooltip already says the count, and taps on the
-      // badge go through to the button.
-      child: IgnorePointer(
-        child: ExcludeSemantics(
-          child: Container(
-            padding: const EdgeInsets.all(2),
-            decoration: BoxDecoration(
-              color: Colors.red,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-            child: Text(
-              '${cart.itemCount}',
-              style: const TextStyle(color: Colors.white, fontSize: 12),
-              textAlign: TextAlign.center,
             ),
           ),
         ),
@@ -518,9 +447,16 @@ class _BrowseCropsTabState extends State<BrowseCropsTab> {
               enabled: !loading && !snapshot.hasError,
               onChanged: (filters) => setState(() => _filters = filters),
             ),
+            // Orders to pay, deliveries nobody chose, unread messages.
+            const _BuyerNeedsAttention(),
+            // No Delivery quote without the Business's map pin (ticket 48).
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: MapPinBanner(accent: BuyerColors.orange),
+            ),
             Expanded(
               child: RefreshIndicator(
-                color: Colors.orange,
+                color: BuyerColors.orange,
                 onRefresh: widget.onRefresh,
                 child: _buildBody(context, snapshot, all, loading),
               ),
@@ -556,7 +492,7 @@ class _BrowseCropsTabState extends State<BrowseCropsTab> {
             ? null
             : TextButton(
                 onPressed: () => setState(() => _filters = const BrowseFilters()),
-                child: const Text('Reset filters', style: TextStyle(color: BuyerColors.orange)),
+                child: const TrText('Reset filters', style: TextStyle(color: BuyerColors.orange)),
               ),
       );
     }
@@ -583,55 +519,8 @@ class _BrowseCropsTabState extends State<BrowseCropsTab> {
     );
   }
 
-  Widget _buildCategories() {
-    return FutureBuilder<List<String>>(
-      future: _categoriesFuture,
-      builder: (context, snapshot) {
-        final List<String> categories = ['ALL PRODUCE'];
-        if (snapshot.hasData) {
-          // Take top categories to avoid too many chips
-          categories.addAll(snapshot.data!.take(10));
-        }
-
-        return Container(
-          height: 60,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
-          ),
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            itemCount: categories.length,
-            itemBuilder: (context, index) {
-              final cat = categories[index].toUpperCase();
-              final isSelected = _selectedCategory == cat;
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(cat),
-                  selected: isSelected,
-                  onSelected: (selected) {
-                    setState(() => _selectedCategory = cat);
-                  },
-                  selectedColor: Colors.orange,
-                  backgroundColor: Colors.grey[100],
-                  labelStyle: TextStyle(
-                    color: isSelected ? Colors.white : Colors.black87,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    fontSize: 12,
-                  ),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  elevation: isSelected ? 2 : 0,
-                  pressElevation: 4,
-                ),
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
+  static const double _gridPadding = 16;
+  static const double _gridSpacing = 14;
 }
 
 class CropCard extends StatelessWidget {
@@ -649,19 +538,31 @@ class CropCard extends StatelessWidget {
     // Height of one line of text: Roboto takes about 1.4 times the font
     // size (measured), plus a little spare.
     double line(double fontSize) => 1.45 * textScaler.scale(fontSize);
-    final photo = (width * 0.8).clamp(96.0, 240.0);
     final text = 18 + // padding
         line(15) + // crop type
         line(12) + // listing title
         4 + 4 * (2 + line(12)) + // farmer, location, stock, harvest
         6 +
-        (line(14) > 48 ? line(14) : 48) + // price and cart button (48 px to tap)
+        (line(15) > 48 ? line(15) : 48) + // price and cart button (48 px to tap)
         4; // spare
-    return photo + text;
+    return _photoHeight(width) + text;
   }
+
+  /// The same for every card of one width, with or without a listing title.
+  static double _photoHeight(double width) => (width * 0.72).clamp(96.0, 240.0);
 
   @override
   Widget build(BuildContext context) {
+    // The harvest date, else the farmer's latest growth stage; never a guess.
+    final stage = CropStatusResolver.readableStage(crop.growthStage);
+    final harvestText = crop.hasHarvestDate
+        ? 'Harvest ${BuyerFormat.date(crop.harvestDate)}'
+        : (stage.isNotEmpty ? 'Stage: $stage' : 'Harvest date not set');
+    final unavailable = CartProvider.unavailableLabel(crop);
+    final stockText = !crop.hasAvailableKg
+        ? 'Stock not set'
+        : (crop.availableKg <= 0 ? CartProvider.noKgLabel(crop) : BuyerFormat.stock(crop.availableKg, preorder: crop.isPreorder));
+
     return GestureDetector(
       onTap: () {
         Navigator.push(
@@ -670,25 +571,29 @@ class CropCard extends StatelessWidget {
         );
       },
       child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(15),
-          boxShadow: [
-            BoxShadow(color: Colors.grey.withValues(alpha: 0.1), spreadRadius: 1, blurRadius: 5),
-          ],
-        ),
-        child: Column(
+        decoration: AppTheme.cardBox(),
+        // The photo keeps inside the card's border.
+        clipBehavior: Clip.antiAlias,
+        child: LayoutBuilder(
+          builder: (context, box) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
+            SizedBox(
+              height: _photoHeight(box.maxWidth),
+              child: ClipRect(
                 child: Stack(
                   children: [
                     CropPhoto(crop: crop),
-                    // On sale / Pre-order (with the harvest date when known).
-                    Positioned(top: 8, left: 8, right: 8, child: _PhotoBadge(SaleStatusBadge(crop: crop))),
-                    if (unavailable != null)
+                    // The harvest date is in the lines below.
+                    Positioned(top: 8, left: 8, right: 44, child: _PhotoBadge(SaleStatusBadge(crop: crop, compact: true))),
+                    // Save this crop (Profile → Saved crops).
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: SaveListingButton(listingId: crop.listingId, title: crop.buyerDisplayName, onPhoto: true),
+                    ),
+                    // Stock problems already replace the top badge (Out of Stock).
+                    if (unavailable != null && !SaleStatusBadge.hidesSaleStatus(crop))
                       Positioned(bottom: 8, left: 8, right: 8, child: _PhotoBadge(UnavailableBadge(label: unavailable))),
                     if (bestPrice && unavailable == null)
                       // Shortens its own text when the card is narrow.
@@ -702,43 +607,46 @@ class CropCard extends StatelessWidget {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+            Expanded(
+              child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 8, 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Crop type ("Onion"), then the farmer's listing title ("White").
-                  Text(
+                  TrText(
                     crop.buyerTitle,
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  Text(
-                    'Stock: ${crop.stockQuantity} ${crop.unit}',
-                    style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                  if (crop.buyerDescription != null)
+                    TrText(
+                      crop.buyerDescription!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
+                    ),
+                  const SizedBox(height: 4),
+                  _InfoLine(
+                    icon: crop.farmerVerified ? Icons.verified_outlined : Icons.person_outline,
+                    // The same name as on the crop page and in Compare prices.
+                    text: crop.buyerSellerName,
+                    color: crop.farmerVerified && crop.farmerName == null && crop.farmName == null
+                        ? const Color(0xFF2E7D32)
+                        : null,
                   ),
                   _InfoLine(icon: Icons.place_outlined, text: crop.farmLocation ?? 'Location not shared yet'),
                   _InfoLine(
                     icon: Icons.inventory_2_outlined,
                     text: stockText,
-                    color: unavailable != null ? Colors.red[700] : null,
                   ),
                   _InfoLine(
                     icon: Icons.event_outlined,
                     text: harvestText,
-                    color: preOrder ? SaleStatusBadge.preOrderText : null,
                   ),
-                  const SizedBox(height: 6),
-=======
-                  const SizedBox(height: 4),
-                  _InfoLine(icon: Icons.person_outline, text: 'Farmer: ${crop.farmerName ?? crop.farmName ?? 'Not provided'}'),
-                  _InfoLine(icon: Icons.place_outlined, text: 'Location: ${crop.farmLocation ?? 'Not provided'}'),
-                  _InfoLine(icon: Icons.grass, text: 'Planted: $plantedText'),
-                  _InfoLine(icon: Icons.event_outlined, text: 'Harvest: $harvestText', color: status.color),
-                  _InfoLine(icon: Icons.inventory_2_outlined, text: '${crop.stockQuantity} ${crop.unit} available'),
-                  const SizedBox(height: 6),
->>>>>>> b93d4052e20413829feb199b62bf39a1987d9f35
+                  // The price sits on the same line on every card.
+                  const Spacer(),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -748,52 +656,22 @@ class CropCard extends StatelessWidget {
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
-                          child: Text(
+                          child: TrText(
                             BuyerFormat.pricePerKg(crop.price),
                             maxLines: 1,
-                            style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 14),
+                            style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.w900, fontSize: 15),
                           ),
                         ),
                       ),
-                      Tooltip(
-                        message: unavailable ??
-                            (inCartKg > 0 ? 'In cart: ${BuyerFormat.kg(inCartKg)}' : 'Add to cart'),
-                        child: InkResponse(
-                          onTap: () => showAddToCartSheet(context, crop),
-                          radius: 24,
-                          // A 48 px area to tap; the circle keeps its size.
-                          child: SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: Center(
-                              child: Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  color: unavailable != null
-                                      ? Colors.grey[200]
-                                      : (inCartKg > 0 ? Colors.orange : Colors.orange[100]),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  unavailable != null
-                                      ? Icons.block
-                                      : (inCartKg > 0 ? Icons.shopping_cart : Icons.add),
-                                  color: unavailable != null
-                                      ? Colors.grey
-                                      : (inCartKg > 0 ? Colors.white : Colors.orange),
-                                  size: 20,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                      AddToCartCircle(crop: crop, unavailable: unavailable),
                     ],
                   ),
                 ],
               ),
             ),
+            ),
           ],
+        ),
         ),
       ),
     );
@@ -831,7 +709,7 @@ class _InfoLine extends StatelessWidget {
           Icon(icon, size: 13, color: c),
           const SizedBox(width: 4),
           Expanded(
-            child: Text(
+            child: TrText(
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -840,6 +718,70 @@ class _InfoLine extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+/// The buyer's "Needs attention" above Browse: what to do next, one tap
+/// away. Hidden when there is nothing to do.
+class _BuyerNeedsAttention extends StatelessWidget {
+  const _BuyerNeedsAttention();
+
+  @override
+  Widget build(BuildContext context) {
+    final orders = Provider.of<OrderProvider>(context).orders;
+    return ListenableBuilder(
+      listenable: BuyerMessagesController.instance,
+      builder: (context, _) {
+        final items = <AttentionItem>[];
+        final toPay = orders.where(orderAwaitsPayment).toList();
+        if (toPay.isNotEmpty) {
+          items.add(AttentionItem(
+            key: 'pay',
+            icon: Icons.account_balance_wallet_outlined,
+            color: BuyerColors.orange,
+            title: toPay.length == 1 ? 'Order #{id} arrived: please pay' : '{n} orders arrived: please pay',
+            values: {'id': toPay.first.id ?? '', 'n': toPay.length},
+            subtitle: 'Pay with GCash within 24 hours of arrival to avoid a Strike.',
+            actionLabel: 'Pay',
+            onAction: () async => BuyerSession.showDashboardTab(context, BuyerSession.ordersTab),
+          ));
+        }
+        final unchosen = orders.where((o) => o.isV3 && o.status == 'accepted' && o.unchosenChoiceOpen).toList();
+        if (unchosen.isNotEmpty) {
+          items.add(AttentionItem(
+            key: 'unchosen',
+            icon: Icons.local_shipping_outlined,
+            color: BuyerColors.orange,
+            title: unchosen.length == 1
+                ? 'No delivery company chose Order #{id}'
+                : 'No delivery company chose {n} orders',
+            values: {'id': unchosen.first.id ?? '', 'n': unchosen.length},
+            subtitle: 'Keep waiting, or cancel for free.',
+            actionLabel: 'View',
+            onAction: () async => BuyerSession.showDashboardTab(context, BuyerSession.ordersTab),
+          ));
+        }
+        final unread = BuyerMessagesController.instance.unreadTotal;
+        if (unread > 0) {
+          items.add(AttentionItem(
+            key: 'unread',
+            icon: Icons.chat_bubble_outline,
+            color: BuyerColors.orange,
+            title: unread == 1 ? '1 unread message' : '{n} unread messages',
+            values: {'n': unread},
+            subtitle: 'Farmers and delivery companies are waiting for your reply.',
+            actionLabel: 'Read',
+            onAction: () async => BuyerSession.showDashboardTab(context, BuyerSession.messagesTab),
+          ));
+        }
+        if (items.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: NeedsAttentionSection(items: items, collapsedCount: 2, accent: BuyerColors.orange),
+        );
+      },
     );
   }
 }

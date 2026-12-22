@@ -1,19 +1,46 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../models/crop_opex.dart';
 import '../../providers/crop_opex_controller.dart';
 import '../../widgets/crop_opex_widgets.dart';
+import '../../widgets/drop_section.dart';
+import 'crop_info.dart';
 import 'crop_opex_sheets.dart';
+import 'farmer_orders_tab.dart' show FarmerOrdersController;
+import '../../localization/app_phrases.dart';
+import '../../widgets/app_header.dart';
 
-/// One crop's OPEX: its total, spend per category and every expense line.
+/// One crop: its expense total, then its details, orders, spend per category
+/// and every expense line as sections that open and close.
 class CropOpexScreen extends StatelessWidget {
-  const CropOpexScreen({super.key, required this.controller, required this.cropId});
+  const CropOpexScreen({
+    super.key,
+    required this.controller,
+    required this.cropId,
+    required this.orders,
+    required this.onOpenListing,
+  });
 
   final CropOpexController controller;
   final String cropId;
+  final FarmerOrdersController orders;
+  final OpenCropSheet onOpenListing;
 
-  static Future<void> open(BuildContext context, CropOpexController controller, String cropId) {
+  static Future<void> open(
+    BuildContext context,
+    CropOpexController controller,
+    String cropId, {
+    required FarmerOrdersController orders,
+    required OpenCropSheet onOpenListing,
+  }) {
     return Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => CropOpexScreen(controller: controller, cropId: cropId)),
+      MaterialPageRoute(builder: (_) => CropOpexScreen(
+          controller: controller,
+          cropId: cropId,
+          orders: orders,
+          onOpenListing: onOpenListing,
+        ),
+      ),
     );
   }
 
@@ -21,7 +48,7 @@ class CropOpexScreen extends StatelessWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text(message),
+        content: TrText(message),
         backgroundColor: error ? Colors.red.shade700 : FarmerThemeColors.dark,
         behavior: SnackBarBehavior.floating,
       ));
@@ -41,13 +68,13 @@ class CropOpexScreen extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete this expense?'),
-        content: Text('${expense.label} · ${opexPeso.format(expense.amount)}\n\nThis can\'t be undone.'),
+        title: const TrText('Delete this expense?'),
+        content: Text('${expense.label} · ${opexPeso.format(expense.amount)}\n\n${context.tr('This can\'t be undone.')}'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+            child: const TrText('Delete', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -60,20 +87,14 @@ class CropOpexScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: controller,
+      animation: Listenable.merge([controller, orders]),
       builder: (context, _) {
         final crop = controller.cropById(cropId);
         return Scaffold(
-          backgroundColor: FarmerThemeColors.pageBg,
-          appBar: AppBar(
-            backgroundColor: Colors.white,
-            elevation: 0,
-            foregroundColor: Colors.black87,
-            title: Text(
-              crop == null ? 'Crop expenses (OPEX)' : '${crop.emoji} ${crop.name}',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-            ),
-          ),
+          backgroundColor: AppColors.page,
+          appBar: pageAppBar(
+          title: crop == null ? 'Crop expenses (OPEX)' : '${crop.emoji} ${crop.name}',
+        ),
           floatingActionButton: crop == null
               ? null
               : FloatingActionButton.extended(
@@ -81,9 +102,10 @@ class CropOpexScreen extends StatelessWidget {
                   backgroundColor: FarmerThemeColors.primary,
                   foregroundColor: Colors.white,
                   icon: const Icon(Icons.add),
-                  label: const Text('Add expense', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const TrText('Add expense', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
-          body: crop == null ? _gone() : _body(context, crop),
+          // One section open at a time.
+          body: crop == null ? _gone() : DropGroup(child: _body(context, crop)),
         );
       },
     );
@@ -92,20 +114,21 @@ class CropOpexScreen extends StatelessWidget {
   Widget _gone() => const Center(
         child: Padding(
           padding: EdgeInsets.all(32),
-          child: Text('This crop is no longer in your list.', textAlign: TextAlign.center),
+          child: TrText('This crop is no longer in your list.', textAlign: TextAlign.center),
         ),
       );
 
   Widget _body(BuildContext context, OpexCrop crop) {
     final expenses = crop.expensesNewestFirst;
     final saving = controller.isSaving(cropId);
+    final listing = crop.listing;
 
     return RefreshIndicator(
       color: FarmerThemeColors.primary,
       onRefresh: () => controller.retryCrop(cropId),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
           OpexTotalBanner(
             title: 'TOTAL EXPENSES (OPEX) FOR THIS CROP',
@@ -117,7 +140,7 @@ class CropOpexScreen extends StatelessWidget {
                 ? null
                 : Container(
                     padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                    decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
                     child: CropStageChip(stage: crop.stage!),
                   ),
           ),
@@ -126,85 +149,66 @@ class CropOpexScreen extends StatelessWidget {
             const SizedBox(height: 16),
             _RetryCard(message: crop.error!, onRetry: () => controller.retryCrop(cropId)),
           ],
-          if (crop.expensesLoaded && expenses.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            const _SectionTitle('Where the money went'),
-            _Card(child: OpexCategoryBreakdown(totals: crop.totalsByCategory)),
-          ],
-          const SizedBox(height: 20),
-          const _SectionTitle('Expenses'),
-          if (!crop.expensesLoaded && crop.error == null)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator(color: FarmerThemeColors.primary)),
-            )
-          else if (crop.expensesLoaded && expenses.isEmpty)
-            _Card(
-              child: Column(
-                children: [
-                  Icon(Icons.receipt_long_outlined, size: 40, color: Colors.grey.shade400),
-                  const SizedBox(height: 8),
-                  const Text('No expenses yet', style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Log seeds, fertilizer, inputs, fuel and labor to see what this crop costs you.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-                  ),
-                ],
-              ),
-            )
-          else
-            _Card(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Column(
-                children: [
-                  for (int i = 0; i < expenses.length; i++) ...[
-                    if (i > 0) Divider(height: 1, color: Colors.grey.shade200),
-                    OpexExpenseTile(
-                      expense: expenses[i],
-                      onEdit: saving ? null : () => _edit(context, expenses[i]),
-                      onDelete: saving ? null : () => _delete(context, expenses[i]),
-                    ),
-                  ],
-                ],
-              ),
+          const SizedBox(height: 16),
+          if (listing != null)
+            ...cropInfoSections(
+              crop: crop,
+              listing: listing,
+              orders: orders,
+              onOpen: (section) => onOpenListing(listing, section),
             ),
+          if (crop.expensesLoaded && expenses.isNotEmpty)
+            DropSection(
+              key: const ValueKey('Where the money went'),
+              icon: Icons.pie_chart_outline,
+              title: 'Where the money went',
+              summary: '{category} is the largest',
+              summaryValues: {'category': context.tr(crop.totalsByCategory.first.key.label)},
+              child: OpexCategoryBreakdown(totals: crop.totalsByCategory),
+            ),
+          DropSection(
+            key: const ValueKey('Expenses'),
+            icon: Icons.receipt_long_outlined,
+            title: 'Expenses',
+            summary: !crop.expensesLoaded
+                ? (crop.error == null ? 'Loading expenses…' : 'Couldn\'t load expenses')
+                : (expenses.isEmpty ? 'No expenses yet' : (expenses.length == 1 ? '1 expense' : '{count} expenses')),
+            summaryValues: {'count': expenses.length},
+            child: _expenses(context, crop, expenses, saving),
+          ),
         ],
       ),
     );
   }
-}
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+  Widget _expenses(BuildContext context, OpexCrop crop, List<OpexExpense> expenses, bool saving) {
+    if (!crop.expensesLoaded) {
+      return crop.error == null
+          ? const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator(color: FarmerThemeColors.primary)),
+            )
+          : const TrText('Couldn\'t load expenses');
+    }
+    if (expenses.isEmpty) {
+      return TrText(
+        'Log seeds, fertilizer, inputs, fuel and labor to see what this crop costs you.',
+        style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700)),
       );
-}
-
-class _Card extends StatelessWidget {
-  const _Card({required this.child, this.padding = const EdgeInsets.all(16)});
-
-  final Widget child;
-  final EdgeInsets padding;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        padding: padding,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.grey.shade200),
-        ),
-        child: child,
-      );
+    }
+    return Column(
+      children: [
+        for (int i = 0; i < expenses.length; i++) ...[
+          if (i > 0) Divider(height: 1, color: Colors.grey.shade200),
+          OpexExpenseTile(
+            expense: expenses[i],
+            onEdit: saving ? null : () => _edit(context, expenses[i]),
+            onDelete: saving ? null : () => _delete(context, expenses[i]),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 class _RetryCard extends StatelessWidget {
@@ -217,16 +221,16 @@ class _RetryCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.red.shade50,
+          color: AppColors.pale(Colors.red.shade50),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Colors.red.shade100),
         ),
         child: Row(
           children: [
-            Icon(Icons.error_outline, color: Colors.red.shade700),
+            Icon(Icons.error_outline, color: AppColors.ink(Colors.red.shade700)),
             const SizedBox(width: 10),
-            Expanded(child: Text(message, style: TextStyle(color: Colors.red.shade800, fontSize: 13))),
-            TextButton(onPressed: onRetry, child: const Text('Retry')),
+            Expanded(child: TrText(message, style: TextStyle(color: AppColors.ink(Colors.red.shade800), fontSize: 13))),
+            TextButton(onPressed: onRetry, child: const TrText('Retry')),
           ],
         ),
       );

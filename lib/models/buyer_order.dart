@@ -1,3 +1,6 @@
+import 'freshness.dart';
+import '../services/ratings_service.dart' show RatingSummary;
+import 'order_history.dart';
 // Bulk buyer order models, parsed defensively: the business order JSON has
 // not been verified against the live server yet, so every field is optional
 // and nothing is invented when a field is missing.
@@ -99,6 +102,69 @@ class BuyerOrder {
   /// The original JSON, for debugging unverified formats.
   final Map<String, dynamic> raw;
 
+  // --- v3 Orders (/api/businesses/v3/orders/) ---------------------------------
+  // The buyer proposes at an Agreed Price; the farmer accepts (with a Pickup
+  // Date) or declines; the buyer pays on receipt. Old orders leave these
+  // empty and [version] is 1.
+
+  final int version;
+
+  /// Who carries it: `mover`, `farmer_delivers` or `buyer_pickup`.
+  final String? fulfilment;
+
+  /// The harvest's Freshness and the server's ETA (v3; estimates).
+  final Freshness? freshness;
+  final ServerEta? eta;
+
+  /// The Mover's rating summary (`mover.rating`), information only.
+  final RatingSummary? moverRating;
+  final double? listingPricePerKg;
+  final double? produceTotal;
+  final double? deliveryFee;
+  final double? distanceKm;
+
+  /// "© OpenStreetMap contributors": shown next to [distanceKm].
+  final String? routeAttribution;
+  final bool isPreorder;
+  final String? declineReason;
+
+  /// For an Accepted Order: from this moment, withdrawing gives a Strike.
+  final DateTime? withdrawFreeUntil;
+
+  /// While the buyer is asked to pay: the 24-hour deadline.
+  final DateTime? payBy;
+  final DateTime? paymentRequestedAt;
+  final bool hasArrivalPhoto;
+
+  /// When the produce left the farm, and when it reached the buyer (the
+  /// arrival photo's time): for the proof of delivery.
+  final DateTime? pickedUpAt;
+  final DateTime? arrivedAt;
+
+  /// The Mover holding the delivery (name and user id, for chat).
+  final String? moverName;
+  final String? moverUserId;
+
+  /// No Mover chose the delivery: the buyer may cancel or switch to pickup
+  /// until [unchosenChoiceUntil].
+  final bool unchosenChoiceOpen;
+  final DateTime? unchosenChoiceUntil;
+
+  /// The current Payment's status (`pending`, `succeeded`, …) and checkout
+  /// page, when there is one.
+  final String? paymentStatus;
+  final String? checkoutUrl;
+  final String? problemKind;
+
+  /// Staff settled the reported problem: [total] is what is owed now.
+  final DateTime? problemSettledAt;
+
+  /// The 24 hours to pay ran out (a Strike was recorded); paying still works.
+  final DateTime? paymentOverdueAt;
+
+  /// Every status change, oldest first (v3 only).
+  final List<OrderHistoryStep> history;
+
   const BuyerOrder({
     required this.id,
     required this.displayCode,
@@ -122,7 +188,54 @@ class BuyerOrder {
     this.cropTypeName,
     this.listingTitle,
     this.farmerId,
+    this.version = 1,
+    this.fulfilment,
+    this.freshness,
+    this.eta,
+    this.moverRating,
+    this.listingPricePerKg,
+    this.produceTotal,
+    this.deliveryFee,
+    this.distanceKm,
+    this.routeAttribution,
+    this.isPreorder = false,
+    this.declineReason,
+    this.withdrawFreeUntil,
+    this.payBy,
+    this.paymentRequestedAt,
+    this.hasArrivalPhoto = false,
+    this.pickedUpAt,
+    this.arrivedAt,
+    this.moverName,
+    this.moverUserId,
+    this.unchosenChoiceOpen = false,
+    this.unchosenChoiceUntil,
+    this.paymentStatus,
+    this.checkoutUrl,
+    this.problemKind,
+    this.problemSettledAt,
+    this.paymentOverdueAt,
+    this.history = const [],
   });
+
+  /// A reported problem is waiting for Staff (paying is paused).
+  bool get problemWaiting => problemKind != null && problemSettledAt == null;
+
+  /// The GCash payment went through; the order turns Completed once the
+  /// gateway's confirmation is processed.
+  bool get paymentSucceeded => paymentStatus == 'succeeded';
+
+  bool get isV3 => version == 3;
+
+  /// Withdrawing a v3 Order is allowed while it is Proposed or Accepted.
+  bool get canWithdraw => isV3 && id != null && (status == 'proposed' || status == 'accepted');
+
+  /// Withdrawing now records a Strike (Accepted, less than 24 hours before
+  /// the start of the Pickup Date).
+  bool withdrawGivesStrike({DateTime? now}) {
+    final until = withdrawFreeUntil;
+    return status == 'accepted' && until != null && !(now ?? DateTime.now()).isBefore(until);
+  }
 
   static const Set<String> _cancellableStatuses = {
     'reserved',
@@ -134,7 +247,7 @@ class BuyerOrder {
   /// Only orders still reserved/pending, with a numeric id and no delivery
   /// trip assigned, can be cancelled from the app.
   bool get canCancel =>
-      id != null && _cancellableStatuses.contains(status) && (tripId == null || tripId!.isEmpty);
+      !isV3 && id != null && _cancellableStatuses.contains(status) && (tripId == null || tripId!.isEmpty);
 
   /// "in_transit" -> "In transit".
   static String humanize(String value) {
@@ -173,7 +286,8 @@ class BuyerOrder {
 
     final double? quantity = _asDouble(_pick(json, const ['quantity_kg', 'quantity'])) ??
         _asDouble(_pick(item, const ['quantity_kg', 'quantity_ordered_kg', 'quantity']));
-    final double? pricePerKg = _asDouble(json['price_per_kg']) ??
+    final double? pricePerKg = _asDouble(json['agreed_price_per_kg']) ??
+        _asDouble(json['price_per_kg']) ??
         _asDouble(json['unit_price']) ??
         _asDouble(listing?['price_per_kg']) ??
         _asDouble(_pick(item, const ['price_per_kg', 'price_at_purchase']));
@@ -188,7 +302,7 @@ class BuyerOrder {
     final String? farmerId = _asText(json['farmer_id']) ??
         _asText(_pick(farmerMap, const ['farmer_id', 'user_id', 'id'])) ??
         _asText(listing?['farmer_id']);
-    double? total = _asDouble(_pick(json, const ['total_price', 'total_amount', 'total_payment', 'price']));
+    double? total = _asDouble(_pick(json, const ['total_price', 'total_amount', 'total_payment', 'total', 'price']));
     if (total == null && quantity != null && pricePerKg != null) total = quantity * pricePerKg;
 
     final statusText = _asText(_pick(json, const ['reservation_status', 'status']));
@@ -197,7 +311,8 @@ class BuyerOrder {
     final delivery = _asMap(json['delivery']);
     final deliveryStatus = _asText(_pick(json, const ['delivery_status', 'trip_status'])) ?? _asText(delivery?['status']);
 
-    final deliveryDateText = _asText(_pick(json, const ['delivery_date', 'scheduled_delivery_date'])) ??
+    // A v3 Order's day is its Pickup Date (set by the farmer on accepting).
+    final deliveryDateText = _asText(_pick(json, const ['delivery_date', 'scheduled_delivery_date', 'pickup_date'])) ??
         _asText(delivery?['delivery_date']);
     final deliveryDate = deliveryDateText == null ? null : DateTime.tryParse(deliveryDateText);
 
@@ -218,7 +333,11 @@ class BuyerOrder {
         _asText(listing?['farm_name']) ??
         _nameOf(listing?['farm']);
 
-    final createdText = _asText(_pick(json, const ['created_at', 'reserved_at', 'ordered_at', 'date']));
+    final createdText = _asText(_pick(json, const ['created_at', 'proposed_at', 'reserved_at', 'ordered_at', 'date']));
+    final isV3 = _asInt(json['version']) == 3;
+    final mover = _asMap(json['mover']);
+    final payment = _asMap(json['payment']);
+    DateTime? when(String key) => _asText(json[key]) == null ? null : DateTime.tryParse(_asText(json[key])!)?.toLocal();
     final trip = json['trip'];
     final tripId = _asText(json['trip_id']) ??
         _asText(json['delivery_trip_id']) ??
@@ -247,6 +366,34 @@ class BuyerOrder {
       listingTitle: listingTitle,
       farmerId: farmerId,
       raw: json,
+      version: isV3 ? 3 : 1,
+      fulfilment: isV3 ? _asText(json['fulfilment']) : null,
+      freshness: isV3 ? Freshness.tryParse(json['freshness']) : null,
+      eta: isV3 ? ServerEta.tryParse(json['eta']) : null,
+      moverRating: isV3 && json['mover'] is Map ? RatingSummary.tryParse((json['mover'] as Map)['rating']) : null,
+      listingPricePerKg: isV3 ? _asDouble(json['listing_price_per_kg']) : null,
+      produceTotal: isV3 ? _asDouble(json['produce_total']) : null,
+      deliveryFee: isV3 ? _asDouble(json['delivery_fee']) : null,
+      distanceKm: isV3 ? _asDouble(json['distance_km']) : null,
+      routeAttribution: _asText(json['route_attribution']),
+      isPreorder: json['is_preorder'] == true,
+      declineReason: _asText(json['decline_reason']),
+      withdrawFreeUntil: when('withdraw_free_until'),
+      payBy: when('pay_by'),
+      paymentRequestedAt: when('payment_requested_at'),
+      hasArrivalPhoto: json['has_arrival_photo'] == true,
+      pickedUpAt: when('picked_up_at'),
+      arrivedAt: when('arrived_at'),
+      moverName: _asText(mover?['name']),
+      moverUserId: _asText(mover?['user_id']),
+      unchosenChoiceOpen: json['unchosen_choice_open'] == true,
+      unchosenChoiceUntil: when('unchosen_choice_until'),
+      paymentStatus: _asText(payment?['status']),
+      checkoutUrl: _asText(payment?['checkout_url']),
+      problemKind: _asText(json['problem_kind']),
+      problemSettledAt: when('problem_settled_at'),
+      paymentOverdueAt: when('payment_overdue_at'),
+      history: OrderHistoryStep.listFrom(json['history']),
     );
   }
 }

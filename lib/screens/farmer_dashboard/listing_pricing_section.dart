@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
+import '../../widgets/crop_type_picker.dart' show ReferencePriceNote;
+import '../../widgets/drop_section.dart';
+import 'package:farmm/theme/app_theme.dart';
 
 import '../../models/opex_item.dart';
 import '../../services/listing_management_service.dart';
 import 'add_expenses_sheet.dart';
 import 'crop_sheet_common.dart';
 import 'form_back_guard.dart';
+import '../../localization/app_phrases.dart';
 
-/// "Pricing" tab of the crop detail sheet: suggested price, markup, a profit
-/// estimate and the expense list for one listing.
+/// "Pricing" section of the crop detail sheet, step by step: the expenses,
+/// the expected harvest (cost per kg), the profit per kg, and last the
+/// suggested price they add up to, with a profit estimate.
 class ListingPricingSection extends StatefulWidget {
   final String listingId;
   final double currentPricePerKg;
@@ -143,7 +148,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Use the suggested price?'),
+        title: const TrText('Use the suggested price?'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -152,18 +157,18 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
             const SizedBox(height: 8),
             _comparisonRow('New price', '${formatPeso(newPrice)} / kg', kSheetGreenDark),
             const SizedBox(height: 12),
-            Text(
+            TrText(
               'This changes the price buyers see on this listing.',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: kSheetGreen, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Update price'),
+            child: const TrText('Update price'),
           ),
         ],
       ),
@@ -184,8 +189,8 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
   Widget _comparisonRow(String label, String value, Color color) {
     return Row(
       children: [
-        Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
-        Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
+        Expanded(child: TrText(label, style: const TextStyle(fontSize: 13))),
+        TrText(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
       ],
     );
   }
@@ -250,17 +255,17 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete this expense?'),
-        content: Text(
+        title: const TrText('Delete this expense?'),
+        content: TrText(
           '${expense.tag.isEmpty ? 'Expense' : expense.tag} · ${formatPeso(expense.amount)}\n\n'
           'It will be removed from this crop\'s costs and the suggested price will be recalculated.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+            style: TextButton.styleFrom(foregroundColor: AppColors.ink(Colors.red.shade700)),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
+            child: const TrText('Delete'),
           ),
         ],
       ),
@@ -296,54 +301,128 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
-          const SheetSectionTitle('Suggested price'),
-          const SizedBox(height: 10),
-          _buildPricingCard(),
-          if (_pricing != null) ...[
-            const SizedBox(height: 20),
-            const SheetSectionTitle('Profit estimate'),
-            const SizedBox(height: 10),
-            _buildProfitCard(_pricing!),
-          ],
-          const SizedBox(height: 20),
-          SheetSectionTitle(
-            _expenses == null || _expenses!.isEmpty ? 'Expenses' : 'Expenses (${_expenses!.length})',
-            trailing: TextButton.icon(
-              onPressed: () => _openExpenseForm(),
-              icon: const Icon(Icons.add, size: 18, color: kSheetGreenDark),
-              label: const Text('ADD', style: TextStyle(fontWeight: FontWeight.bold, color: kSheetGreenDark)),
-            ),
-          ),
-          const SizedBox(height: 6),
-          _buildExpenses(),
+          SheetStepHeader(1, 'Your expenses', done: _expenses?.isNotEmpty ?? false),
+          SheetStepBody(children: [_buildExpenses()]),
+          ..._pricingSteps(),
         ],
       ),
     );
   }
 
-  Widget _buildPricingCard() {
+  /// Steps 2 to 4, or their loading / error state.
+  List<Widget> _pricingSteps() {
     final pricing = _pricing;
     if (pricing == null) {
-      if (_loadingPricing) {
-        return const SheetCard(
-          child: Center(
-            child: Padding(
-              padding: EdgeInsets.all(12),
-              child: CircularProgressIndicator(color: kSheetGreen),
+      return [
+        if (_loadingPricing)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: CircularProgressIndicator(color: kSheetGreen)),
+          )
+        else
+          SheetErrorState(message: _pricingError ?? 'Couldn\'t load pricing.', onRetry: _loadPricing, compact: true),
+      ];
+    }
+    final costs = pricing.totalExpenses ?? 0;
+    final kg = pricing.expectedQuantityKg ?? 0;
+    final costPerKg = costs > 0 && kg > 0 ? costs / kg : null;
+    final markup = pricing.markupPerKg;
+
+    return [
+      SheetStepHeader(2, 'Expected harvest', done: kg > 0),
+      SheetStepBody(
+        children: [
+          SheetCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _infoRow(
+                  'Expected harvest',
+                  kg > 0 ? formatKg(kg) : 'Not set',
+                  hint: kg > 0 ? null : 'Set it in the Calendar tab',
+                ),
+                if (costPerKg != null)
+                  _infoRow('Cost per kg', formatPeso(costPerKg), hint: '${formatPeso(costs)} ÷ ${formatKg(kg)}'),
+              ],
             ),
           ),
-        );
-      }
-      return SheetErrorState(
-        message: _pricingError ?? 'Couldn\'t load pricing.',
-        onRetry: _loadPricing,
-        compact: true,
-      );
-    }
+        ],
+      ),
+      SheetStepHeader(3, 'Your profit per kg', done: markup > 0),
+      SheetStepBody(
+        children: [
+          SheetCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${formatPeso(markup)} / kg',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _loadingPricing ? null : _editMarkup,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: TrText(markup > 0 ? 'Edit' : 'Add profit', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kSheetGreenDark,
+                        side: const BorderSide(color: kSheetGreen),
+                      ),
+                    ),
+                  ],
+                ),
+                if (markup <= 0) ...[
+                  const SizedBox(height: 6),
+                  _warning('No profit added yet. The suggested price only covers your costs.'),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+      SheetStepHeader(4, 'Suggested price', done: pricing.suggestedPricePerKg != null),
+      SheetStepBody(
+        last: true,
+        children: [
+          _buildSuggestedCard(pricing, costPerKg),
+          // Staff's market price for this crop type, beside the suggestion.
+          if (pricing.referencePrice != null) ...[
+            const SizedBox(height: 10),
+            ReferencePriceNote(price: pricing.referencePrice),
+          ],
+          const SizedBox(height: 12),
+          _buildProfit(pricing),
+        ],
+      ),
+    ];
+  }
 
+  Widget _warning(String text, {Map<String, Object?>? values}) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.info_outline, size: 16, color: Color(0xFFE65100)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TrText(
+              text,
+              values: values,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
+            ),
+          ),
+        ],
+      );
+
+  /// Cost + profit = the suggested price, next to the current one.
+  Widget _buildSuggestedCard(ListingPricing pricing, double? costPerKg) {
     final suggested = pricing.suggestedPricePerKg;
     final current = widget.currentPricePerKg;
     final matches = suggested != null && (suggested - current).abs() < 0.005;
+    // Show the sum only when it really gives the server's figure.
+    final addsUp =
+        suggested != null && costPerKg != null && (costPerKg + pricing.markupPerKg - suggested).abs() < 0.02;
 
     return SheetCard(
       child: Column(
@@ -354,45 +433,28 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
             const SizedBox(height: 10),
           ],
           if (_pricingError != null) ...[
-            Text(
+            TrText(
               'Showing the last loaded figures. $_pricingError',
-              style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
             ),
             const SizedBox(height: 8),
           ],
-          _infoRow('Your current price', '${formatPeso(current)} / kg'),
-          _infoRow(
-            'Total expenses',
-            pricing.totalExpenses == null ? 'None recorded' : formatPeso(pricing.totalExpenses!),
-          ),
-          _infoRow(
-            'Expected harvest',
-            pricing.expectedQuantityKg == null ? 'Not set' : formatKg(pricing.expectedQuantityKg!),
-            hint: pricing.expectedQuantityKg == null ? 'Set it in the Calendar tab' : null,
-          ),
-          Row(
-            children: [
-              Expanded(child: _infoRow('Your profit per kg (markup)', formatPeso(pricing.markupPerKg))),
-              IconButton(
-                tooltip: 'Edit profit per kg',
-                icon: const Icon(Icons.edit_outlined, size: 18, color: kSheetGreenDark),
-                onPressed: _loadingPricing ? null : _editMarkup,
-              ),
-            ],
-          ),
-          const Divider(height: 20),
           if (suggested != null) ...[
-            const Text('SUGGESTED PRICE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
-            const SizedBox(height: 2),
+            if (addsUp) ...[
+              _infoRow('Cost per kg', formatPeso(costPerKg)),
+              _infoRow('Your profit per kg', '+ ${formatPeso(pricing.markupPerKg)}'),
+              const Divider(height: 16),
+            ],
             Text(
               '${formatPeso(suggested)} / kg',
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: kSheetGreenDark),
+              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: kSheetGreenDark),
             ),
             const SizedBox(height: 4),
-            Text(
-              'Calculated from your expenses, expected harvest and profit per kg (markup).',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-            ),
+            _infoRow('Your current price', '${formatPeso(current)} / kg'),
+            if (!matches && suggested < current) ...[
+              const SizedBox(height: 4),
+              _warning('This is lower than your current price.'),
+            ],
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
@@ -408,26 +470,17 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 icon: _applyingPrice ? const ButtonSpinner() : const Icon(Icons.price_check),
-                label: Text(
+                label: TrText(
                   matches ? 'Your price matches the suggestion' : 'Use suggested price',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
             ),
-          ] else
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.lightbulb_outline, size: 18, color: Colors.orange.shade700),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    pricing.unavailableExplanation ?? 'A suggested price is not available yet.',
-                    style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
-                  ),
-                ),
-              ],
-            ),
+          ] else ...[
+            _infoRow('Your current price', '${formatPeso(current)} / kg'),
+            const SizedBox(height: 6),
+            _warning(pricing.unavailableExplanation ?? 'A suggested price is not available yet.'),
+          ],
         ],
       ),
     );
@@ -443,18 +496,19 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
-                if (hint != null) Text(hint, style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                TrText(label, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700))),
+                if (hint != null) TrText(hint, style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
               ],
             ),
           ),
-          Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          TrText(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
         ],
       ),
     );
   }
 
-  Widget _buildProfitCard(ListingPricing pricing) {
+  /// What the farmer would earn at the current price, as a dropdown.
+  Widget _buildProfit(ListingPricing pricing) {
     final price = widget.currentPricePerKg;
     final expectedKg = pricing.expectedQuantityKg;
     final stockKg = widget.availableStockKg;
@@ -465,11 +519,11 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
 
     if (basisKg == null || price <= 0) {
       return SheetCard(
-        child: Text(
+        child: TrText(
           price <= 0
               ? 'Set a price above ₱0 to estimate profit.'
               : 'Set the expected harvest in the Calendar tab (or add stock) to estimate profit.',
-          style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+          style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700)),
         ),
       );
     }
@@ -478,7 +532,12 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
     final profit = revenue - costs;
     final positive = profit >= 0;
 
-    return SheetCard(
+    return DropSection(
+      icon: Icons.savings_outlined,
+      title: 'Estimated profit at your current price',
+      summary: formatPeso(profit),
+      color: kSheetGreenDark,
+      margin: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -492,26 +551,26 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
           Row(
             children: [
               const Expanded(
-                child: Text('Estimated profit', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                child: TrText('Estimated profit', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
               ),
-              Text(
+              TrText(
                 formatPeso(profit),
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
-                  color: positive ? kSheetGreenDark : Colors.red.shade700,
+                  color: positive ? kSheetGreenDark : AppColors.ink(Colors.red.shade700),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          Text(
+          TrText(
             useExpected
                 ? 'Estimate only: assumes the whole expected harvest sells at your current price, '
                     'and counts only the expenses recorded here.'
                 : 'Estimate only: expected harvest is not set, so this uses your available stock at your '
                     'current price and counts only the expenses recorded here.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
           ),
         ],
       ),
@@ -542,31 +601,56 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
         action: OutlinedButton.icon(
           onPressed: () => _openExpenseForm(),
           icon: const Icon(Icons.add),
-          label: const Text('Add expense'),
+          label: const TrText('Add expense'),
           style: OutlinedButton.styleFrom(foregroundColor: kSheetGreenDark),
         ),
       );
     }
 
-    return SheetCard(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
+    final total = expenses.fold<double>(0, (sum, e) => sum + e.amount);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropSection(
+          icon: Icons.receipt_long_outlined,
+          title: 'Total: {total}',
+          titleValues: {'total': formatPeso(total)},
+          summary: expenses.length == 1 ? '1 expense' : '{count} expenses',
+          summaryValues: {'count': expenses.length},
+          color: kSheetGreenDark,
+          child: _expenseList(expenses),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _openExpenseForm(),
+          icon: const Icon(Icons.add, size: 18),
+          label: const TrText('Add expense', style: TextStyle(fontWeight: FontWeight.bold)),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: kSheetGreenDark,
+            side: const BorderSide(color: kSheetGreen),
+            minimumSize: const Size(0, 44),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _expenseList(List<ListingExpense> expenses) {
+    return Column(
         children: [
           if (_loadingExpenses) const LinearProgressIndicator(color: kSheetGreen, minHeight: 2),
           if (_expensesError != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Text(
+              child: TrText(
                 'Showing the last loaded list. $_expensesError',
-                style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
               ),
             ),
           for (int i = 0; i < expenses.length; i++) ...[
-            if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+            if (i > 0) const Divider(height: 1),
             _expenseTile(expenses[i]),
           ],
         ],
-      ),
     );
   }
 
@@ -574,24 +658,26 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
     final deleting = _deletingExpenseId == expense.id;
     final busy = _deletingExpenseId != null;
     return ListTile(
+      contentPadding: EdgeInsets.zero,
+      horizontalTitleGap: 10,
       leading: CircleAvatar(
-        backgroundColor: kSheetGreenLight,
+        backgroundColor: AppColors.pale(kSheetGreenLight),
         child: Icon(_iconForTag(expense.tag), color: kSheetGreenDark, size: 20),
       ),
-      title: Text(
+      title: TrText(
         expense.tag.isEmpty ? 'Untitled expense' : expense.tag,
         style: const TextStyle(fontWeight: FontWeight.w600),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Text(
+      subtitle: TrText(
         expense.expenseDate == null ? 'No date' : formatSheetDate(expense.expenseDate!),
         style: const TextStyle(fontSize: 12),
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(formatPeso(expense.amount), style: const TextStyle(fontWeight: FontWeight.bold)),
+          TrText(formatPeso(expense.amount), style: const TextStyle(fontWeight: FontWeight.bold)),
           if (deleting)
             const Padding(
               padding: EdgeInsets.all(12),
@@ -606,8 +692,8 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
                 if (action == 'delete') _deleteExpense(expense);
               },
               itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Edit')),
-                PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
+                PopupMenuItem(value: 'edit', child: TrText('Edit')),
+                PopupMenuItem(value: 'delete', child: TrText('Delete', style: TextStyle(color: Colors.red))),
               ],
             ),
         ],
@@ -674,14 +760,14 @@ class _MarkupDialogState extends State<_MarkupDialog> {
       saving: _saving,
       hasChanges: () => _ctrl.text.trim() != widget.currentMarkup.toStringAsFixed(2),
       child: AlertDialog(
-        title: const Text('Your profit per kg (markup)'),
+        title: const TrText('Your profit per kg (markup)'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            TrText(
               'Profit you add on top of your cost per kg when the suggested price is worked out.',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -706,12 +792,12 @@ class _MarkupDialogState extends State<_MarkupDialog> {
         actions: [
           TextButton(
             onPressed: _saving ? null : () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: const TrText('Cancel'),
           ),
           ElevatedButton(
             onPressed: _saving ? null : _save,
             style: ElevatedButton.styleFrom(backgroundColor: kSheetGreen, foregroundColor: Colors.white),
-            child: _saving ? const ButtonSpinner() : const Text('Save'),
+            child: _saving ? const ButtonSpinner() : const TrText('Save'),
           ),
         ],
       ),
@@ -852,6 +938,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
   Widget build(BuildContext context) {
     final currentTag = _tagCtrl.text.trim().toLowerCase();
     return FormBackGuard(
+      isSheet: true,
       saving: _saving,
       hasChanges: () => _hasChanges,
       child: Padding(
@@ -864,7 +951,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                TrText(
                   _isEdit ? 'EDIT EXPENSE' : 'ADD EXPENSE',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kSheetGreenDark),
                 ),
@@ -875,7 +962,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                   children: [
                     for (final tag in _quickTags)
                       ChoiceChip(
-                        label: Text(tag),
+                        label: TrText(tag),
                         selected: currentTag == tag.toLowerCase(),
                         selectedColor: kSheetGreenLight,
                         onSelected: _saving
@@ -935,9 +1022,9 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                             )
                           : const Icon(Icons.calendar_month, color: kSheetGreen),
                     ),
-                    child: Text(
+                    child: TrText(
                       _date == null ? 'Not set' : formatSheetDate(_date!),
-                      style: TextStyle(color: _date == null ? Colors.grey.shade500 : Colors.black87),
+                      style: TextStyle(color: _date == null ? Colors.grey.shade500 : AppColors.text),
                     ),
                   ),
                 ),
@@ -958,7 +1045,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                     ),
                     child: _saving
                         ? const ButtonSpinner()
-                        : Text(
+                        : TrText(
                             _isEdit ? 'Save expense' : 'Add expense',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                           ),

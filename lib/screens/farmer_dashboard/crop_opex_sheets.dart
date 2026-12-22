@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../models/crop_opex.dart';
 import '../../providers/crop_opex_controller.dart';
 import '../../widgets/crop_opex_widgets.dart';
 import 'add_expenses_sheet.dart';
+import '../../localization/app_phrases.dart';
 
 const _sheetShape = RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24)));
 
@@ -24,7 +26,7 @@ Future<CropsQuickAction?> showCropsQuickActionsSheet(BuildContext context) {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const _SheetHandle(),
-            const Text('What do you want to do?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const TrText('What do you want to do?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 14),
             _QuickActionTile(
               icon: Icons.eco_rounded,
@@ -124,9 +126,9 @@ class _QuickActionTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                    TrText(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     const SizedBox(height: 2),
-                    Text(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                    TrText(subtitle, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700))),
                   ],
                 ),
               ),

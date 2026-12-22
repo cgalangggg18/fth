@@ -1,3 +1,6 @@
+import 'freshness.dart';
+import '../services/ratings_service.dart' show RatingSummary;
+import 'order_history.dart';
 // A buyer order as the farmer sees it (GET /api/farmers/orders/).
 //
 // The order JSON has not been verified against the live backend yet (no
@@ -98,7 +101,7 @@ class FarmerOrderItem {
   factory FarmerOrderItem.fromJson(Map<String, dynamic> json) {
     final listing = _ref(json['listing']);
     final crop = _ref(json['crop']);
-    double? price = _firstNum(json, const ['price_per_kg', 'unit_price', 'price_per_unit']);
+    double? price = _firstNum(json, const ['agreed_price_per_kg', 'price_per_kg', 'unit_price', 'price_per_unit']);
     if (price == null && json['listing'] is Map) {
       price = _toDouble((json['listing'] as Map)['price_per_kg']);
     }
@@ -157,6 +160,57 @@ class FarmerOrderModel {
 
   final DateTime? createdAt;
 
+  // --- v3 Orders (/api/farmers/v3/orders/) -----------------------------------
+  // A v3 Order is proposed by the Buyer at an Agreed Price and answered by the
+  // Farmer (Accept with a Pickup Date, or Decline). Old (v1/v2) orders leave
+  // these empty.
+
+  /// 3 for a v3 Order, 1 for an old order.
+  final int version;
+
+  /// Who carries it: `mover`, `farmer_delivers` or `buyer_pickup`.
+  final String? fulfilment;
+  final String? pickupDateRaw;
+  final double? agreedPricePerKg;
+  final double? listingPricePerKg;
+  final double? produceTotal;
+  final double? deliveryFee;
+  final double? distanceKm;
+  final bool isPreorder;
+  final String? declineReason;
+  final String? listingTitle;
+  final bool hasArrivalPhoto;
+
+  /// The 24-hour deadline for the Buyer to pay, while they are asked to.
+  final DateTime? payBy;
+
+  /// The Mover holding the Delivery: name and user id (for chat).
+  final String? moverName;
+  final String? moverUserId;
+
+  /// The Buyer's record, shown before accepting: Strikes and completed Orders.
+  final int? buyerStrikes;
+  final int? buyerCompletedOrders;
+
+  /// The Buyer's rating summary (`buyer_rating`), null below 3 Ratings, and
+  /// the Mover's (`mover.rating`), information only.
+  final RatingSummary? buyerRating;
+  final RatingSummary? moverRating;
+
+  /// The harvest's Freshness and the server's ETA (v3; estimates).
+  final Freshness? freshness;
+  final ServerEta? eta;
+
+  /// Shared pickup (capstone ticket 12): the Farmer said yes, and how many
+  /// other Farms in the same town ship to the same area in this window
+  /// (counts only; never who). [poolingFarms] is null when none.
+  final bool openToSharedPickup;
+  final int? poolingFarms;
+  final double? poolingKg;
+
+  /// Every status change, oldest first (v3 only).
+  final List<OrderHistoryStep> history;
+
   const FarmerOrderModel({
     required this.orderId,
     this.items = const [],
@@ -174,7 +228,55 @@ class FarmerOrderModel {
     this.deliveryDateRaw,
     this.deliveryDate,
     this.createdAt,
+    this.version = 1,
+    this.fulfilment,
+    this.pickupDateRaw,
+    this.agreedPricePerKg,
+    this.listingPricePerKg,
+    this.produceTotal,
+    this.deliveryFee,
+    this.distanceKm,
+    this.isPreorder = false,
+    this.declineReason,
+    this.listingTitle,
+    this.hasArrivalPhoto = false,
+    this.payBy,
+    this.moverName,
+    this.moverUserId,
+    this.buyerStrikes,
+    this.buyerCompletedOrders,
+    this.buyerRating,
+    this.moverRating,
+    this.freshness,
+    this.eta,
+    this.openToSharedPickup = false,
+    this.poolingFarms,
+    this.poolingKg,
+    this.history = const [],
   });
+
+  bool get isV3 => version == 3;
+
+  /// The v3 status (`proposed`, `accepted`, …), or null for an old order.
+  String? get v3Status => isV3 ? reservationStatus : null;
+
+  /// Waiting for the Farmer to Accept or Decline.
+  bool get needsAnswer => v3Status == 'proposed';
+
+  bool get farmerDelivers => fulfilment == 'farmer_delivers';
+  bool get isBuyerPickup => fulfilment == 'buyer_pickup';
+
+  /// Shared pickup can be changed: an Accepted Order a Mover carries.
+  bool get canSharePickup => v3Status == 'accepted' && fulfilment == 'mover';
+
+  /// The Farmer marks it Picked Up: they set off with it (Farmer delivers),
+  /// or the Buyer collected it at the Farm (Buyer Pickup).
+  bool get canMarkPickedUp => v3Status == 'accepted' && (farmerDelivers || isBuyerPickup);
+
+  /// The Farmer marks it Arrived, with a photo (Farmer delivers only).
+  bool get canMarkArrived => v3Status == 'picked_up' && farmerDelivers;
+
+  DateTime? get pickupDate => _date(pickupDateRaw);
 
   int? get numericId => int.tryParse(orderId);
 
@@ -199,6 +301,8 @@ class FarmerOrderModel {
 
   static const _cancelledStatuses = {
     'cancelled', 'canceled', 'cancelled_by_buyer', 'rejected', 'declined', 'refunded', 'expired', 'void', 'failed',
+    // v3 endings.
+    'withdrawn', 'lapsed', 'unpaid',
   };
   static const _deliveredStatuses = {
     'delivered', 'completed', 'complete', 'fulfilled', 'done', 'received',
@@ -206,6 +310,8 @@ class FarmerOrderModel {
   static const _openStatuses = {
     'reserved', 'pending', 'confirmed', 'accepted', 'processing', 'placed', 'new', 'open', 'paid', 'scheduled',
     'awaiting_trip', 'planned', 'in_transit', 'for_delivery', 'preorder', 'pre_order', 'preordered', 'pre_ordered',
+    // v3: waiting for the Farmer, on its way, or waiting for the Buyer to pay.
+    'proposed', 'picked_up', 'arrived',
   };
 
   OrderStatusGroup get statusGroup {
@@ -228,6 +334,7 @@ class FarmerOrderModel {
   /// The buyer has paid: a "paid" payment, reservation or order status.
   /// A paid order stays open on the Orders tab until it is delivered.
   bool get isPaid =>
+      v3Status == 'completed' ||
       _paidStatuses.contains(paymentStatus ?? '') ||
       _paidStatuses.contains(reservationStatus) ||
       _paidStatuses.contains(orderStatus ?? '');
@@ -237,8 +344,7 @@ class FarmerOrderModel {
   /// knows the real name ("Dragon fruit").
   FarmerOrderModel withCropName(String typeName, String name) {
     final type = typeName.trim().toLowerCase();
-    return FarmerOrderModel(
-      orderId: orderId,
+    return _copy(
       items: List.unmodifiable([
         for (final item in items)
           item.cropName?.trim().toLowerCase() == type
@@ -251,10 +357,21 @@ class FarmerOrderModel {
                 )
               : item,
       ]),
+    );
+  }
+
+  /// A copy that shows [name] as the buyer. Old orders send only the
+  /// buyer's id; the name comes from the farmer's chats.
+  FarmerOrderModel withBuyerName(String name) => _copy(buyerName: name);
+
+  FarmerOrderModel _copy({List<FarmerOrderItem>? items, String? buyerName}) {
+    return FarmerOrderModel(
+      orderId: orderId,
+      items: items ?? this.items,
       cropId: cropId,
       farmName: farmName,
       buyerId: buyerId,
-      buyerName: buyerName,
+      buyerName: buyerName ?? this.buyerName,
       businessName: businessName,
       quantityKg: quantityKg,
       totalPayment: totalPayment,
@@ -265,6 +382,31 @@ class FarmerOrderModel {
       deliveryDateRaw: deliveryDateRaw,
       deliveryDate: deliveryDate,
       createdAt: createdAt,
+      version: version,
+      fulfilment: fulfilment,
+      pickupDateRaw: pickupDateRaw,
+      agreedPricePerKg: agreedPricePerKg,
+      listingPricePerKg: listingPricePerKg,
+      produceTotal: produceTotal,
+      deliveryFee: deliveryFee,
+      distanceKm: distanceKm,
+      isPreorder: isPreorder,
+      declineReason: declineReason,
+      listingTitle: listingTitle,
+      hasArrivalPhoto: hasArrivalPhoto,
+      payBy: payBy,
+      moverName: moverName,
+      moverUserId: moverUserId,
+      buyerStrikes: buyerStrikes,
+      buyerCompletedOrders: buyerCompletedOrders,
+      buyerRating: buyerRating,
+      moverRating: moverRating,
+      freshness: freshness,
+      eta: eta,
+      openToSharedPickup: openToSharedPickup,
+      poolingFarms: poolingFarms,
+      poolingKg: poolingKg,
+      history: history,
     );
   }
 
@@ -293,6 +435,16 @@ class FarmerOrderModel {
   }
 
   String get deliveryStatusLabel {
+    if (isV3) {
+      switch (fulfilment) {
+        case 'buyer_pickup':
+          return 'Buyer picks up at the farm';
+        case 'farmer_delivers':
+          return 'You deliver';
+        case 'mover':
+          return moverName != null ? 'Mover: $moverName' : 'A Mover will deliver';
+      }
+    }
     final d = deliveryStatus;
     if (d == null || d.isEmpty) return 'Delivery not set';
     switch (d) {
@@ -390,7 +542,7 @@ class FarmerOrderModel {
         quantity = items.fold<double>(0, (sum, i) => sum + i.quantityKg!);
       }
 
-      total = _firstNum(json, const ['total_price', 'total_amount', 'total_payment', 'price']);
+      total = _firstNum(json, const ['total_price', 'total_amount', 'total_payment', 'total', 'price']);
       if (total == null && items.isNotEmpty && items.every((i) => i.lineTotal != null)) {
         total = items.fold<double>(0, (sum, i) => sum + i.lineTotal!);
       }
@@ -430,7 +582,13 @@ class FarmerOrderModel {
       }
     } catch (_) {}
 
-    final deliveryRaw = _str(json['delivery_date']);
+    final isV3 = _toDouble(json['version']) == 3;
+    final pickupRaw = _str(json['pickup_date']);
+    // A v3 Order's day is its Pickup Date.
+    final deliveryRaw = _str(json['delivery_date']) ?? (isV3 ? pickupRaw : null);
+    final mover = json['mover'];
+    final record = json['buyer_record'];
+    int? recordInt(String key) => record is Map ? _toDouble(record[key])?.toInt() : null;
 
     return FarmerOrderModel(
       orderId: _idStr(json['order_id']) ?? _idStr(json['reservation_id']) ?? _idStr(json['id']) ?? '',
@@ -448,7 +606,34 @@ class FarmerOrderModel {
       paymentStatus: payment,
       deliveryDateRaw: deliveryRaw,
       deliveryDate: _date(deliveryRaw),
-      createdAt: _date(json['created_at'] ?? json['reserved_at'] ?? json['ordered_at'] ?? json['date']),
+      createdAt: _date(
+        json['created_at'] ?? json['proposed_at'] ?? json['reserved_at'] ?? json['ordered_at'] ?? json['date'],
+      ),
+      version: isV3 ? 3 : 1,
+      fulfilment: isV3 ? _str(json['fulfilment']) : null,
+      pickupDateRaw: pickupRaw,
+      agreedPricePerKg: isV3 ? _toDouble(json['agreed_price_per_kg']) : null,
+      listingPricePerKg: isV3 ? _toDouble(json['listing_price_per_kg']) : null,
+      produceTotal: isV3 ? _toDouble(json['produce_total']) : null,
+      deliveryFee: isV3 ? _toDouble(json['delivery_fee']) : null,
+      distanceKm: isV3 ? _toDouble(json['distance_km']) : null,
+      isPreorder: json['is_preorder'] == true,
+      declineReason: _str(json['decline_reason']),
+      listingTitle: _str(json['listing_title']),
+      hasArrivalPhoto: json['has_arrival_photo'] == true,
+      history: OrderHistoryStep.listFrom(json['history']),
+      payBy: _date(json['pay_by']),
+      moverName: mover is Map ? _str(mover['name']) : null,
+      moverUserId: mover is Map ? _idStr(mover['user_id']) : null,
+      buyerStrikes: recordInt('strikes'),
+      buyerCompletedOrders: recordInt('completed_orders'),
+      buyerRating: RatingSummary.tryParse(json['buyer_rating']),
+      moverRating: mover is Map ? RatingSummary.tryParse(mover['rating']) : null,
+      freshness: Freshness.tryParse(json['freshness']),
+      eta: ServerEta.tryParse(json['eta']),
+      openToSharedPickup: json['open_to_shared_pickup'] == true,
+      poolingFarms: json['pooling'] is Map ? _toDouble((json['pooling'] as Map)['nearby_farms'])?.toInt() : null,
+      poolingKg: json['pooling'] is Map ? _toDouble((json['pooling'] as Map)['total_kg']) : null,
     );
   }
 }

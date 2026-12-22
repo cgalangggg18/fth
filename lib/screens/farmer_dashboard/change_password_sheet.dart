@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -7,6 +8,7 @@ import '../../services/auth_service.dart';
 import '../../utils/password_validator.dart';
 import '../../widgets/password_strength_indicator.dart';
 import 'form_back_guard.dart';
+import '../../localization/app_phrases.dart';
 
 // "Change password" for the farmer profile.
 // The server (POST /api/farmers/v2/me/password/) checks the current password
@@ -52,7 +54,15 @@ Future<PasswordChangeResult> changeFarmerPassword({
           .timeout(const Duration(seconds: 70)),
     );
 
-    if (response.statusCode == 200) return const PasswordChangeResult(success: true);
+    if (response.statusCode == 200) {
+      // The change signs out every other device and answers with a fresh
+      // token pair for this one.
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) AuthService.keepNewTokens(decoded);
+      } catch (_) {}
+      return const PasswordChangeResult(success: true);
+    }
 
     Map<String, dynamic> body = const {};
     try {
@@ -134,7 +144,7 @@ Future<bool> showChangePasswordSheet(BuildContext context, {String? name, String
     isScrollControlled: true,
     // Back, X or a tap outside closes it (asking first about unsaved input).
     enableDrag: false,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
@@ -243,7 +253,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
                 const Expanded(
                   child: Padding(
                     padding: EdgeInsets.only(top: 8),
-                    child: Text(
+                    child: TrText(
                       'Change password',
                       style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
                     ),
@@ -251,17 +261,17 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
-                  tooltip: 'Close',
+                  tooltip: context.tr('Close'),
                   // Same as Back: waits while saving, asks about unsaved input.
                   onPressed: () => Navigator.maybePop(context),
                 ),
               ],
             ),
             const SizedBox(height: 4),
-            Text(
+            TrText(
               'Use a password that only you know. You will keep using your old password '
               'until this one is saved.',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+              style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700)),
             ),
             const SizedBox(height: 16),
             _passwordField(
@@ -301,7 +311,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
                 padding: const EdgeInsets.all(12),
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
+                  color: AppColors.pale(Colors.red.shade50),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: Colors.red.shade200),
                 ),
@@ -311,7 +321,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
                     const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
+                      child: TrText(
                         _generalError!,
                         style: const TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.bold),
                       ),
@@ -337,7 +347,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
                         width: 20,
                         child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                       )
-                    : const Text(
+                    : const TrText(
                         'Save new password',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
@@ -348,7 +358,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
         ),
       ),
     );
-    return FormBackGuard(saving: _saving, hasChanges: _hasInput, child: form);
+    return FormBackGuard(isSheet: true, saving: _saving, hasChanges: _hasInput, child: form);
   }
 
   Widget _passwordField({
@@ -376,7 +386,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
       onChanged: onChanged,
       onSubmitted: onSubmitted,
       decoration: InputDecoration(
-        labelText: label,
+        labelText: context.tr(label),
         errorText: error,
         errorMaxLines: 4,
         prefixIcon: const Icon(Icons.lock_outline, color: _primaryGreen),

@@ -1,5 +1,5 @@
 /// Rules for a crop the farmer types in when it is not in the server's crop
-/// type list ("Other (type your crop)"). Used by the farmer forms and by the
+/// type list ("Type my crop"). Used by the farmer forms and by the
 /// farmer and buyer screens that show a listing's crop name.
 ///
 /// The live server needs an existing crop type for every listing, so a

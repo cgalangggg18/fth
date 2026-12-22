@@ -1,5 +1,14 @@
 import 'dart:math';
+import 'crop_proposals_screen.dart';
+import '../../widgets/signup_style.dart';
+import '../../services/farmer_insights_service.dart';
+import '../sms_settings_screen.dart';
+import 'farmer_analytics_screen.dart';
+import '../ratings/my_ratings_screen.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import '../../services/payout_service.dart' show PayoutRole;
+import '../payouts_screen.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../models/farmer_listing_model.dart';
@@ -10,6 +19,7 @@ import '../../providers/settings_provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/farm_service.dart';
 import '../../services/listing_management_service.dart';
+import '../../widgets/drop_section.dart' show DropArrow, DropCard;
 import '../../widgets/help_sheet.dart';
 import '../../widgets/notification_bell_button.dart';
 import '../settings_screen.dart';
@@ -18,6 +28,8 @@ import 'farm_form_sheet.dart';
 import 'farmer_orders_tab.dart';
 import 'form_back_guard.dart';
 import 'sales_report_screen.dart';
+import '../../localization/app_phrases.dart';
+import '../../services/farmer_order_auto_reply.dart';
 
 /// The farmer's Profile tab, from top to bottom: who I am, this month's
 /// sales, what is still missing, my farms, account & settings.
@@ -78,6 +90,9 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
   static const Color _primaryGreen = Color(0xFF4CAF50);
   static const Color _darkGreen = Color(0xFF2E7D32);
   static const Color _lightGreenBg = Color(0xFFE8F5E9);
+
+  /// The open farm; opening one closes the other.
+  int? _openFarmId;
 
   /// Shown when the farmer looks at the mobile number in Edit profile: the
   /// server does not change it from this form.
@@ -213,7 +228,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
   void _showMessage(String text) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(text),
+        content: TrText(text),
         backgroundColor: _darkGreen,
         behavior: SnackBarBehavior.floating,
       ),
@@ -235,6 +250,100 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     if (!updated || !mounted) return;
     widget.onFarmsChanged?.call();
     _showMessage('Farm details updated.');
+  }
+
+  /// `POST v2/me/phone/`: the new number must be checked by Staff again,
+  /// so the account is signed out until it is verified.
+  Future<void> _changePhone() async {
+    final password = TextEditingController();
+    final phone = TextEditingController();
+    String? error;
+    var saving = false;
+    final done = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const TrText('Change phone number'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TrText(
+                  'FTH Staff must verify the new number. Until then you are signed out and can\'t sign in. '
+                  'A new verification code is mailed to you.',
+                  style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: phone,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: SignUpStyle.mobileDigits,
+                  decoration: InputDecoration(
+                    labelText: context.tr('New mobile number'),
+                    hintText: '09171234567',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: password,
+                  obscureText: true,
+                  decoration: InputDecoration(labelText: context.tr('Current password'), border: const OutlineInputBorder()),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  TrText(error!, style: TextStyle(color: Colors.red.shade700, fontSize: 13)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: _darkGreen),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final problem = SignUpStyle.checkMobile(phone.text);
+                      if (problem != null || password.text.isEmpty) {
+                        setLocal(() => error = problem ?? 'Enter your current password.');
+                        return;
+                      }
+                      setLocal(() {
+                        saving = true;
+                        error = null;
+                      });
+                      final failed = await FarmerAccountService.changePhone(currentPassword: password.text, phone: phone.text);
+                      if (!ctx.mounted) return;
+                      if (failed == null) {
+                        Navigator.pop(ctx, true);
+                      } else {
+                        setLocal(() {
+                          saving = false;
+                          error = failed;
+                        });
+                      }
+                    },
+              child: const TrText('Change number'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (done != true || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const TrText('Phone number changed'),
+        content: const TrText(
+          'Staff will check the new number and mail you a verification code. You can sign in again once your account is verified.',
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const TrText('OK'))],
+      ),
+    );
+    if (!mounted) return;
+    widget.onLogout();
   }
 
   Future<void> _changePassword(Map<String, dynamic> user) async {
@@ -265,7 +374,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -285,7 +394,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                     const Expanded(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(12, 8, 0, 0),
-                        child: Text(
+                        child: TrText(
                           'Language',
                           style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
                         ),
@@ -307,7 +416,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                       entry.key == current ? Icons.radio_button_checked : Icons.radio_button_unchecked,
                       color: entry.key == current ? _darkGreen : Colors.grey,
                     ),
-                    title: Text(
+                    title: TrText(
                       entry.value,
                       style: TextStyle(
                         fontSize: 15,
@@ -387,7 +496,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Expanded(
-                          child: Text(
+                          child: TrText(
                             'Edit Farmer Profile',
                             style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
                           ),
@@ -429,16 +538,16 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                       // Shown only; see the note under the field.
                       readOnly: true,
                       enableInteractiveSelection: false,
-                      style: TextStyle(color: Colors.grey.shade700),
+                      style: TextStyle(color: AppColors.ink(Colors.grey.shade700)),
                       decoration: InputDecoration(
                         labelText: 'Mobile Number',
                         hintText: 'No mobile number yet',
                         helperText: _phoneNotice,
                         helperMaxLines: 4,
                         filled: true,
-                        fillColor: Colors.grey.shade100,
-                        prefixIcon: Icon(Icons.phone_android, color: Colors.grey.shade600),
-                        suffixIcon: Icon(Icons.lock_outline, color: Colors.grey.shade600, size: 18),
+                        fillColor: AppColors.pale(Colors.grey.shade100),
+                        prefixIcon: Icon(Icons.phone_android, color: AppColors.ink(Colors.grey.shade600)),
+                        suffixIcon: Icon(Icons.lock_outline, color: AppColors.ink(Colors.grey.shade600), size: 18),
                         border: inputBorder(),
                         enabledBorder: inputBorder(),
                         focusedBorder: inputBorder(),
@@ -451,7 +560,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                         padding: const EdgeInsets.all(12),
                         margin: const EdgeInsets.only(bottom: 12),
                         decoration: BoxDecoration(
-                          color: Colors.red.shade50,
+                          color: AppColors.pale(Colors.red.shade50),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: Colors.red.shade200),
                         ),
@@ -460,7 +569,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                             const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
                             const SizedBox(width: 8),
                             Expanded(
-                              child: Text(
+                              child: TrText(
                                 cngError!,
                                 style: const TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.bold),
                               ),
@@ -520,7 +629,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                                   Navigator.pop(sheetCtx);
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
-                                      content: Text('✅ Farmer profile updated successfully!'),
+                                      content: TrText('✅ Farmer profile updated successfully!'),
                                       backgroundColor: _darkGreen,
                                       behavior: SnackBarBehavior.floating,
                                     ),
@@ -545,7 +654,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                                 width: 20,
                                 child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                               )
-                            : const Text(
+                            : const TrText(
                                 'Save Profile Changes',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
@@ -556,7 +665,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 ),
               ),
             );
-            return FormBackGuard(saving: isSavingCng, hasChanges: hasChanges, child: form);
+            return FormBackGuard(isSheet: true, saving: isSavingCng, hasChanges: hasChanges, child: form);
           },
         );
       },
@@ -599,10 +708,10 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               // 1. Title and the notification bell.
               Row(
                 children: [
-                  const Expanded(
-                    child: Text(
+                  Expanded(
+                    child: TrText(
                       'My Profile',
-                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.black87),
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.3, color: AppColors.text),
                     ),
                   ),
                   NotificationBellButton(onAlertSelected: widget.onAlertSelected),
@@ -641,16 +750,16 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.red.shade50,
+                    color: AppColors.pale(Colors.red.shade50),
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: Colors.red.shade100),
                   ),
                   child: Column(
                     children: [
-                      Text(
+                      TrText(
                         'Couldn\'t load your farms. ${farmService.lastError}',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                        style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
                       ),
                       TextButton.icon(
                         style: TextButton.styleFrom(
@@ -659,7 +768,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                         ),
                         onPressed: farmService.isLoading ? null : farmService.fetchFarms,
                         icon: const Icon(Icons.refresh, size: 18),
-                        label: const Text('Try again'),
+                        label: const TrText('Try again'),
                       ),
                     ],
                   ),
@@ -668,22 +777,28 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: Colors.grey.shade200),
                   ),
-                  child: const Text(
+                  child: const TrText(
                     'No farms registered yet. Tap "Add Farm" to add your first farm.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.grey),
                   ),
                 )
               else
-                for (final farm in farms) _buildFarmCard(farmService, farm, farms.length),
+                for (final farm in farms)
+                  DropCard(
+                    key: ValueKey('farm-${farm.id}'),
+                    open: _openFarmId == farm.id,
+                    onToggle: () => setState(() => _openFarmId = _openFarmId == farm.id ? null : farm.id),
+                    child: _buildFarmCard(farmService, farm, farms.length, open: _openFarmId == farm.id),
+                  ),
               const SizedBox(height: 12),
 
               // 6. Account & settings, with Log out last.
-              const Text(
+              const TrText(
                 'Account & settings',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
@@ -704,7 +819,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     final email = (user['email'] ?? '').toString().trim();
     final verified = _isVerified(user);
     final memberSince = _memberSince(user);
-    final smallGrey = TextStyle(fontSize: 12, color: Colors.grey.shade700);
+    final smallGrey = TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700));
 
     double totalArea = 0.0;
     for (final f in farms) {
@@ -713,7 +828,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     final totalActiveCrops = _activeListings()?.length;
 
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       borderRadius: BorderRadius.circular(20),
       elevation: 0,
       child: InkWell(
@@ -733,9 +848,9 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 children: [
                   CircleAvatar(
                     radius: 30,
-                    backgroundColor: _lightGreenBg,
+                    backgroundColor: AppColors.pale(_lightGreenBg),
                     // Never scaled: the initials must stay inside the circle.
-                    child: Text(
+                    child: TrText(
                       _getCngInitials(fullName),
                       textScaler: TextScaler.noScaling,
                       style: const TextStyle(
@@ -750,12 +865,12 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        TrText(
                           fullName,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: Colors.black87,
+                            color: AppColors.text,
                           ),
                           // Room for a long name, also with large text.
                           maxLines: 3,
@@ -772,15 +887,15 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                                 child: Icon(
                                   verified ? Icons.verified : Icons.hourglass_top,
                                   size: 16,
-                                  color: verified ? _darkGreen : Colors.orange.shade800,
+                                  color: verified ? _darkGreen : AppColors.ink(Colors.orange.shade800),
                                 ),
                               ),
                               const SizedBox(width: 4),
                               Expanded(
-                                child: Text(
+                                child: TrText(
                                   verified ? 'Verified farmer' : 'Waiting for verification',
                                   style: TextStyle(
-                                    color: verified ? _darkGreen : Colors.orange.shade800,
+                                    color: verified ? _darkGreen : AppColors.ink(Colors.orange.shade800),
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -791,16 +906,16 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                         ],
                         const SizedBox(height: 4),
                         if (username.isNotEmpty)
-                          Text('@$username', style: smallGrey, maxLines: 1, overflow: TextOverflow.ellipsis)
+                          TrText('@$username', style: smallGrey, maxLines: 1, overflow: TextOverflow.ellipsis)
                         else if (email.isNotEmpty)
-                          Text(email, style: smallGrey, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          TrText(email, style: smallGrey, maxLines: 1, overflow: TextOverflow.ellipsis),
                         if (phone.isNotEmpty) ...[
                           const SizedBox(height: 2),
-                          Text(_formatCngPhone(phone), style: smallGrey),
+                          TrText(_formatCngPhone(phone), style: smallGrey),
                         ],
                         if (memberSince != null) ...[
                           const SizedBox(height: 2),
-                          Text('Member since $memberSince', style: smallGrey),
+                          TrText('Member since $memberSince', style: smallGrey),
                         ],
                       ],
                     ),
@@ -813,7 +928,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 child: ElevatedButton.icon(
                   onPressed: () => _showEditCngProfileSheet(context, user),
                   icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('Edit profile', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const TrText('Edit profile', style: TextStyle(fontWeight: FontWeight.bold)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _primaryGreen,
                     foregroundColor: Colors.white,
@@ -858,12 +973,12 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
           const SizedBox(height: 2),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
+            child: TrText(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
           ),
-          Text(
+          TrText(
             label,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.grey),
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
           ),
         ],
       ),
@@ -874,7 +989,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
 
   /// A white card like the others on this page.
   BoxDecoration get _cardDecoration => BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade200),
       );
@@ -892,9 +1007,9 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
           body = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              TrText(
                 'Couldn\'t load your sales. ${controller.error}',
-                style: TextStyle(fontSize: 13, color: Colors.red.shade700),
+                style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.red.shade700)),
               ),
               TextButton.icon(
                 style: TextButton.styleFrom(
@@ -903,7 +1018,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 ),
                 onPressed: controller.isLoading ? null : controller.reload,
                 icon: const Icon(Icons.refresh, size: 18),
-                label: const Text('Try again'),
+                label: const TrText('Try again'),
               ),
             ],
           );
@@ -919,7 +1034,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text('Loading your sales…', style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+                  child: TrText('Loading your sales…', style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700))),
                 ),
               ],
             ),
@@ -932,9 +1047,9 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               if (!report.hasSales)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
+                  child: TrText(
                     'No delivered sales yet this month',
-                    style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                    style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700)),
                   ),
                 ),
               // Wraps to two lines with large text.
@@ -949,9 +1064,9 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               if (controller.hasMore)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text(
+                  child: TrText(
                     'Based on the ${controller.orders.length} orders loaded so far.',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    style: TextStyle(fontSize: 11, color: AppColors.ink(Colors.grey.shade600)),
                   ),
                 ),
             ],
@@ -973,16 +1088,43 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                       spacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        const Text(
+                        const TrText(
                           'This month',
                           style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                         ),
-                        Text(month.label, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                        TrText(month.label, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
                       ],
                     ),
                     const SizedBox(height: 8),
                     body,
                   ],
+                ),
+              ),
+              Divider(height: 1, color: Colors.grey.shade200),
+              // Figures from the server, any period (capstone ticket 04).
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FarmerAnalyticsScreen())),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      child: Row(
+                        children: [
+                          Icon(Icons.insights_rounded, size: 20, color: _darkGreen),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: TrText(
+                              'Sales analytics',
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _darkGreen),
+                            ),
+                          ),
+                          Icon(Icons.chevron_right, color: _darkGreen),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
               Divider(height: 1, color: Colors.grey.shade200),
@@ -999,7 +1141,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                           Icon(Icons.bar_chart_rounded, size: 20, color: _darkGreen),
                           SizedBox(width: 8),
                           Expanded(
-                            child: Text(
+                            child: TrText(
                               'View monthly sales report',
                               style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _darkGreen),
                             ),
@@ -1023,11 +1165,11 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
+        TrText(
           label,
-          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey),
+          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.grey),
         ),
-        Text(
+        TrText(
           value,
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: _darkGreen),
         ),
@@ -1113,20 +1255,20 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Text(
+                const TrText(
                   'Finish your profile',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: Colors.orange.shade50,
-                    borderRadius: BorderRadius.circular(12),
+                    color: AppColors.pale(Colors.orange.shade50),
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                  child: Text(
+                  child: TrText(
                     steps.length == 1 ? '1 step left' : '${steps.length} steps left',
                     style: TextStyle(
-                      color: Colors.orange.shade800,
+                      color: AppColors.ink(Colors.orange.shade800),
                       fontWeight: FontWeight.bold,
                       fontSize: 11,
                     ),
@@ -1162,7 +1304,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Flexible(
-              child: Text(
+              child: TrText(
                 'My Farms',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
@@ -1171,10 +1313,10 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: _lightGreenBg,
-                borderRadius: BorderRadius.circular(12),
+                color: AppColors.pale(_lightGreenBg),
+                borderRadius: BorderRadius.circular(20),
               ),
-              child: Text(
+              child: TrText(
                 '$farmCount',
                 style: const TextStyle(
                   color: _darkGreen,
@@ -1188,19 +1330,21 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
         ElevatedButton.icon(
           onPressed: _addFarm,
           icon: const Icon(Icons.add, size: 18),
-          label: const Text('Add Farm'),
+          label: const TrText('Add Farm'),
           style: ElevatedButton.styleFrom(
             backgroundColor: _primaryGreen,
             foregroundColor: Colors.white,
             minimumSize: const Size(48, 48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildFarmCard(FarmService farmService, FarmModel farm, int farmCount) {
+  /// Closed: name, status, place, size and number of crops. Open: the full
+  /// address, the crops and the buttons.
+  Widget _buildFarmCard(FarmService farmService, FarmModel farm, int farmCount, {required bool open}) {
     final isSelected = farmService.selectedFarmId == farm.id;
     final isActiveStatus = farm.status.toLowerCase() == 'active';
     final farmListings = _activeListings(farmId: farm.id);
@@ -1212,7 +1356,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isSelected ? _primaryGreen : Colors.grey.shade200,
@@ -1240,16 +1384,16 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   spacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(
+                    TrText(
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),
                     if (_hasRealName(farm))
-                      Text(
+                      TrText(
                         'ID #${farm.id}',
-                        style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                        style: TextStyle(fontSize: 11, color: AppColors.ink(Colors.grey.shade600)),
                       ),
                   ],
                 ),
@@ -1258,18 +1402,19 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: isActiveStatus ? _lightGreenBg : Colors.orange.shade50,
-                  borderRadius: BorderRadius.circular(12),
+                  color: isActiveStatus ? _lightGreenBg : AppColors.pale(Colors.orange.shade50),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                child: Text(
+                child: TrText(
                   farm.status,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: isActiveStatus ? _darkGreen : Colors.orange.shade800,
+                    color: isActiveStatus ? _darkGreen : AppColors.ink(Colors.orange.shade800),
                   ),
                 ),
               ),
+              DropArrow(open: open, color: _darkGreen),
             ],
           ),
           const SizedBox(height: 8),
@@ -1285,15 +1430,15 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    TrText(
                       shortLocation.isNotEmpty ? shortLocation : fullAddress,
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.grey.shade800),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink(Colors.grey.shade800)),
                     ),
-                    if (shortLocation.isNotEmpty && fullAddress != shortLocation) ...[
+                    if (open && shortLocation.isNotEmpty && fullAddress != shortLocation) ...[
                       const SizedBox(height: 2),
-                      Text(
+                      TrText(
                         fullAddress,
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                        style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
                       ),
                     ],
                   ],
@@ -1317,6 +1462,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
               ),
             ],
           ),
+          if (open) ...[
           if (farmListings != null && farmListings.isNotEmpty) ...[
             const SizedBox(height: 8),
             _buildFarmCrops(farmListings),
@@ -1334,7 +1480,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
                     color: _primaryGreen,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(20),
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1342,7 +1488,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                       Icon(Icons.check_circle, color: Colors.white, size: 14),
                       SizedBox(width: 4),
                       Flexible(
-                        child: Text(
+                        child: TrText(
                           'Shown on Home',
                           style: TextStyle(
                             color: Colors.white,
@@ -1363,7 +1509,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                     farmService.selectFarm(null);
                     _showMessage('Home now shows listings from all your farms.');
                   },
-                  child: const Text('Show all farms'),
+                  child: const TrText('Show all farms'),
                 ),
               ]
               // With one farm there is nothing to choose between.
@@ -1379,7 +1525,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                     _showMessage('Home now shows listings from $title.');
                   },
                   icon: const Icon(Icons.check_circle_outline, size: 18),
-                  label: const Text('Show only this farm on Home'),
+                  label: const TrText('Show only this farm on Home'),
                 ),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
@@ -1389,10 +1535,11 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 ),
                 onPressed: () => _editFarm(farm),
                 icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Edit'),
+                label: const TrText('Edit'),
               ),
             ],
           ),
+          ],
         ],
       ),
     );
@@ -1403,18 +1550,18 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.pale(Colors.grey.shade100),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 15, color: Colors.grey.shade700),
+          Icon(icon, size: 15, color: AppColors.ink(Colors.grey.shade700)),
           const SizedBox(width: 4),
           Flexible(
-            child: Text(
+            child: TrText(
               text,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey.shade800),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.ink(Colors.grey.shade800)),
             ),
           ),
         ],
@@ -1441,10 +1588,10 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
     Widget chip(String text) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
-            color: _lightGreenBg,
-            borderRadius: BorderRadius.circular(12),
+            color: AppColors.pale(_lightGreenBg),
+            borderRadius: BorderRadius.circular(20),
           ),
-          child: Text(text, style: style),
+          child: TrText(text, style: style),
         );
 
     return Wrap(
@@ -1483,10 +1630,70 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
           ),
           divider,
           _buildRow(
+            icon: Icons.phone_android_outlined,
+            title: 'Change phone number',
+            onTap: _changePhone,
+          ),
+          divider,
+          _buildRow(
+            icon: Icons.sms_outlined,
+            title: 'Text messages and alerts',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SmsSettingsScreen())),
+          ),
+          divider,
+          _buildRow(
+            icon: Icons.eco_outlined,
+            title: 'Request a new crop',
+            subtitle: 'Can\'t find your crop in the list? Ask Staff to add it.',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CropProposalsScreen())),
+          ),
+          divider,
+          _buildRow(
+            icon: Icons.star_outline_rounded,
+            title: 'Ratings',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyRatingsScreen())),
+          ),
+          divider,
+          _buildRow(
+            icon: Icons.account_balance_wallet_outlined,
+            title: 'Payouts & GCash number',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const PayoutsScreen(role: PayoutRole.farmer, accent: _darkGreen, light: Color(0xFFE8F5E9)),
+              ),
+            ),
+          ),
+          divider,
+          _buildRow(
             icon: Icons.language,
             title: 'Language',
             value: _languageNames[languageCode] ?? languageCode,
             onTap: _pickLanguage,
+          ),
+          divider,
+          // Automatic thank-you message to the buyer for every new order.
+          ListenableBuilder(
+            listenable: FarmerOrderAutoReply.instance,
+            builder: (context, _) => SwitchListTile(
+              value: FarmerOrderAutoReply.instance.enabled,
+              onChanged: (on) => FarmerOrderAutoReply.instance.setEnabled(on),
+              activeThumbColor: _darkGreen,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              secondary: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: AppColors.pale(_lightGreenBg), borderRadius: BorderRadius.circular(10)),
+                child: const Icon(Icons.mark_chat_read_outlined, color: _darkGreen, size: 20),
+              ),
+              title: TrText(
+                'Auto-reply to new orders',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.text),
+              ),
+              subtitle: const TrText(
+                'Thank each buyer in chat when they order',
+                style: TextStyle(fontSize: 12),
+              ),
+            ),
           ),
           divider,
           _buildRow(
@@ -1499,7 +1706,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
           _buildRow(
             icon: Icons.help_outline,
             title: 'Help',
-            onTap: () => showHelpSheet(context, topic: 'farmer_dashboard'),
+            onTap: () => showHelpCenter(context, GuideRole.farmer),
           ),
           divider,
           _buildRow(
@@ -1537,7 +1744,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: isLogout ? Colors.red.shade50 : _lightGreenBg,
+                    color: isLogout ? Colors.red.shade50 : AppColors.pale(_lightGreenBg),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(icon, color: isLogout ? Colors.red : _darkGreen, size: 20),
@@ -1557,22 +1764,22 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                           spacing: 8,
                           runSpacing: 2,
                           children: [
-                            Text(
+                            TrText(
                               title,
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
-                                color: isLogout ? Colors.red : Colors.black87,
+                                color: isLogout ? Colors.red : AppColors.text,
                               ),
                             ),
                             if (value != null)
-                              Text(value, style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+                              TrText(value, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700))),
                           ],
                         ),
                       ),
                       if (subtitle != null) ...[
                         const SizedBox(height: 2),
-                        Text(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                        TrText(subtitle, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700))),
                       ],
                     ],
                   ),

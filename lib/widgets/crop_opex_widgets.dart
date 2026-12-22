@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import '../models/crop_opex.dart';
 import '../utils/crop_icons.dart';
+import '../localization/app_phrases.dart';
 
 /// Farmer theme colours shared by the Crops / OPEX widgets.
 class FarmerThemeColors {
@@ -36,7 +38,7 @@ class CropStageChip extends StatelessWidget {
           const SizedBox(width: 4),
           // Shortened in a narrow card (large text) instead of overflowing.
           Flexible(
-            child: Text(
+            child: TrText(
               stage.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -49,14 +51,25 @@ class CropStageChip extends StatelessWidget {
   }
 }
 
-/// A crop tile: name, stage, expense count and its own total OPEX.
+/// A crop tile: name, stage, expense count and its own total OPEX. With
+/// [details] it is a dropdown: they show under the tile while [open].
 class OpexCropCard extends StatelessWidget {
-  const OpexCropCard({super.key, required this.crop, required this.onTap, this.onAddExpense, this.onRetry});
+  const OpexCropCard({
+    super.key,
+    required this.crop,
+    required this.onTap,
+    this.onAddExpense,
+    this.onRetry,
+    this.open = false,
+    this.details,
+  });
 
   final OpexCrop crop;
   final VoidCallback onTap;
   final VoidCallback? onAddExpense;
   final VoidCallback? onRetry;
+  final bool open;
+  final Widget? details;
 
   @override
   Widget build(BuildContext context) {
@@ -70,14 +83,17 @@ class OpexCropCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: open ? FarmerThemeColors.primary.withValues(alpha: 0.5) : Colors.grey.shade200),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 8, offset: const Offset(0, 2))],
       ),
       child: Material(
         color: Colors.transparent,
-        child: InkWell(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+        InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
@@ -89,14 +105,14 @@ class OpexCropCard extends StatelessWidget {
                   height: 48,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(12)),
-                  child: Text(crop.emoji, style: const TextStyle(fontSize: 24)),
+                  child: TrText(crop.emoji, style: const TextStyle(fontSize: 24)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      TrText(
                         crop.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -110,11 +126,11 @@ class OpexCropCard extends StatelessWidget {
                         children: [
                           if (crop.stage != null) CropStageChip(stage: crop.stage!),
                           if (!crop.isVisibleToBuyers)
-                            Text('Hidden', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                            TrText('Hidden', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
                         ],
                       ),
                       const SizedBox(height: 6),
-                      _subtitle(count),
+                      _subtitle(context, count),
                     ],
                   ),
                 ),
@@ -129,9 +145,25 @@ class OpexCropCard extends StatelessWidget {
                     child: _totalColumn(total),
                   ),
                 ),
+                if (details != null)
+                  AnimatedRotation(
+                    turns: open ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: const Icon(Icons.expand_more, color: FarmerThemeColors.dark),
+                  ),
               ],
             ),
           ),
+        ),
+            if (details != null)
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                alignment: Alignment.topCenter,
+                child: open
+                    ? Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 4), child: details)
+                    : const SizedBox(width: double.infinity),
+              ),
+          ],
         ),
       ),
     );
@@ -141,7 +173,7 @@ class OpexCropCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Text('Total expenses', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+        TrText('Total expenses', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
         const SizedBox(height: 2),
         total == null
             ? (crop.isLoading
@@ -150,8 +182,8 @@ class OpexCropCard extends StatelessWidget {
                     height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2, color: FarmerThemeColors.primary),
                   )
-                : const Text('—', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))
-            : Text(
+                : const TrText('—', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))
+            : TrText(
                 opexPesoShort.format(total),
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: FarmerThemeColors.dark),
               ),
@@ -165,29 +197,30 @@ class OpexCropCard extends StatelessWidget {
               textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
             ),
             icon: const Icon(Icons.add, size: 16),
-            label: const Text('Expense'),
+            label: const TrText('Expense'),
           ),
         ],
       ],
     );
   }
 
-  Widget _subtitle(int count) {
+  Widget _subtitle(BuildContext context, int count) {
     if (!crop.expensesLoaded && crop.error != null) {
       return GestureDetector(
         onTap: onRetry,
         child: Text(
-          'Couldn\'t load expenses${onRetry != null ? ' · Tap to retry' : ''}',
-          style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+          context.tr(onRetry != null ? 'Couldn\'t load expenses · Tap to retry' : 'Couldn\'t load expenses'),
+          style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
         ),
       );
     }
     if (!crop.expensesLoaded) {
-      return Text('Loading expenses…', style: TextStyle(fontSize: 12, color: Colors.grey.shade600));
+      return TrText('Loading expenses…', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)));
     }
-    return Text(
-      count == 0 ? 'No expenses yet' : (count == 1 ? '1 expense' : '$count expenses'),
-      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+    return TrText(
+      count == 0 ? 'No expenses yet' : (count == 1 ? '1 expense' : '{count} expenses'),
+      values: {'count': count},
+      style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
     );
   }
 }
@@ -216,23 +249,23 @@ class OpexExpenseTile extends StatelessWidget {
         backgroundColor: c.color.withValues(alpha: 0.12),
         child: Icon(c.icon, color: c.color, size: 20),
       ),
-      title: Text(expense.label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+      title: TrText(expense.label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
       subtitle: details.isEmpty
           ? null
-          : Text(details, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+          : TrText(details, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(opexPeso.format(expense.amount), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          TrText(opexPeso.format(expense.amount), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
           if (onEdit != null)
             IconButton(
-              tooltip: 'Edit expense',
+              tooltip: context.tr('Edit expense'),
               icon: const Icon(Icons.edit_outlined, color: FarmerThemeColors.dark, size: 20),
               onPressed: onEdit,
             ),
           if (onDelete != null)
             IconButton(
-              tooltip: 'Delete expense',
+              tooltip: context.tr('Delete expense'),
               icon: Icon(Icons.delete_outline, color: Colors.grey.shade500, size: 20),
               onPressed: onDelete,
             ),
@@ -265,8 +298,8 @@ class OpexCategoryBreakdown extends StatelessWidget {
                   children: [
                     Icon(entry.key.icon, size: 14, color: entry.key.color),
                     const SizedBox(width: 6),
-                    Expanded(child: Text(entry.key.label, style: const TextStyle(fontSize: 13))),
-                    Text(
+                    Expanded(child: TrText(entry.key.label, style: const TextStyle(fontSize: 13))),
+                    TrText(
                       '${opexPesoShort.format(entry.value)}  ·  ${(entry.value / sum * 100).round()}%',
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                     ),
@@ -314,14 +347,14 @@ class OpexTotalBanner extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+                TrText(title, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
-                Text(
+                TrText(
                   opexPeso.format(total),
                   style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 4),
-                Text(caption, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                TrText(caption, style: const TextStyle(color: Colors.white70, fontSize: 12)),
               ],
             ),
           ),

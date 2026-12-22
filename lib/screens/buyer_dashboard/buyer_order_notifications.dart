@@ -12,6 +12,8 @@ import 'buyer_session.dart';
 import 'harvest_alerts.dart' show openBuyerListing;
 import 'marketplace_widgets.dart';
 import 'order_tracking_screen.dart';
+import 'buyer_header.dart';
+import '../../localization/app_phrases.dart';
 
 /// Orange and cream notification colours for bulk buyers.
 const NotificationPalette buyerNotificationPalette = NotificationPalette(
@@ -74,11 +76,23 @@ class BuyerNotificationBell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return NotificationBellButton(
-      service: NotificationService.buyer,
-      palette: buyerNotificationPalette,
-      iconColor: Colors.orange,
-      onAlertSelected: (alert) => openBuyerOrderAlert(context, alert),
+    final service = NotificationService.buyer;
+    return AnimatedBuilder(
+      animation: service,
+      builder: (context, _) {
+        final unread = service.unreadCount;
+        return BuyerHeaderButton(
+          icon: unread > 0 ? Icons.notifications_active_outlined : Icons.notifications_none_rounded,
+          tooltip: context.tr('Notifications'),
+          count: unread,
+          onPressed: () => NotificationBellButton.openList(
+            context,
+            service: service,
+            palette: buyerNotificationPalette,
+            onAlertSelected: (alert) => openBuyerOrderAlert(context, alert),
+          ),
+        );
+      },
     );
   }
 }

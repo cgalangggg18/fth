@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'region3_address_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import '../models/address/philippine_address_models.dart';
@@ -20,6 +21,17 @@ class AddressService {
       return [];
     }
   }
+
+  /// FTH serves Region III (Central Luzon) only, and the server refuses
+  /// other addresses, so sign-up offers just this region.
+  static bool isCentralLuzon(Region region) {
+    final names = '${region.name} ${region.regionName}'.toLowerCase();
+    return region.code.startsWith('03') && (names.contains('central luzon') || names.contains('region iii'));
+  }
+
+  /// Central Luzon only (an empty list when it can't be downloaded).
+  Future<List<Region>> getCentralLuzon() async =>
+      (await getRegions()).where(isCentralLuzon).take(1).toList();
 
   Future<List<Province>> getProvinces(String regionCode) async {
     try {
@@ -144,6 +156,22 @@ class AddressService {
       debugPrint('Error fetching barangays: $e');
       return [];
     }
+  }
+
+  /// The postal code of [municipalityName] from the backend's Region III
+  /// list (with the codes it leaves out, see [region3PostalCodesMissing]),
+  /// so it is the code the server checks. `locked` is true when the city has
+  /// one code; a city with several, or one not found, stays editable.
+  /// Falls back to [getPostalCode] (editable) when the list can't load.
+  Future<({String code, bool locked})> lookupPostalCode(String municipalityName, {String province = ''}) async {
+    try {
+      final catalogue = await Region3AddressService.load();
+      final found = catalogue.postalCodeForNames(city: municipalityName, province: province);
+      if (found != null) return found;
+    } catch (e) {
+      debugPrint('Region III postal codes not loaded: ${e.runtimeType}');
+    }
+    return (code: getPostalCode(municipalityName), locked: false);
   }
 
   String getPostalCode(String municipalityName) {

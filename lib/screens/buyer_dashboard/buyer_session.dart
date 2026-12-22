@@ -5,6 +5,8 @@ import '../../providers/order_provider.dart';
 import '../../providers/user_provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/buyer_saved_farmers.dart';
+import '../../services/buyer_saved_listings.dart';
+import '../../services/crop_service.dart' show CropService;
 import '../../services/notification_service.dart';
 import '../../utils/delivery_estimate.dart' show SeenListings;
 import '../authentication_screen.dart';
@@ -12,23 +14,30 @@ import '../language_selection_screen.dart';
 import '../user_type_selection_screen.dart';
 import 'buyer_messages.dart';
 import 'harvest_alerts.dart';
+import 'crop_watchlist.dart';
+import '../../widgets/chat/farmer_auto_reply.dart';
 
 /// Bulk buyer session helpers shared by the buyer screens.
 class BuyerSession {
   BuyerSession._();
 
   /// Bottom-nav tab index the dashboard should switch to (Browse = 0,
-  /// Farmers = 1, Messages = 2, Orders = 3). The dashboard listens and
+  /// Farmers = 1, Messages = 2, Orders = 3, Profile = 4). The dashboard listens and
   /// resets it to null.
   static final ValueNotifier<int?> requestedTab = ValueNotifier<int?>(null);
+
+  /// True asks the Farmers tab to show only the saved farmers (Profile >
+  /// Saved farmers). The tab listens and resets it to false.
+  static final ValueNotifier<bool> showSavedFarmers = ValueNotifier<bool>(false);
 
   static const int browseTab = 0;
   static const int farmersTab = 1;
   static const int messagesTab = 2;
   static const int ordersTab = 3;
+  static const int profileTab = 4;
 
   /// Number of bottom-nav tabs.
-  static const int tabCount = 4;
+  static const int tabCount = 5;
 
   /// Pops back to the dashboard and shows [tab].
   static void showDashboardTab(BuildContext context, int tab) {
@@ -80,10 +89,16 @@ class BuyerSession {
       BuyerMessagesController.instance.reset();
       // Saved farmers and watched crops stay stored under this account's id.
       SavedFarmers.instance.reset();
+      SavedListings.instance.reset();
+      CropWatchlist.instance.reset();
+      FarmerAutoReply.reset();
+      CropService.hiddenFarmerIds = null;
+      CropService.knownFarmerNames = null;
       HarvestAlerts.instance.reset();
       // Listings remembered for this account's orders.
       SeenListings.clear();
       requestedTab.value = null;
+      showSavedFarmers.value = false;
       _loggingOut = false;
     }
 
@@ -161,10 +176,13 @@ class BuyerSession {
       final v = user[key];
       if (v is String && v.trim().isNotEmpty) return v.trim();
     }
-    final business = user['business'];
-    if (business is Map) {
-      final v = business['business_name'] ?? business['name'];
-      if (v is String && v.trim().isNotEmpty) return v.trim();
+    // GET /api/businesses/me/ sends it as organization.business_name.
+    for (final key in const ['organization', 'business']) {
+      final business = user[key];
+      if (business is Map) {
+        final v = business['business_name'] ?? business['name'];
+        if (v is String && v.trim().isNotEmpty) return v.trim();
+      }
     }
     final first = user['first_name'], last = user['last_name'];
     final joined = '${first is String ? first : ''} ${last is String ? last : ''}'.trim();

@@ -10,6 +10,7 @@ import 'buyer_session.dart';
 import 'crop_details_screen.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
+import '../../localization/app_phrases.dart';
 
 // "Buy again": order the same listing as an earlier order, with the same kg.
 
@@ -101,7 +102,7 @@ Future<List<CropData>?> reloadListingsWithProgress(
             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
           ),
           const SizedBox(width: 12),
-          Expanded(child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis)),
+          Expanded(child: TrText(text, maxLines: 2, overflow: TextOverflow.ellipsis)),
         ],
       ),
     ),
@@ -148,7 +149,7 @@ void _showMessage(
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: Text(message),
+        content: TrText(message),
         backgroundColor: error ? Colors.red[700] : null,
         duration: const Duration(seconds: 6),
         // A SnackBar with an action would otherwise stay until it is closed.
@@ -254,12 +255,12 @@ Future<void> _buyAgain(BuildContext context, BuyerOrder order) async {
 String _unavailableText(CropData crop) {
   final name = listingDisplayName(crop);
   switch (CartProvider.unavailableLabel(crop)) {
+    case 'Fully reserved':
+      return '$name is fully reserved right now.';
     case 'Sold out':
       return '$name is sold out right now.';
     case 'Stock not set':
       return 'The farmer hasn\'t set the available stock for $name yet.';
-    case 'No harvest date':
-      return '$name has no estimated harvest date set yet, so it can\'t be ordered.';
     default:
       return '$name can\'t be ordered right now.';
   }
@@ -299,12 +300,12 @@ class BuyAgainButton extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2, color: BuyerColors.orange),
                 )
               : const Icon(Icons.replay, size: 18),
-          label: Text(busy ? 'Checking…' : 'Buy again', textAlign: TextAlign.center),
+          label: TrText(busy ? 'Checking…' : 'Buy again', textAlign: TextAlign.center),
           style: OutlinedButton.styleFrom(
             foregroundColor: BuyerColors.orange,
             side: const BorderSide(color: BuyerColors.orange),
             minimumSize: const Size(0, 48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             textStyle: const TextStyle(fontWeight: FontWeight.bold),
           ),
         );

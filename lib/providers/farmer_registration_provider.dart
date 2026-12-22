@@ -32,6 +32,7 @@ class FarmerRegistrationProvider with ChangeNotifier {
     String? firstName,
     String? middleName,
     String? lastName,
+    String? dateOfBirth,
     String? country,
     String? region,
     String? regionCode,
@@ -48,6 +49,7 @@ class FarmerRegistrationProvider with ChangeNotifier {
     if (firstName != null) _model.firstName = firstName;
     if (middleName != null) _model.middleName = middleName;
     if (lastName != null) _model.lastName = lastName;
+    if (dateOfBirth != null) _model.dateOfBirth = dateOfBirth;
     if (country != null) _model.userCountry = country;
     if (region != null) _model.userRegion = region;
     if (regionCode != null) _model.userRegionCode = regionCode;

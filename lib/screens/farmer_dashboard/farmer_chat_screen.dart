@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../models/conversation_models.dart';
 import '../../services/auth_service.dart';
 import '../../services/conversation_service.dart';
+import '../../widgets/chat/chat_widgets.dart';
 import '../../widgets/chat/conversation_view.dart';
 import 'farmer_messages_screen.dart';
+import 'farmer_orders_tab.dart' show FarmerOrdersController;
+import '../../models/farmer_order_model.dart';
+import '../../localization/app_phrases.dart';
 
 /// A farmer's chat with one buyer, opened from an order or from the
 /// Messages inbox. The chat itself is the shared [ConversationView]: it
@@ -87,6 +92,14 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
     return (id == null || id.isEmpty) ? null : id;
   }
 
+  /// The farmer's name as buyers see it in the auto-reply.
+  String get _myName {
+    final user = AuthService.currentUserData ?? const <String, dynamic>{};
+    final full = (user['full_name'] ?? user['name'] ?? '').toString().trim();
+    if (full.isNotEmpty) return full;
+    return '${user['first_name'] ?? ''} ${user['last_name'] ?? ''}'.trim();
+  }
+
   @override
   Widget build(BuildContext context) {
     final conversation = _conversation;
@@ -98,7 +111,13 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
         palette: farmerChatPalette,
         inbox: _inbox,
         otherWord: 'buyer',
-        emptyHint: 'No messages yet with ${conversation.participant.name}. Send a message to start the conversation.',
+        // Shows the auto-replies the buyer saw while the farmer was away.
+        showSentAutoReplies: true,
+        farmerName: _myName,
+        emptyHint: context.trf(
+          'No messages yet with {name}. Send a message to start the conversation.',
+          {'name': conversation.participant.name},
+        ),
         headerBuilder: (context, conversation) => _ChatHeader(conversation: conversation),
       );
     }
@@ -106,12 +125,12 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
     // Still opening the chat, or it couldn't be opened.
     final error = _error;
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.text,
         elevation: 0.5,
-        title: Text(widget.recipientName, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: TrText(widget.recipientName, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       body: error == null
           ? const Center(child: CircularProgressIndicator(color: primaryGreen))
@@ -124,17 +143,18 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
                     Icon(error.needsLogin ? Icons.lock_outline : Icons.chat_bubble_outline,
                         size: 56, color: Colors.grey.shade400),
                     const SizedBox(height: 12),
-                    Text(
-                      error.recipientUnavailable ? '${widget.recipientName} can\'t receive messages right now.' : error.message,
+                    TrText(
+                      error.recipientUnavailable ? '{name} can\'t receive messages right now.' : error.message,
+                      values: {'name': widget.recipientName},
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey.shade700, height: 1.4),
+                      style: TextStyle(color: AppColors.ink(Colors.grey.shade700), height: 1.4),
                     ),
                     if (!error.needsLogin && !error.recipientUnavailable) ...[
                       const SizedBox(height: 16),
                       OutlinedButton.icon(
                         onPressed: _start,
                         icon: const Icon(Icons.refresh),
-                        label: const Text('Retry'),
+                        label: const TrText('Retry'),
                         style: OutlinedButton.styleFrom(foregroundColor: primaryGreen),
                       ),
                     ],
@@ -152,32 +172,56 @@ class _ChatHeader extends StatelessWidget {
 
   const _ChatHeader({required this.conversation});
 
+  /// The buyer's or logistics company's profile: their record and the
+  /// orders with this farmer, from the orders already loaded.
+  static void _showProfile(BuildContext context, ChatParticipant participant) {
+    final id = participant.userId;
+    final all = FarmerOrdersController.latest?.orders ?? const <FarmerOrderModel>[];
+    final isLogistics = ChatRoleStyle.of(participant) == ChatRoleStyle.logistics;
+    final mine = [
+      for (final o in all)
+        if (id != null && (isLogistics ? o.moverUserId == id : o.buyerId == id)) o,
+    ];
+    final withRecord = mine.where((o) => o.buyerStrikes != null || o.buyerCompletedOrders != null);
+    final record = withRecord.isEmpty ? null : withRecord.first;
+    showChatProfileSheet(
+      context,
+      participant: participant,
+      facts: [
+        if (record != null)
+          context.trf('Buyer record: {completed} completed orders • {strikes} strikes', {
+            'completed': record.buyerCompletedOrders ?? 0,
+            'strikes': record.buyerStrikes ?? 0,
+          }),
+      ],
+      orders: [
+        for (final o in mine)
+          ChatProfileOrder(
+            '${context.tr('Order')} #${o.orderId} • ${o.cropName}',
+            o.statusLabel,
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final participant = conversation.participant;
     return Row(
       children: [
-        FarmerChatAvatar(name: participant.name, size: 40),
+        ChatRoleAvatar(participant: participant, size: 40),
         const SizedBox(width: 10),
         Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                participant.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
-              ),
-              Text(
-                participant.verified && !participant.isMock
-                    ? '${participant.roleLabel} · Verified'
-                    : participant.roleLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-              ),
+          child: ChatParticipantTitle(
+            participant: participant,
+            linkColor: const Color(0xFF2E7D32),
+            onViewProfile: () => _showProfile(context, participant),
+            badges: [
+              if (participant.verified && !participant.isMock)
+                Tooltip(
+                  message: context.tr('Verified by FTH'),
+                  child: const Icon(Icons.verified, size: 16, color: Color(0xFF2E7D32)),
+                ),
             ],
           ),
         ),

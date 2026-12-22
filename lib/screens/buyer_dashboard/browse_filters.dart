@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../providers/cart_provider.dart';
 import '../../services/crop_service.dart';
 import '../../utils/crop_status.dart';
 import '../../utils/number_input.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
+import '../../localization/app_phrases.dart';
+import '../../widgets/order_filter_chip.dart';
 
-/// Which listings the Browse chips show: all, On sale or Pre-order (see
-/// [SaleStatusResolver]).
-enum SaleFilter { all, onSale, preOrder }
+/// Which listings the Browse chips show (harvest window): all, On sale
+/// (ready now), Pre-orders harvesting within the next 7 days, or all
+/// Pre-orders (upcoming). See [SaleStatusResolver].
+enum SaleFilter { all, onSale, thisWeek, preOrder }
 
 extension SaleFilterLabel on SaleFilter {
   String get label {
@@ -17,6 +21,8 @@ extension SaleFilterLabel on SaleFilter {
         return 'All';
       case SaleFilter.onSale:
         return SaleStatusResolver.label(SaleStatus.onSale);
+      case SaleFilter.thisWeek:
+        return 'Harvesting this week';
       case SaleFilter.preOrder:
         return SaleStatusResolver.label(SaleStatus.preOrder);
     }
@@ -100,6 +106,11 @@ class BrowseFilters {
     this.minPrice,
     this.maxPrice,
     this.inStockOnly = false,
+    this.minKg,
+    this.category,
+    this.freshOnly = false,
+    this.harvestFrom,
+    this.harvestTo,
   });
 
   final SaleFilter sale;
@@ -109,6 +120,21 @@ class BrowseFilters {
   final double? minPrice;
   final double? maxPrice;
   final bool inStockOnly;
+
+  /// Minimum orderable volume in kg, or null for any.
+  final double? minKg;
+
+  /// A Produce Category key (`fruit`, `vegetable`, …; the server's
+  /// `category` filter, capstone tickets 06 and 25), or null for all.
+  final String? category;
+
+  /// Only harvests whose Freshness is `fresh` (an estimate).
+  final bool freshOnly;
+
+  /// Pre-orders whose harvesting window overlaps these days (the server's
+  /// `harvest_from` / `harvest_to`); listings with stock are left out.
+  final DateTime? harvestFrom;
+  final DateTime? harvestTo;
 
   /// Nothing is filtered and the server order is kept.
   bool get isDefault => sale == SaleFilter.all && activeCount == 0;
@@ -122,6 +148,10 @@ class BrowseFilters {
     if (province != null || city != null) count++;
     if (minPrice != null || maxPrice != null) count++;
     if (inStockOnly) count++;
+    if (minKg != null) count++;
+    if (category != null) count++;
+    if (freshOnly) count++;
+    if (harvestFrom != null || harvestTo != null) count++;
     return count;
   }
 
@@ -136,6 +166,11 @@ class BrowseFilters {
     Object? minPrice = _keep,
     Object? maxPrice = _keep,
     bool? inStockOnly,
+    Object? minKg = _keep,
+    Object? category = _keep,
+    bool? freshOnly,
+    Object? harvestFrom = _keep,
+    Object? harvestTo = _keep,
   }) {
     return BrowseFilters(
       sale: sale ?? this.sale,
@@ -145,6 +180,11 @@ class BrowseFilters {
       minPrice: identical(minPrice, _keep) ? this.minPrice : (minPrice as num?)?.toDouble(),
       maxPrice: identical(maxPrice, _keep) ? this.maxPrice : (maxPrice as num?)?.toDouble(),
       inStockOnly: inStockOnly ?? this.inStockOnly,
+      minKg: identical(minKg, _keep) ? this.minKg : (minKg as num?)?.toDouble(),
+      category: identical(category, _keep) ? this.category : category as String?,
+      freshOnly: freshOnly ?? this.freshOnly,
+      harvestFrom: identical(harvestFrom, _keep) ? this.harvestFrom : harvestFrom as DateTime?,
+      harvestTo: identical(harvestTo, _keep) ? this.harvestTo : harvestTo as DateTime?,
     );
   }
 
@@ -177,6 +217,7 @@ class BrowseFilters {
       final SaleStatus status = SaleStatusResolver.of(crop, now: now);
       if (sale == SaleFilter.onSale && status != SaleStatus.onSale) return false;
       if (sale == SaleFilter.preOrder && status != SaleStatus.preOrder) return false;
+      if (sale == SaleFilter.thisWeek && !_harvestsThisWeek(crop, status, now)) return false;
     }
 
     final String? pickedProvince = province;
@@ -191,6 +232,17 @@ class BrowseFilters {
     if (maxPrice != null && crop.price > maxPrice!) return false;
 
     if (inStockOnly && !isOrderable(crop)) return false;
+    final double? pickedMinKg = minKg;
+    if (pickedMinKg != null && orderableKg(crop) < pickedMinKg) return false;
+    if (category != null && crop.category != category) return false;
+    if (freshOnly && crop.freshness?.level != 'fresh') return false;
+    if (harvestFrom != null || harvestTo != null) {
+      if (!crop.isPreorder || !crop.hasHarvestDate) return false;
+      final start = DateUtils.dateOnly(crop.harvestDate);
+      final end = DateUtils.dateOnly(crop.harvestEndDate ?? crop.harvestDate);
+      if (harvestFrom != null && end.isBefore(harvestFrom!)) return false;
+      if (harvestTo != null && start.isAfter(harvestTo!)) return false;
+    }
     return true;
   }
 
@@ -227,6 +279,16 @@ class BrowseFilters {
     list.sort(compare);
   }
 
+  /// A Pre-order whose expected harvest is today or within the next 7 days.
+  static bool _harvestsThisWeek(CropData crop, SaleStatus status, DateTime? now) {
+    if (status != SaleStatus.preOrder) return false;
+    final DateTime? harvest = SaleStatusResolver.expectedHarvest(crop, now: now);
+    if (harvest == null) return false;
+    final DateTime today = DateUtils.dateOnly(now ?? DateTime.now());
+    final int days = DateUtils.dateOnly(harvest).difference(today).inDays;
+    return days >= 0 && days <= 7;
+  }
+
   /// 0 for On sale, 1 for Pre-order (for the "Soonest harvest" sort).
   static int _saleRank(CropData crop, DateTime? now) =>
       SaleStatusResolver.of(crop, now: now) == SaleStatus.onSale ? 0 : 1;
@@ -240,10 +302,15 @@ class BrowseFilters {
       other.city == city &&
       other.minPrice == minPrice &&
       other.maxPrice == maxPrice &&
-      other.inStockOnly == inStockOnly;
+      other.inStockOnly == inStockOnly &&
+      other.minKg == minKg &&
+      other.category == category &&
+      other.freshOnly == freshOnly &&
+      other.harvestFrom == harvestFrom &&
+      other.harvestTo == harvestTo;
 
   @override
-  int get hashCode => Object.hash(sale, sort, province, city, minPrice, maxPrice, inStockOnly);
+  int get hashCode => Object.hash(sale, sort, province, city, minPrice, maxPrice, inStockOnly, minKg, category, freshOnly, harvestFrom, harvestTo);
 }
 
 /// Marker for "argument not given" in [BrowseFilters.copyWith].
@@ -290,30 +357,8 @@ class BestPriceBadge extends StatelessWidget {
   const BestPriceBadge({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: BuyerColors.verified,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.local_offer, size: 12, color: Colors.white),
-          SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              'Best price',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const CropTag(icon: Icons.local_offer, text: 'Best price', background: BuyerColors.verified);
 }
 
 /// Chip row under the search box: All / On sale / Pre-order (with counts)
@@ -345,7 +390,7 @@ class BrowseControls extends StatelessWidget {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
       ),
       child: Row(
@@ -359,7 +404,7 @@ class BrowseControls extends StatelessWidget {
                   for (final SaleFilter bucket in SaleFilter.values)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: _bucketChip(bucket),
+                      child: _bucketChip(context, bucket),
                     ),
                 ],
               ),
@@ -377,36 +422,19 @@ class BrowseControls extends StatelessWidget {
     );
   }
 
-  Widget _bucketChip(SaleFilter bucket) {
+  Widget _bucketChip(BuildContext context, SaleFilter bucket) {
     final bool selected = filters.sale == bucket;
     final String label =
         enabled ? '${bucket.label} (${filters.countFor(bucket, listings, query: query)})' : bucket.label;
-    return ChoiceChip(
-      label: Text(label, maxLines: 1),
+    return OrderFilterChip(
+      label: context.tr(label),
       selected: selected,
-      onSelected: enabled ? (_) => onChanged(filters.copyWith(sale: bucket)) : null,
-      avatar: _bucketIcon(bucket, selected),
-      selectedColor: BuyerColors.orange,
-      backgroundColor: Colors.grey[100],
-      showCheckmark: false,
-      labelStyle: TextStyle(
-        color: selected ? Colors.white : Colors.black87,
-        fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-        fontSize: 12,
-      ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      onSelected: () {
+        if (enabled) onChanged(filters.copyWith(sale: bucket));
+      },
+      color: BuyerColors.dark,
+      light: BuyerColors.cream,
     );
-  }
-
-  Widget? _bucketIcon(SaleFilter bucket, bool selected) {
-    // The same icons as the On sale / Pre-order badges on the cards.
-    final IconData? icon = switch (bucket) {
-      SaleFilter.all => null,
-      SaleFilter.onSale => Icons.check_circle,
-      SaleFilter.preOrder => Icons.schedule,
-    };
-    if (icon == null) return null;
-    return Icon(icon, size: 16, color: selected ? Colors.white : BuyerColors.orange);
   }
 
   Future<void> _openSheet(BuildContext context) async {
@@ -439,7 +467,7 @@ class _FiltersButton extends StatelessWidget {
           side: BorderSide(color: active ? BuyerColors.orange : Colors.grey[300]!),
           padding: EdgeInsets.symmetric(horizontal: largeText ? 8 : 12, vertical: 8),
           minimumSize: const Size(0, 36),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape: const StadiumBorder(),
         ),
         child: _content(active, largeText),
       ),
@@ -453,7 +481,7 @@ class _FiltersButton extends StatelessWidget {
         const Icon(Icons.tune, size: 18),
         if (!largeText) ...[
           const SizedBox(width: 6),
-          const Text('Filters', maxLines: 1, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const TrText('Filters', maxLines: 1, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         ],
         if (active) ...[
           const SizedBox(width: 6),
@@ -461,9 +489,9 @@ class _FiltersButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
             decoration: BoxDecoration(
               color: BuyerColors.orange,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(20),
             ),
-            child: Text(
+            child: TrText(
               '$activeCount',
               style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
             ),
@@ -486,9 +514,9 @@ Future<BrowseFilters?> showBrowseFilterSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (BuildContext sheetContext) => DraggableScrollableSheet(
       expand: false,
@@ -528,14 +556,30 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
       TextEditingController(text: _plainPrice(widget.current.minPrice));
   late final TextEditingController _maxController =
       TextEditingController(text: _plainPrice(widget.current.maxPrice));
+  late final TextEditingController _minKgController =
+      TextEditingController(text: _plainPrice(widget.current.minKg));
 
   /// Bumped on Reset so the dropdowns rebuild with their new values.
   int _resetCount = 0;
+
+  /// Produce Categories of the listings (key -> name as Staff keep it).
+  Map<String, String> get _categories {
+    // Staff's list when loaded (names as Staff keep them), else the
+    // categories the listings carry.
+    final out = <String, String>{...CropService.produceCategories};
+    for (final c in widget.listings) {
+      final key = c.category;
+      if (key != null) out[key] = c.categoryName ?? key;
+    }
+    final keys = out.keys.toList()..sort((a, b) => out[a]!.compareTo(out[b]!));
+    return {for (final k in keys) k: out[k]!};
+  }
 
   @override
   void dispose() {
     _minController.dispose();
     _maxController.dispose();
+    _minKgController.dispose();
     super.dispose();
   }
 
@@ -560,6 +604,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
       _draft = BrowseFilters(sale: _draft.sale);
       _minController.clear();
       _maxController.clear();
+      _minKgController.clear();
       _resetCount++;
     });
   }
@@ -582,19 +627,93 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
               const _SectionTitle('Sort by'),
               _buildSort(),
               const Divider(height: 24),
+              if (_categories.isNotEmpty) ...[
+                const _SectionTitle('Category'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const TrText('All'),
+                        selected: _draft.category == null,
+                        selectedColor: BuyerColors.cream,
+                        onSelected: (_) => setState(() => _draft = _draft.copyWith(category: null)),
+                      ),
+                      for (final c in _categories.entries)
+                        ChoiceChip(
+                          label: TrText(c.value),
+                          selected: _draft.category == c.key,
+                          selectedColor: BuyerColors.cream,
+                          onSelected: (_) => setState(() => _draft = _draft.copyWith(category: c.key)),
+                        ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 24),
+              ],
               const _SectionTitle('Location'),
               _buildLocation(),
               const Divider(height: 24),
               const _SectionTitle('Price per kg'),
               _buildPrice(),
               const Divider(height: 24),
+              const _SectionTitle('Minimum available volume (kg)'),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: _priceField(
+                  controller: _minKgController,
+                  hint: 'e.g. 500',
+                  prefixText: null,
+                  suffixText: 'kg',
+                  onChanged: (String text) => setState(() {
+                    final double? kg = DecimalInput.parse(text);
+                    _draft = _draft.copyWith(minKg: (kg != null && kg > 0) ? kg : null);
+                  }),
+                ),
+              ),
+              const Divider(height: 24),
               SwitchListTile(
                 value: _draft.inStockOnly,
                 onChanged: (bool value) => setState(() => _draft = _draft.copyWith(inStockOnly: value)),
                 activeThumbColor: BuyerColors.orange,
                 activeTrackColor: BuyerColors.creamBorder,
-                title: const Text('In stock only', style: TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: const Text('Hide listings that are sold out or have no stock set.'),
+                title: const TrText('In stock only', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: const TrText('Hide listings that are sold out or have no stock set.'),
+              ),
+              ListTile(
+                title: const TrText('Pre-order harvest dates', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(_draft.harvestFrom == null
+                    ? context.tr('Any. Choose dates to see pre-orders harvested then.')
+                    : '${MaterialLocalizations.of(context).formatMediumDate(_draft.harvestFrom!)} – '
+                        '${MaterialLocalizations.of(context).formatMediumDate(_draft.harvestTo ?? _draft.harvestFrom!)}'),
+                trailing: _draft.harvestFrom == null
+                    ? const Icon(Icons.date_range, color: BuyerColors.orange)
+                    : IconButton(
+                        tooltip: context.tr('Any date'),
+                        icon: const Icon(Icons.close),
+                        onPressed: () => setState(() => _draft = _draft.copyWith(harvestFrom: null, harvestTo: null)),
+                      ),
+                onTap: () async {
+                  final now = DateUtils.dateOnly(DateTime.now());
+                  final range = await showDateRangePicker(
+                    context: context,
+                    firstDate: now,
+                    lastDate: DateTime(now.year + 1, now.month, now.day),
+                  );
+                  if (range != null) {
+                    setState(() => _draft = _draft.copyWith(harvestFrom: range.start, harvestTo: range.end));
+                  }
+                },
+              ),
+              SwitchListTile(
+                value: _draft.freshOnly,
+                onChanged: (bool value) => setState(() => _draft = _draft.copyWith(freshOnly: value)),
+                activeThumbColor: BuyerColors.orange,
+                activeTrackColor: BuyerColors.creamBorder,
+                title: const TrText('Fresh harvests only', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: const TrText('Estimated from the harvest day and shelf life, not proof of quality.'),
               ),
             ],
           ),
@@ -621,7 +740,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
           Row(
             children: [
               const Expanded(
-                child: Text(
+                child: TrText(
                   'Filter & sort',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
@@ -651,8 +770,8 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
               value: sort,
               activeColor: BuyerColors.orange,
               dense: true,
-              title: Text(sort.label, style: const TextStyle(fontSize: 14)),
-              subtitle: Text(sort.hint),
+              title: TrText(sort.label, style: const TextStyle(fontSize: 14)),
+              subtitle: TrText(sort.hint),
             ),
         ],
       ),
@@ -688,12 +807,12 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.info_outline, size: 16, color: Colors.grey[600]),
+                Icon(Icons.info_outline, size: 16, color: AppColors.ink(Colors.grey.shade600)),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text(
+                  child: TrText(
                     'Farm locations will show here once farmers share them.',
-                    style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+                    style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5),
                   ),
                 ),
               ],
@@ -758,7 +877,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
       key: ValueKey<String>('$label|${value ?? ''}|$_resetCount|${options.length}'),
       initialValue: value ?? '',
       isExpanded: true,
-      disabledHint: Text(anyLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
+      disabledHint: TrText(anyLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
       decoration: InputDecoration(
         labelText: label,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -767,12 +886,12 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
       items: [
         DropdownMenuItem<String>(
           value: '',
-          child: Text(anyLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
+          child: TrText(anyLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
         for (final String option in options)
           DropdownMenuItem<String>(
             value: option,
-            child: Text(option, maxLines: 1, overflow: TextOverflow.ellipsis),
+            child: TrText(option, maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
       ],
       onChanged: onChanged == null
@@ -800,7 +919,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
               ),
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 8),
-                child: Text('–'),
+                child: TrText('–'),
               ),
               Expanded(
                 child: _priceField(
@@ -814,7 +933,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
           ),
           if (error != null) ...[
             const SizedBox(height: 6),
-            Text(error, style: TextStyle(color: Colors.red[700], fontSize: 12.5)),
+            TrText(error, style: TextStyle(color: Colors.red[700], fontSize: 12.5)),
           ],
         ],
       ),
@@ -825,6 +944,8 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
     required TextEditingController controller,
     required String hint,
     required ValueChanged<String> onChanged,
+    String? prefixText = '₱ ',
+    String? suffixText,
   }) {
     return TextField(
       controller: controller,
@@ -833,7 +954,8 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
       onChanged: onChanged,
       decoration: InputDecoration(
         hintText: hint,
-        prefixText: '₱ ',
+        prefixText: prefixText,
+        suffixText: suffixText,
         isDense: true,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         focusedBorder: OutlineInputBorder(
@@ -852,7 +974,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         border: Border(top: BorderSide(color: Colors.grey[200]!)),
       ),
       child: Row(
@@ -865,7 +987,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
                 side: const BorderSide(color: BuyerColors.orange),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
               ),
-              child: const Text('Reset', maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: const TrText('Reset', maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
           ),
           const SizedBox(width: 12),
@@ -878,7 +1000,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
               ),
-              child: Text(
+              child: TrText(
                 showLabel,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -901,9 +1023,9 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
-      child: Text(
+      child: TrText(
         text,
-        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87),
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.text),
       ),
     );
   }
