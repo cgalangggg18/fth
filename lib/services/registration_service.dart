@@ -512,7 +512,7 @@ class RegistrationService {
         ? email.trim()
         : ((identifier != null && identifier.contains('@')) ? identifier.trim() : null);
 
-    // POST /api/verify-code/ requires exactly {phone_number, verification_code}
+    // POST /api/farmers/verify-code/ requires exactly {phone_number, verification_code}
     // and looks the code up by phone number, so the number must match the
     // format stored at registration. Registration saves "+639XXXXXXXXX"
     // (JSON path) but the multipart fallback saves "639XXXXXXXXX", and a user

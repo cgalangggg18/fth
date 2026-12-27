@@ -7,6 +7,7 @@ import 'buyer_messages.dart';
 import 'marketplace_widgets.dart';
 import '../../localization/app_phrases.dart';
 import '../../widgets/app_header.dart';
+import '../../utils/capitalize_input.dart';
 
 /// Farmers the bulk buyer blocked.
 ///
@@ -240,6 +241,8 @@ class _ReportFarmerDialogState extends State<_ReportFarmerDialog> {
               ),
             ),
             TextField(
+              inputFormatters: [CapitalizeInput.sentences],
+              textCapitalization: TextCapitalization.sentences,
               controller: _details,
               maxLines: 3,
               maxLength: 1500,
@@ -371,6 +374,7 @@ class _BlockFarmerDialogState extends State<_BlockFarmerDialog> {
             ),
             const SizedBox(height: 14),
             TextField(
+              inputFormatters: [CapitalizeInput.sentences],
               controller: _reason,
               maxLength: 300,
               minLines: 1,

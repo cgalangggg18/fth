@@ -1,5 +1,6 @@
 import 'freshness.dart';
 import '../services/ratings_service.dart' show RatingSummary;
+import 'order_action.dart';
 import 'order_history.dart';
 // Bulk buyer order models, parsed defensively: the business order JSON has
 // not been verified against the live server yet, so every field is optional
@@ -165,6 +166,9 @@ class BuyerOrder {
   /// Every status change, oldest first (v3 only).
   final List<OrderHistoryStep> history;
 
+  /// What the buyer may do now, as the server says; null on old orders.
+  final OrderActions? actions;
+
   const BuyerOrder({
     required this.id,
     required this.displayCode,
@@ -216,6 +220,7 @@ class BuyerOrder {
     this.problemSettledAt,
     this.paymentOverdueAt,
     this.history = const [],
+    this.actions,
   });
 
   /// A reported problem is waiting for Staff (paying is paused).
@@ -227,8 +232,10 @@ class BuyerOrder {
 
   bool get isV3 => version == 3;
 
-  /// Withdrawing a v3 Order is allowed while it is Proposed or Accepted.
-  bool get canWithdraw => isV3 && id != null && (status == 'proposed' || status == 'accepted');
+  /// Withdrawing a v3 Order is allowed while it is Proposed or Accepted
+  /// (the server's `actions` decide when it sent them).
+  bool get canWithdraw =>
+      isV3 && id != null && (actions?.can('withdraw') ?? (status == 'proposed' || status == 'accepted'));
 
   /// Withdrawing now records a Strike (Accepted, less than 24 hours before
   /// the start of the Pickup Date).
@@ -337,6 +344,7 @@ class BuyerOrder {
     final isV3 = _asInt(json['version']) == 3;
     final mover = _asMap(json['mover']);
     final payment = _asMap(json['payment']);
+    final actions = isV3 ? OrderActions.tryParse(json['actions']) : null;
     DateTime? when(String key) => _asText(json[key]) == null ? null : DateTime.tryParse(_asText(json[key])!)?.toLocal();
     final trip = json['trip'];
     final tripId = _asText(json['trip_id']) ??
@@ -378,22 +386,23 @@ class BuyerOrder {
       routeAttribution: _asText(json['route_attribution']),
       isPreorder: json['is_preorder'] == true,
       declineReason: _asText(json['decline_reason']),
-      withdrawFreeUntil: when('withdraw_free_until'),
-      payBy: when('pay_by'),
+      withdrawFreeUntil: actions?['withdraw']?.deadlineAt ?? when('withdraw_free_until'),
+      payBy: actions?['pay']?.deadlineAt ?? when('pay_by'),
       paymentRequestedAt: when('payment_requested_at'),
       hasArrivalPhoto: json['has_arrival_photo'] == true,
       pickedUpAt: when('picked_up_at'),
       arrivedAt: when('arrived_at'),
       moverName: _asText(mover?['name']),
       moverUserId: _asText(mover?['user_id']),
-      unchosenChoiceOpen: json['unchosen_choice_open'] == true,
-      unchosenChoiceUntil: when('unchosen_choice_until'),
+      unchosenChoiceOpen: actions?.can('unchosen_choice') ?? (json['unchosen_choice_open'] == true),
+      unchosenChoiceUntil: actions?['unchosen_choice']?.deadlineAt ?? when('unchosen_choice_until'),
       paymentStatus: _asText(payment?['status']),
       checkoutUrl: _asText(payment?['checkout_url']),
       problemKind: _asText(json['problem_kind']),
       problemSettledAt: when('problem_settled_at'),
       paymentOverdueAt: when('payment_overdue_at'),
       history: OrderHistoryStep.listFrom(json['history']),
+      actions: actions,
     );
   }
 }

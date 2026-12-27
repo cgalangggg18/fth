@@ -1,6 +1,8 @@
 import 'dart:async';
 import '../models/freshness.dart';
 import 'ratings_service.dart' show RatingSummary;
+import '../models/account_strike.dart';
+import '../models/order_action.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -115,6 +117,10 @@ class LogisticsDelivery {
   final Freshness? freshness;
   final ServerEta? eta;
 
+  /// What the company may do with it now, as the server says; null on old
+  /// orders.
+  final OrderActions? actions;
+
   const LogisticsDelivery({
     required this.orderId,
     required this.status,
@@ -131,6 +137,7 @@ class LogisticsDelivery {
     this.distanceKm,
     this.freshness,
     this.eta,
+    this.actions,
   });
 
   /// Delivered: an old order marked delivered, or a v3 Delivery that arrived
@@ -141,18 +148,23 @@ class LogisticsDelivery {
   bool get isWaiting => !isDelivered && tripId == null && status != 'picked_up';
 
   /// v3: on a trip, not picked up yet.
-  bool get canMarkPickedUp => isV3 && status == 'accepted' && tripId != null;
+  bool get canMarkPickedUp => isV3 && (actions?.can('picked_up') ?? (status == 'accepted' && tripId != null));
 
   /// v3: picked up, not arrived yet.
-  bool get canMarkArrived => isV3 && status == 'picked_up';
+  bool get canMarkArrived => isV3 && (actions?.can('arrived') ?? status == 'picked_up');
 
   /// v3: can still be given back (not picked up).
-  bool get canRelease => isV3 && status == 'accepted';
+  bool get canRelease => isV3 && (actions?.can('give_back') ?? status == 'accepted');
+
+  /// v3: until when giving it back is free, as the server says.
+  DateTime? get giveBackFreeUntil => actions?['give_back']?.deadlineAt;
 
   /// v3: giving it back now records a Strike: less than 24 hours before the
   /// start of its pickup date, i.e. from midnight (Philippine time) at the
   /// start of the day before.
   bool releaseGivesStrike({DateTime? now}) {
+    final until = giveBackFreeUntil;
+    if (until != null) return !(now ?? DateTime.now()).isBefore(until);
     final day = deliveryDate;
     if (day == null) return false;
     final cutoff = DateTime.utc(day.year, day.month, day.day - 1).subtract(const Duration(hours: 8));
@@ -183,6 +195,7 @@ class LogisticsDelivery {
       distanceKm: _asDouble(json['distance_km']),
       freshness: Freshness.tryParse(json['freshness']),
       eta: ServerEta.tryParse(json['eta']),
+      actions: v3 ? OrderActions.tryParse(json['actions']) : null,
     );
   }
 }
@@ -489,6 +502,9 @@ class OpenDelivery {
   /// This company's Vehicles it fits (null when the server didn't say).
   final List<VehicleFit>? fitsVehicles;
 
+  /// What the company may do with it now (`choose`), as the server says.
+  final OrderActions? actions;
+
   const OpenDelivery({
     required this.orderId,
     this.pickupDate,
@@ -506,6 +522,7 @@ class OpenDelivery {
     this.freshness,
     this.eta,
     this.fitsVehicles,
+    this.actions,
   });
 
   static String? _area(dynamic json) {
@@ -541,50 +558,14 @@ class OpenDelivery {
       freshness: Freshness.tryParse(json['freshness']),
       eta: ServerEta.tryParse(json['eta']),
       fitsVehicles: VehicleFit.listFrom(json['fits_vehicles']),
+      actions: OrderActions.tryParse(json['actions']),
     );
   }
 }
 
-/// One Strike against the company: `late_release` (gave a delivery back
-/// less than 24 hours before pickup) or `no_show` (didn't come to the farm).
-class MoverStrike {
-  final int id;
-  final int? orderId;
-  final String reason;
-  final String reasonLabel;
-  final String? note;
-  final DateTime? createdAt;
-
-  const MoverStrike({
-    required this.id,
-    required this.reason,
-    required this.reasonLabel,
-    this.orderId,
-    this.note,
-    this.createdAt,
-  });
-
-  static MoverStrike? tryParse(dynamic json) {
-    if (json is! Map) return null;
-    final id = _asInt(json['strike_id']);
-    if (id == null) return null;
-    final reason = _asText(json['reason']) ?? '';
-    final created = _asText(json['created_at']);
-    return MoverStrike(
-      id: id,
-      orderId: _asInt(json['order_id']),
-      reason: reason,
-      reasonLabel: _asText(json['reason_label']) ??
-          switch (reason) {
-            'late_release' => 'Gave a delivery back less than 24 hours before pickup',
-            'no_show' => 'Did not show up at the Farm',
-            _ => 'Strike',
-          },
-      note: _asText(json['note']),
-      createdAt: created == null ? null : DateTime.tryParse(created)?.toLocal(),
-    );
-  }
-}
+/// One Strike against the company: `late_release` (gave a delivery back less
+/// than 24 hours before pickup) or `no_show`.
+typedef MoverStrike = AccountStrike;
 
 /// The answer of one request: [data] when it worked, else [message].
 class LogisticsResult<T> {
@@ -597,12 +578,16 @@ class LogisticsResult<T> {
   /// Field name -> server message, for forms.
   final Map<String, String> fieldErrors;
 
+  /// The server's short name for the error ("over_weight"), when it sent one.
+  final String? code;
+
   const LogisticsResult.ok(this.data)
       : message = '',
+        code = null,
         authExpired = false,
         fieldErrors = const {};
 
-  const LogisticsResult.failed(this.message, {this.authExpired = false, this.fieldErrors = const {}}) : data = null;
+  const LogisticsResult.failed(this.message, {this.authExpired = false, this.fieldErrors = const {}, this.code}) : data = null;
 
   bool get success => message.isEmpty;
 }
@@ -674,12 +659,13 @@ class LogisticsService {
     if (decoded is Map) {
       decoded.forEach((key, value) {
         final text = value is List ? value.join(' ') : (value is String ? value : null);
-        if (text != null && text.trim().isNotEmpty && key != 'detail') fieldErrors[key.toString()] = text.trim();
+        if (text != null && text.trim().isNotEmpty && key != 'detail' && key != 'code') fieldErrors[key.toString()] = text.trim();
       });
     }
     return LogisticsResult.failed(
       BuyerOrderService.serverMessage(decoded, code, fallback: 'Couldn\'t $what (HTTP $code).'),
       fieldErrors: fieldErrors,
+      code: BuyerOrderService.serverCode(decoded),
     );
   }
 
@@ -897,6 +883,14 @@ class LogisticsService {
     return LogisticsResult.ok(_list(rows, MoverStrike.tryParse));
   }
 
+  /// POST strikes/{id}/review/: asks Staff to look at a Strike again (once,
+  /// within 30 days of it).
+  Future<LogisticsResult<bool>> askStrikeReview(int strikeId, String reason) async {
+    final r = await _send('POST', 'strikes/$strikeId/review/', body: {'reason': reason}, what: 'ask for a review');
+    if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+    return const LogisticsResult.ok(true);
+  }
+
   Future<LogisticsResult<List<LogisticsDriver>>> fetchDrivers() async {
     final r = await _send('GET', 'drivers/', what: 'load your drivers');
     if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
@@ -1062,17 +1056,25 @@ class LogisticsService {
   }
 
   static String _friendlyTripError(LogisticsResult<dynamic> r) {
+    // The server's `code` first; the words are for answers without one
+    // (`carrier_busy` is the same code for the driver and the vehicle).
     final text = r.message;
     if (text.contains('Driver has an active trip')) {
       return 'This driver is already on a planned or ongoing trip. Choose another driver.';
     }
-    if (text.contains('active trip')) {
+    if (r.code == 'carrier_busy' || text.contains('active trip')) {
       return 'This vehicle already has a planned or ongoing trip. Choose another vehicle or finish that trip first.';
     }
-    if (text.contains('exceed vehicle weight capacity') || text.contains('exceed the vehicle')) {
+    if (r.code == 'over_weight' || text.contains('exceed vehicle weight capacity') || text.contains('exceed the vehicle')) {
       return 'These orders are heavier than the vehicle can carry. Choose a bigger vehicle or fewer orders.';
     }
-    if (text.contains('not available to this company') || text.contains('not picked up or on a Trip')) {
+    if (r.code == 'already_on_trip') {
+      return 'One of these orders is already on a trip. Pull down to refresh and try again.';
+    }
+    if (r.code == 'carrier_not_yours') {
+      return 'That driver or vehicle was removed. Choose another one.';
+    }
+    if (r.code == 'not_your_delivery' || text.contains('not available to this company') || text.contains('not picked up or on a Trip')) {
       return 'Some of these orders can\'t go on a trip anymore (cancelled, already on a trip, or delivered). '
           'Pull down to refresh and try again.';
     }

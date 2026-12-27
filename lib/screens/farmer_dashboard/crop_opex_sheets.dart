@@ -81,7 +81,7 @@ Future<bool> showEditCropExpenseSheet(
   return showEditExpenseSheet(
     context,
     expense: expense,
-    cropName: crop == null ? null : '${crop.emoji} ${crop.name}',
+    cropName: crop == null ? null : context.cropName('${crop.emoji} ${crop.name}'),
     save: (draft) => controller.updateExpense(cropId, expense, draft),
   );
 }

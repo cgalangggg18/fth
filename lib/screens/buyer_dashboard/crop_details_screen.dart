@@ -253,7 +253,7 @@ class _Header extends StatelessWidget {
                 children: [
                   // Crop type as the title ("Onion"), the farmer's listing
                   // title as the description ("White").
-                  TrText(crop.buyerTitle, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, height: 1.15)),
+                  Text(context.cropName(crop.buyerTitle), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, height: 1.15)),
                   if (description != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),

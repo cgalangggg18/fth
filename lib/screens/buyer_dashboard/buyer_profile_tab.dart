@@ -28,6 +28,7 @@ import 'buyer_session.dart';
 import 'buyer_spend_summary_screen.dart';
 import 'marketplace_widgets.dart';
 import '../../localization/app_phrases.dart';
+import '../../utils/capitalize_input.dart';
 
 // The bulk buyer's Profile tab: who is logged in (business and contact
 // person), a few numbers about their buying, shortcuts to everything they
@@ -1050,6 +1051,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
       error: _message,
       children: [
         TextField(
+          inputFormatters: [CapitalizeInput.words],
           controller: _first,
           enabled: !_saving,
           textCapitalization: TextCapitalization.words,
@@ -1058,6 +1060,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
         ),
         const SizedBox(height: 12),
         TextField(
+          inputFormatters: [CapitalizeInput.words],
           controller: _middle,
           enabled: !_saving,
           textCapitalization: TextCapitalization.words,
@@ -1066,6 +1069,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
         ),
         const SizedBox(height: 12),
         TextField(
+          inputFormatters: [CapitalizeInput.words],
           controller: _last,
           enabled: !_saving,
           textCapitalization: TextCapitalization.words,

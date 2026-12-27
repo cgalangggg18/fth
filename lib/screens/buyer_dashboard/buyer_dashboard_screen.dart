@@ -614,8 +614,8 @@ class CropCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Crop type ("Onion"), then the farmer's listing title ("White").
-                  TrText(
-                    crop.buyerTitle,
+                  Text(
+                    context.cropName(crop.buyerTitle),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

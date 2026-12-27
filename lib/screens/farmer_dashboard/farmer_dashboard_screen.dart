@@ -25,6 +25,7 @@ import '../../widgets/icon_label_tile.dart';
 import '../../widgets/notification_bell_button.dart';
 import '../language_selection_screen.dart';
 import 'crop_opex_sheets.dart';
+import 'crops_calendar_screen.dart';
 import 'crops_tab.dart';
 import 'farm_form_sheet.dart';
 import '../../widgets/drop_section.dart' show keepDropdownInView;
@@ -105,6 +106,15 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   final Set<String> _calendarsInFlight = {};
   DateTime? _calendarsFetchedAt;
 
+  /// The tabs as last built. A tab is built when first opened, and a hidden
+  /// one isn't rebuilt on every refresh: it is brought up to date when shown.
+  final Map<int, Widget> _tabs = {};
+
+  /// Coming back to the app within this time reloads only listings and
+  /// orders, not the profile, farms and payouts too.
+  static const Duration _fullRefreshEvery = Duration(minutes: 5);
+  DateTime? _lastFullRefresh;
+
   Timer? _autoRefreshTimer;
   Future<void>? _refreshInFlight;
   bool _isLoggingOut = false;
@@ -155,7 +165,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_isLoggingOut) return;
     if (state == AppLifecycleState.resumed) {
-      _refreshAll(full: true);
+      final last = _lastFullRefresh;
+      _refreshAll(full: last == null || DateTime.now().difference(last) > _fullRefreshEvery);
       _startAutoRefresh();
     } else if (state == AppLifecycleState.paused) {
       // Don't poll the server while the app is in the background.
@@ -204,6 +215,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   }
 
   Future<void> _doRefresh(bool full) async {
+    if (full) _lastFullRefresh = DateTime.now();
     // Keeps the unread badge on the Messages icon current; never throws. Not
     // awaited, so a slow chat server can't hold up the refresh spinner.
     unawaited(FarmerMessagesController.instance.refresh());
@@ -229,11 +241,10 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   }
 
   Future<void> _loadListings() async {
-    if (mounted) {
-      setState(() {
-        _isLoadingListings = true;
-        _listingsError = null;
-      });
+    _isLoadingListings = true;
+    // A quiet refresh changes nothing on screen until its answer comes.
+    if (mounted && (_farmerListings.isEmpty || _listingsError != null)) {
+      setState(() => _listingsError = null);
     }
 
     // Keep as many listings as are already shown when refreshing.
@@ -250,10 +261,16 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         _listingsLoadedOnce = true;
         final ids = _farmerListings.map((l) => l.listingId).toSet();
         _calendars.removeWhere((id, _) => !ids.contains(id));
+        _useListCalendars(_farmerListings);
       }
     });
-    if (result.error == null) _shareListings();
-    _pushListingAlerts();
+    if (result.error == null) {
+      _shareListings();
+      // The list carries the calendars, so harvest alerts are current too.
+      _pushHarvestAlerts();
+    } else {
+      _pushListingAlerts();
+    }
     // Orders that arrived before the listings are checked for alerts now,
     // with the farmer's crop names (nothing happens if they already were).
     _onOrdersChanged();
@@ -263,7 +280,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   /// an edit made anywhere shows up everywhere right away.
   void _shareListings() {
     // Crops tab, Expenses screen and sales report (names, price, visibility).
-    OpexService.instance.syncListings(_farmerListings);
+    OpexService.instance.syncListings(_farmerListings, complete: !_hasMoreListings);
     // Orders name a typed crop by its type ("Other"); use the farmer's name.
     _orders.useListingNames(_farmerListings);
   }
@@ -291,6 +308,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           ...result.page.results.where((l) => !known.contains(l.listingId)),
         ];
         _hasMoreListings = result.page.next != null;
+        _useListCalendars(result.page.results);
       }
     });
 
@@ -305,13 +323,22 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
 
   // --- Crop calendars (Upcoming harvests, harvest alerts, missing dates) ---
 
+  /// The listing list carries each crop's calendar: keep those, so only a
+  /// listing without one is asked for on its own.
+  void _useListCalendars(List<FarmerListingModel> listings) {
+    for (final l in listings) {
+      final calendar = l.calendar;
+      if (calendar != null) _calendars[l.listingId] = calendar;
+    }
+  }
+
   /// Fetches calendars for up to [_calendarCap] listings shown on Home, in
   /// parallel. Without [force] only listings with no calendar yet are
   /// fetched. Failures are ignored: those listings just have no dates shown.
   Future<void> _loadCalendars({bool force = false}) async {
     if (!mounted || !_listingsLoadedOnce || _isLoggingOut) return;
     final targets = _homeListings
-        .where((l) => l.listingId.isNotEmpty && !_calendarsInFlight.contains(l.listingId))
+        .where((l) => l.calendar == null && l.listingId.isNotEmpty && !_calendarsInFlight.contains(l.listingId))
         .where((l) => force || !_calendars.containsKey(l.listingId))
         .take(_calendarCap)
         .map((l) => l.listingId)
@@ -453,6 +480,31 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     _openListingSheet(listing);
   }
 
+  /// The Orders tab, with the order itself open when there is only one.
+  void _openOrders(List<FarmerOrderModel> orders) {
+    final only = orders.length == 1 ? orders.first : null;
+    _selectTab(_tabOrders);
+    if (only != null) showFarmerOrderDetailSheet(context, only, estimate: _orders.deliveryEstimateFor(only));
+  }
+
+  /// A crop opened from the Crops tab or the calendar of all crops.
+  Future<void> _openCropFromList(FarmerListingModel listing, CropSection section) async {
+    await _openListingSheet(listing, section: section);
+    // Its expenses or price may have changed in the sheet: reload that crop
+    // only. New stock, price and dates come with the listings.
+    if (mounted) unawaited(_cropOpex.retryCrop(listing.listingId));
+  }
+
+  void _openCalendar() {
+    _cropOpex.ensureLoaded();
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => CropsCalendarScreen(controller: _cropOpex, onOpenListing: _openCropFromList),
+      ),
+    );
+  }
+
   // --- Navigation & actions --------------------------------------------------
 
   void _selectTab(int index) {
@@ -549,14 +601,15 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       ),
     );
     if (!mounted) return;
-    // Harvest dates may have been set in the sheet.
-    _refreshCalendar(item.listingId);
+    // Harvest dates may have been set in the sheet. Saving them reloads the
+    // list, which carries the calendar; ask only when it didn't.
+    if (item.calendar == null) _refreshCalendar(item.listingId);
   }
 
   Future<void> _restock(FarmerListingModel listing) async {
     final saved = await showRestockDialog(context, listing);
     if (!saved || !mounted) return;
-    _showSnack('Stock updated for ${listing.title}.');
+    _showSnack(context.trf('Stock updated for {crop}.', {'crop': context.cropName(listing.title)}));
     await _loadListings();
   }
 
@@ -564,7 +617,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     final result = await FarmerService().updateListingWithMessage(listing.listingId, isActive: true);
     if (!mounted) return;
     if (result.success) {
-      _showSnack('${listing.title} is now visible to buyers.');
+      _showSnack(context.trf('{crop} is now visible to buyers.', {'crop': context.cropName(listing.title)}));
       await _loadListings();
     } else {
       _showSnack(
@@ -684,7 +737,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         values: {'n': toAnswer.length},
         subtitle: 'Accept or decline. An order nobody answers is cancelled after a while.',
         actionLabel: 'Answer',
-        onAction: () async => _selectTab(_tabOrders),
+        onAction: () async => _openOrders(toAnswer),
       ));
     }
 
@@ -699,7 +752,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         values: {'n': toMark.length},
         subtitle: 'Mark when you set off and when it arrives at the buyer.',
         actionLabel: 'Open',
-        onAction: () async => _selectTab(_tabOrders),
+        onAction: () async => _openOrders(toMark),
       ));
     }
 
@@ -731,13 +784,13 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         title: newOrders.length == 1 ? '1 new order' : '${newOrders.length} new orders',
         subtitle: newOrders.length == 1
             ? [
-                first.cropName,
+                context.cropName(first.cropName),
                 if (first.quantityKg != null) '${_kg.format(first.quantityKg)} kg',
                 if (buyer != null) 'from $buyer',
               ].join(' • ')
             : 'Buyers reserved your produce since you last checked.',
         actionLabel: 'View',
-        onAction: () async => _selectTab(_tabOrders),
+        onAction: () async => _openOrders(newOrders),
       ));
     }
 
@@ -747,7 +800,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         key: 'restock_${l.listingId}',
         icon: Icons.remove_shopping_cart_outlined,
         color: Colors.red.shade600,
-        title: 'Sold out: ${l.title}',
+        title: 'Sold out: {crop}',
+        values: {'crop': context.cropName(l.title)},
         subtitle: 'Buyers can\'t order it until you add stock.',
         actionLabel: 'Restock',
         onAction: () => _restock(l),
@@ -761,7 +815,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         key: 'low_${l.listingId}',
         icon: Icons.inventory_2_outlined,
         color: Colors.amber.shade800,
-        title: 'Low stock: ${l.title}',
+        title: 'Low stock: {crop}',
+        values: {'crop': context.cropName(l.title)},
         subtitle: 'Only ${_kg.format(l.availableStockKg)} kg left for buyers.',
         actionLabel: 'Update stock',
         onAction: () => _restock(l),
@@ -773,7 +828,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         key: 'hidden_${l.listingId}',
         icon: Icons.visibility_off_outlined,
         color: Colors.blueGrey.shade600,
-        title: 'Hidden: ${l.title}',
+        title: 'Hidden: {crop}',
+        values: {'crop': context.cropName(l.title)},
         subtitle: '${_kg.format(l.availableStockKg)} kg in stock, but buyers can\'t see it.',
         actionLabel: 'Show to buyers',
         onAction: () => _showToBuyers(l),
@@ -788,7 +844,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         key: 'dates_${l.listingId}',
         icon: Icons.event_outlined,
         color: _darkGreen,
-        title: 'No harvest dates: ${l.title}',
+        title: 'No harvest dates: {crop}',
+        values: {'crop': context.cropName(l.title)},
         subtitle: 'Set them so buyers see whether it\'s Ready or still Growing.',
         actionLabel: 'Set dates',
         onAction: () => _openListingSheet(l, section: CropSection.calendar),
@@ -835,6 +892,12 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     );
   }
 
+  /// See [_tabs]. Nothing until the tab is opened the first time.
+  Widget _tab(int index, Widget Function() build) {
+    if (index == _currentIndex) return _tabs[index] = build();
+    return _tabs[index] ?? const SizedBox.shrink();
+  }
+
   Widget _buildScaffold(String farmerName, Map<String, dynamic> userData) {
     return Scaffold(
       backgroundColor: AppColors.page,
@@ -842,28 +905,30 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
         child: IndexedStack(
           index: _currentIndex,
           children: [
-            _buildHomeTab(farmerName),
-            CropsTab(
-              controller: _cropOpex,
-              orders: _orders,
-              onAddCrop: _showPublishCropModal,
-              onOpenListing: (listing, section) async {
-                await _openListingSheet(listing, section: section);
-                // Dates, price or stock may have changed in the sheet.
-                if (mounted) unawaited(_cropOpex.refresh());
-              },
+            _tab(_tabHome, () => _buildHomeTab(farmerName)),
+            _tab(
+              _tabCrops,
+              () => CropsTab(
+                controller: _cropOpex,
+                orders: _orders,
+                onAddCrop: _showPublishCropModal,
+                onOpenListing: _openCropFromList,
+              ),
             ),
-            FarmerOrdersTab(controller: _orders),
-            FarmerProfileTab(
-              initialUser: userData.isNotEmpty ? userData : null,
-              listings: _listingsLoadedOnce ? _farmerListings : null,
-              onFarmsChanged: () => _refreshAll(full: true),
-              onLogout: _logout,
-              onAlertSelected: _handleAlertSelected,
-              ordersController: _orders,
-              calendars: _calendars,
-              onPublishCrop: _showPublishCropModal,
-              onOpenCrops: () => _selectTab(_tabCrops),
+            _tab(_tabOrders, () => FarmerOrdersTab(controller: _orders)),
+            _tab(
+              _tabProfile,
+              () => FarmerProfileTab(
+                initialUser: userData.isNotEmpty ? userData : null,
+                listings: _listingsLoadedOnce ? _farmerListings : null,
+                onFarmsChanged: () => _refreshAll(full: true),
+                onLogout: _logout,
+                onAlertSelected: _handleAlertSelected,
+                ordersController: _orders,
+                calendars: _calendars,
+                onPublishCrop: _showPublishCropModal,
+                onOpenCrops: () => _selectTab(_tabCrops),
+              ),
             ),
           ],
         ),
@@ -914,7 +979,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
             Stack(
               clipBehavior: Clip.none,
               children: [
-                Icon(icon, color: isSelected ? _primaryGreen : Colors.grey.shade400, size: 24),
+                Icon(icon, color: isSelected ? _darkGreen : Colors.grey.shade700, size: 24),
                 if (showDot)
                   Positioned(
                     top: -1,
@@ -941,7 +1006,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                    color: isSelected ? _primaryGreen : Colors.grey.shade400,
+                    color: isSelected ? _darkGreen : Colors.grey.shade700,
                   ),
                 ),
               ),
@@ -975,6 +1040,23 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                 onClear: () => FarmService.instance.selectFarm(null),
               ),
             ],
+            const SizedBox(height: 16),
+            // A Farm without a map pin can't be listed (capstone ticket 48).
+            const MapPinBanner(accent: Color(0xFF2E7D32)),
+            // What to do now comes first.
+            // Rebuilt when orders or unread messages change.
+            ListenableBuilder(
+              listenable: Listenable.merge([_orders, FarmerMessagesController.instance]),
+              builder: (context, _) {
+                final attention = _listingsLoadedOnce ? _attentionItems(listings) : const <AttentionItem>[];
+                if (attention.isEmpty) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 20),
+                  child: NeedsAttentionSection(items: attention, collapsedCount: 3),
+                );
+              },
+            ),
+            _buildShortcuts(),
             const SizedBox(height: 20),
             _buildMetrics(listings),
             const SizedBox(height: 14),
@@ -984,22 +1066,6 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
               showsAllFarms: selectedFarm != null,
             ),
             PayoutsSummaryCard(refreshCount: _payoutsRefresh),
-            const SizedBox(height: 20),
-            // A Farm without a map pin can't be listed (capstone ticket 48).
-            const MapPinBanner(accent: Color(0xFF2E7D32)),
-            _buildShortcuts(),
-            // Rebuilt when orders or unread messages change.
-            ListenableBuilder(
-              listenable: Listenable.merge([_orders, FarmerMessagesController.instance]),
-              builder: (context, _) {
-                final attention = _listingsLoadedOnce ? _attentionItems(listings) : const <AttentionItem>[];
-                if (attention.isEmpty) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(top: 24),
-                  child: NeedsAttentionSection(items: attention),
-                );
-              },
-            ),
             if (harvests.isNotEmpty) ...[
               const SizedBox(height: 24),
               UpcomingHarvestsStrip(harvests: harvests, onOpen: _openListingSheet),
@@ -1124,21 +1190,20 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   }
 
   Widget _buildShortcuts() {
-    final newOrders = _orders.newOrders.length;
-    final shortcuts = <(String, IconData, VoidCallback, String?)>[
-      ('Add Crop', Icons.add_circle_outline, _showPublishCropModal, null),
-      ('Add Farm', Icons.landscape_outlined, _addFarm, null),
+    final shortcuts = <(String, IconData, VoidCallback)>[
+      ('Add Crop', Icons.add_circle_outline, _showPublishCropModal),
+      ('Add Farm', Icons.landscape_outlined, _addFarm),
       (
         'Expenses',
         Icons.receipt_long_outlined,
         () => Navigator.push(context, MaterialPageRoute(builder: (context) => const OpexScreen())),
-        null,
       ),
-      ('Orders', Icons.shopping_bag_outlined, () => _selectTab(_tabOrders), newOrders > 0 ? '$newOrders' : null),
+      // Orders has its own tab below.
+      ('Calendar', Icons.calendar_month_outlined, _openCalendar),
     ];
     final tiles = [
-      for (final (label, icon, onTap, badge) in shortcuts)
-        IconLabelTile(label: label, icon: icon, onTap: onTap, badgeText: badge),
+      for (final (label, icon, onTap) in shortcuts)
+        IconLabelTile(label: label, icon: icon, onTap: onTap),
     ];
 
     // One row of equally tall tiles (a label may wrap to two lines).
@@ -1407,8 +1472,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          TrText(
-                            item.title,
+                          Text(
+                            context.cropName(item.title),
                             style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.text),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

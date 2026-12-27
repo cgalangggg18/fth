@@ -28,9 +28,11 @@ import '../../widgets/arrival_photo_dialog.dart';
 import '../../widgets/order_timeline.dart';
 import '../../widgets/order_search_bar.dart';
 import '../../models/order_history.dart';
+import '../../widgets/order_action_note.dart';
 import '../../widgets/chat/chat_widgets.dart' show ChatRoleStyle, RoleBadge;
 import '../../widgets/order_number_badge.dart';
 import '../../widgets/order_filter_chip.dart';
+import '../../utils/capitalize_input.dart';
 
 /// Which orders the Orders tab shows. Apart from All, every order is in
 /// exactly one tab. Waiting, Confirmed and Declined are the farmer's answers
@@ -444,7 +446,7 @@ class _CancelOrderDialogState extends State<_CancelOrderDialog> {
     final strike = order.withdrawGivesStrike();
     final what = [
       order.displayCode,
-      if (order.title != null) orderDisplayName(order),
+      if (order.title != null) context.cropName(orderDisplayName(order)),
       if (order.quantityKg != null) BuyerFormat.kg(order.quantityKg!),
     ].join(' • ');
     return AlertDialog(
@@ -499,6 +501,7 @@ class _CancelOrderDialogState extends State<_CancelOrderDialog> {
           ),
           const SizedBox(height: 10),
           TextField(
+            inputFormatters: [CapitalizeInput.sentences],
             controller: _note,
             maxLength: 200,
             minLines: 1,
@@ -696,7 +699,7 @@ class _OrderCard extends StatelessWidget {
                   children: [
                     // "Mango — 10 kg", as on the farmer's card.
                     Text(
-                      [context.tr(names.title), if (order.quantityKg != null) BuyerFormat.kg(order.quantityKg!)].join(' — '),
+                      [context.cropName(names.title), if (order.quantityKg != null) BuyerFormat.kg(order.quantityKg!)].join(' — '),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.text),
@@ -1491,10 +1494,15 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
   Widget build(BuildContext context) {
     final o = _order;
     final pay = orderAwaitsPayment(o);
-    final canReport = pay && o.problemKind == null && o.paymentStatus != 'pending';
+    final payAction = o.actions?['pay'];
+    final reportAction = o.actions?['report_problem'];
+    // The server's list says what can be done; older answers fall back to
+    // the order's status.
+    final canReport =
+        o.actions == null ? pay && o.problemKind == null && o.paymentStatus != 'pending' : (reportAction?.available ?? false);
     final photo = o.hasArrivalPhoto;
     final cancel = o.status == 'accepted' && o.unchosenChoiceOpen;
-    if (!pay && !photo && !cancel) return const SizedBox.shrink();
+    if (!pay && !photo && !cancel && reportAction == null) return const SizedBox.shrink();
     final busy = _busy != null;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -1503,7 +1511,7 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
         children: [
           if (pay)
             ElevatedButton.icon(
-              onPressed: busy ? null : _pay,
+              onPressed: busy || payAction?.available == false ? null : _pay,
               icon: _busy == 'pay' ? _spinner(Colors.white) : const Icon(Icons.account_balance_wallet_outlined),
               label: TrText(
                 o.paymentStatus == 'pending' ? 'Continue paying with GCash' : 'Pay with GCash',
@@ -1516,6 +1524,8 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
+          OrderActionNote(payAction),
+          OrderActionNote(reportAction),
           if (photo || canReport)
             Wrap(
               spacing: 4,
@@ -1648,6 +1658,8 @@ class _ReportProblemDialogState extends State<_ReportProblemDialog> {
               ),
             ),
             TextField(
+              inputFormatters: [CapitalizeInput.sentences],
+              textCapitalization: TextCapitalization.sentences,
               controller: _note,
               enabled: !_sending,
               maxLength: 1000,

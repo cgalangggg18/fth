@@ -265,7 +265,7 @@ class _CropProposalsScreenState extends State<CropProposalsScreen> {
           ),
           if (p.categoryName != null) TrText(p.categoryName!, style: TextStyle(color: AppColors.textMuted, fontSize: 12.5)),
           if (p.status == 'approved' && p.cropName != p.proposedName)
-            Text(context.trf('Approved as {name}', {'name': p.cropName}), style: const TextStyle(fontSize: 13)),
+            Text(context.trf('Approved as {name}', {'name': context.cropName(p.cropName)}), style: const TextStyle(fontSize: 13)),
           if (p.status == 'matched' && p.matchedTo != null)
             Text(context.trf('Now {name}: your crops use it.', {'name': p.matchedTo}), style: const TextStyle(fontSize: 13)),
           if (p.status == 'rejected' && p.rejectionReason != null)

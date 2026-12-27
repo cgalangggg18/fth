@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:farmm/theme/app_theme.dart';
+import '../../localization/crop_names.dart';
 import '../../providers/cart_provider.dart';
 import '../../services/crop_service.dart';
 import 'browse_filters.dart';
@@ -87,7 +88,7 @@ class _ComparisonCardState extends State<_ComparisonCard> {
           ),
           const SizedBox(height: 6),
           Text(
-            comparisonSummary(widget.crop.buyerTitle, rows),
+            comparisonSummary(context.cropName(widget.crop.buyerTitle), rows),
             style: TextStyle(color: AppColors.ink(Colors.grey.shade800), fontSize: 13, height: 1.3),
           ),
           const SizedBox(height: 12),

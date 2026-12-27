@@ -5,6 +5,7 @@ import '../../utils/number_input.dart';
 import 'form_back_guard.dart';
 import '../../localization/app_phrases.dart';
 import '../../services/region3_address_service.dart';
+import '../../utils/capitalize_input.dart';
 
 Future<bool> showFarmFormSheet({
   required BuildContext context,
@@ -99,6 +100,7 @@ Future<bool> showFarmFormSheet({
                   ),
                   const SizedBox(height: 12),
                   TextField(
+                    inputFormatters: [CapitalizeInput.words],
                     controller: nameCtrl,
                     textCapitalization: TextCapitalization.words,
                     decoration: InputDecoration(
@@ -169,6 +171,8 @@ Future<bool> showFarmFormSheet({
                   ),
                   const SizedBox(height: 10),
                   TextField(
+                    inputFormatters: [CapitalizeInput.words],
+                    textCapitalization: TextCapitalization.words,
                     controller: streetCtrl,
                     decoration: InputDecoration(
                       labelText: sheetContext.tr('Street Address / Landmark'),
@@ -182,7 +186,7 @@ Future<bool> showFarmFormSheet({
                     children: [
                       Expanded(
                         child: TextField(
-                          controller: barangayCtrl,
+                          controller: barangayCtrl, textCapitalization: TextCapitalization.words,
                           decoration: InputDecoration(
                             labelText: sheetContext.tr('Barangay'),
                             hintText: sheetContext.tr('e.g. Calulut'),
@@ -194,7 +198,7 @@ Future<bool> showFarmFormSheet({
                       const SizedBox(width: 10),
                       Expanded(
                         child: TextField(
-                          controller: cityCtrl,
+                          controller: cityCtrl, textCapitalization: TextCapitalization.words, inputFormatters: [CapitalizeInput.words],
                           decoration: InputDecoration(
                             labelText: sheetContext.tr('City / Municipality'),
                             hintText: sheetContext.tr('e.g. San Fernando'),
@@ -210,7 +214,7 @@ Future<bool> showFarmFormSheet({
                     children: [
                       Expanded(
                         child: TextField(
-                          controller: provinceCtrl,
+                          controller: provinceCtrl, textCapitalization: TextCapitalization.words, inputFormatters: [CapitalizeInput.words],
                           decoration: InputDecoration(
                             labelText: sheetContext.tr('Province'),
                             hintText: sheetContext.tr('e.g. Pampanga'),
@@ -239,7 +243,7 @@ Future<bool> showFarmFormSheet({
                     children: [
                       Expanded(
                         child: TextField(
-                          controller: countryCtrl,
+                          controller: countryCtrl, textCapitalization: TextCapitalization.words, inputFormatters: [CapitalizeInput.words],
                           decoration: InputDecoration(
                             labelText: sheetContext.tr('Country'),
                             hintText: sheetContext.tr('Philippines'),
@@ -348,6 +352,25 @@ Future<bool> showFarmFormSheet({
                                 // The list couldn't load (no connection): save
                                 // anyway; the pin is added on the next save.
                               }
+
+                              // The server's own spelling of the place ("Pag-asa",
+                              // not "pag asa"), which its address checks need.
+                              try {
+                                final official = (await Region3AddressService.load()).officialNames(
+                                  province: provinceCtrl.text,
+                                  city: cityCtrl.text,
+                                  barangay: barangayCtrl.text,
+                                );
+                                if (!sheetContext.mounted) return;
+                                if (official != null) {
+                                  provinceCtrl.text = official.province;
+                                  cityCtrl.text = official.city;
+                                  barangayCtrl.text = official.barangay;
+                                }
+                              } catch (_) {
+                                // No connection to the list: keep what was typed.
+                              }
+                              if (!sheetContext.mounted) return;
 
                               final newAddress = FarmAddress(
                                 streetAddress: streetCtrl.text.trim(),

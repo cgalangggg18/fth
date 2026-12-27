@@ -5,6 +5,7 @@ import '../localization/app_phrases.dart';
 import '../services/crop_service.dart';
 import '../services/farmer_insights_service.dart';
 import 'drop_section.dart' show DropArrow;
+import '../utils/capitalize_input.dart';
 
 /// Picks a crop type from the server's list (128 in Region III): a search
 /// box and one group per Produce Category ("Fruit", "Vegetable", …, as Staff
@@ -63,7 +64,8 @@ class _CropTypePickerState extends State<_CropTypePicker> {
     final q = query.trim().toLowerCase();
     final groups = <String, List<String>>{};
     for (final name in widget.types) {
-      if (q.isNotEmpty && !name.toLowerCase().contains(q)) continue;
+      // "talong" finds Eggplant too, in any language.
+      if (q.isNotEmpty && !name.toLowerCase().contains(q) && !cropLocalNames(name).any((n) => n.contains(q))) continue;
       final info = CropService.cropTypeInfo[name.toLowerCase()];
       final group = info?.categoryName ?? 'Other crops';
       groups.putIfAbsent(group, () => []).add(name);
@@ -74,7 +76,9 @@ class _CropTypePickerState extends State<_CropTypePicker> {
         if (b == 'Other crops') return -1;
         return a.compareTo(b);
       });
-    return {for (final k in keys) k: (groups[k]!..sort())};
+    // In the order the names are shown in.
+    int byShownName(String a, String b) => context.cropName(a).toLowerCase().compareTo(context.cropName(b).toLowerCase());
+    return {for (final k in keys) k: (groups[k]!..sort(byShownName))};
   }
 
   @override
@@ -216,7 +220,7 @@ class _CropTypePickerState extends State<_CropTypePicker> {
     final existing = result.existingName;
     if (existing != null && widget.types.any((t) => t.toLowerCase() == existing.toLowerCase())) {
       Navigator.pop(context, widget.types.firstWhere((t) => t.toLowerCase() == existing.toLowerCase()));
-      messenger?.showSnackBar(SnackBar(content: Text(result.error ?? context.trf('{crop} is already a crop type: use it.', {'crop': existing}))));
+      messenger?.showSnackBar(SnackBar(content: Text(result.error ?? context.trf('{crop} is already a crop type: use it.', {'crop': context.cropName(existing)}))));
       return;
     }
     messenger?.showSnackBar(SnackBar(content: TrText(result.error ?? 'Couldn\'t send your request.')));
@@ -226,7 +230,7 @@ class _CropTypePickerState extends State<_CropTypePicker> {
     final waiting = CropService.cropTypeInfo[name.toLowerCase()]?.isWaiting ?? false;
     return ListTile(
       dense: false,
-      title: TrText(name),
+      title: Text(context.cropName(name)),
       trailing: waiting
           ? Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -271,6 +275,8 @@ Future<({String name, ProposalOutcome outcome})?> requestNewCrop(
             children: [
               const SizedBox(height: 6),
               TextFormField(
+                inputFormatters: [CapitalizeInput.words],
+                textCapitalization: TextCapitalization.words,
                 initialValue: initialName,
                 maxLength: 60,
                 decoration: InputDecoration(labelText: context.tr('Crop name'), hintText: context.tr('e.g. Dragon fruit')),

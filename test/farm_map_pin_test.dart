@@ -22,6 +22,14 @@ void main() {
     expect(catalogue.pinForNames(province: '', city: 'City of San Fernando', barangay: 'sto nino pob'), '15.03,120.69');
   });
 
+  test('typed names become the list\'s own spelling', () {
+    expect(
+      catalogue.officialNames(province: 'PAMPANGA', city: 'san fernando', barangay: 'Sto. Nino Pob'),
+      (province: 'Pampanga', city: 'City of San Fernando', barangay: 'Sto. Niño (Pob.)'),
+    );
+    expect(catalogue.officialNames(province: 'Pampanga', city: 'Apalit', barangay: 'Calulut'), isNull);
+  });
+
   test('no pin for a barangay that is not there', () {
     expect(catalogue.pinForNames(province: 'Pampanga', city: 'Apalit', barangay: 'Calulut'), isNull);
     expect(catalogue.pinForNames(province: 'Pampanga', city: 'Apalit', barangay: ''), isNull);

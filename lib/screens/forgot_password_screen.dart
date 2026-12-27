@@ -10,6 +10,7 @@ import '../widgets/password_strength_indicator.dart';
 import '../widgets/sign_up_back_guard.dart';
 import 'farmer_signup/request_code_button.dart';
 import '../widgets/app_header.dart';
+import '../utils/capitalize_input.dart';
 
 /// The three parts of "Forgot password" for farmers.
 enum _Step {
@@ -384,9 +385,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           autofillHints: autofillHints,
           maxLength: maxLength,
           style: style,
-          inputFormatters: maxLength == null
-              ? null
-              : [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9]'))],
+          inputFormatters: [
+            if (maxLength != null) FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9]')),
+            // First and last name; the code and passwords stay as typed.
+            if (capitalization == TextCapitalization.words) CapitalizeInput.words,
+          ],
           onChanged: onChanged ?? (_) => _clearError(),
           onSubmitted: onSubmitted == null ? null : (_) => onSubmitted(),
           decoration: InputDecoration(

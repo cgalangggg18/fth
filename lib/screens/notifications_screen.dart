@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'buyer_dashboard/buyer_strikes_screen.dart';
+import 'farmer_dashboard/crop_proposals_screen.dart';
+import 'logistics_dashboard/logistics_strikes_screen.dart';
 import 'ratings/my_ratings_screen.dart';
 import 'ratings/rate_orders_screen.dart' show openRateOrder;
 import '../services/map_pins_service.dart';
@@ -127,6 +130,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       await _service.markAsRead(alert.id);
       if (!mounted) return true;
       await Navigator.push(context, MaterialPageRoute(builder: (_) => const MyRatingsScreen()));
+      return true;
+    }
+    if ((alert.opensStrikes && (_isBuyer || _isMover)) || (alert.opensCropRequests && !_isBuyer && !_isMover)) {
+      await _service.markAsRead(alert.id);
+      if (!mounted) return true;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => alert.opensCropRequests
+              ? const CropProposalsScreen()
+              : (_isBuyer ? const BuyerStrikesScreen() : const LogisticsStrikesScreen()),
+        ),
+      );
       return true;
     }
     if (kind == 'map_pin.missing') {
@@ -349,6 +365,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
     final kind = n.kind;
     if (kind != null && kind.isNotEmpty) {
+      if (n.opensStrikes) {
+        return (
+          icon: Icons.flag_rounded,
+          color: kind == 'strike.recorded' ? Colors.red.shade600 : Colors.amber.shade800,
+        );
+      }
+      if (kind == 'crop_type.matched') return (icon: Icons.eco_rounded, color: const Color(0xFF2E7D32));
+      if (kind == 'load.ready') return (icon: Icons.local_shipping_rounded, color: Colors.blue.shade700);
       if (kind.endsWith('cancelled') || kind.endsWith('declined') || kind.endsWith('withdrawn') ||
           kind.endsWith('lapsed') || kind.endsWith('unpaid') || kind.endsWith('rejected') || kind == 'order.payment_overdue') {
         return (icon: Icons.cancel_rounded, color: Colors.red.shade600);
@@ -394,7 +418,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final bool isUnread = !notification.isRead;
     final style = _styleFor(notification);
     final time = _formatTimestamp(notification.createdAt);
-    final canOpen = widget.canOpenAlerts && (notification.opensOrders || notification.opensListing);
+    final ownPage = notification.opensStrikes || notification.opensCropRequests;
+    final canOpen = ownPage || (widget.canOpenAlerts && (notification.opensOrders || notification.opensListing));
 
     return Material(
       color: isUnread ? AppColors.surface : AppColors.surface.withValues(alpha: 0.7),
@@ -467,7 +492,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     if (canOpen) ...[
                       const SizedBox(height: 6),
                       TrText(
-                        notification.opensOrders
+                        notification.opensStrikes
+                            ? 'View Strikes ›'
+                            : notification.opensCropRequests
+                            ? 'View crop requests ›'
+                            : notification.opensOrders
                             ? (notification.orderId != null ? 'View order ›' : 'View orders ›')
                             : 'Open listing ›',
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: _palette.dark),

@@ -107,19 +107,33 @@ class CropToday {
 /// The kinds of work shown on the calendar of all crops.
 enum CropWork { landPreparation, planting, harvest }
 
-/// The work planned in [c] on [day], from its start to its end date. A start
-/// without an end counts as one day.
-List<CropWork> cropWorkOn(ListingCalendar c, DateTime day) {
-  final d = dayOf(day);
-  bool within(DateTime? start, DateTime? end) {
-    if (start == null) return false;
+/// One job of a crop, from its first to its last day (both included).
+typedef CropWorkSpan = ({CropWork work, DateTime start, DateTime end});
+
+/// The jobs that have dates in [c]. A start without an end counts as one day.
+List<CropWorkSpan> cropWorkSpans(ListingCalendar c) {
+  CropWorkSpan? span(CropWork work, DateTime? start, DateTime? end) {
+    if (start == null) return null;
     final last = end == null || end.isBefore(start) ? start : end;
-    return !d.isBefore(dayOf(start)) && !d.isAfter(dayOf(last));
+    return (work: work, start: dayOf(start), end: dayOf(last));
   }
 
   return [
-    if (within(c.landPreparationStart, c.landPreparationEnd)) CropWork.landPreparation,
-    if (within(c.plantingStart, c.plantingEnd)) CropWork.planting,
-    if (within(c.harvestingStart, c.harvestingEnd)) CropWork.harvest,
+    span(CropWork.landPreparation, c.landPreparationStart, c.landPreparationEnd),
+    span(CropWork.planting, c.plantingStart, c.plantingEnd),
+    span(CropWork.harvest, c.harvestingStart, c.harvestingEnd),
+  ].nonNulls.toList();
+}
+
+/// Days from [from] to [to], both included: Jan 15 until Feb 14 is 31.
+int daysInSpan(DateTime from, DateTime to) =>
+    DateTime.utc(to.year, to.month, to.day).difference(DateTime.utc(from.year, from.month, from.day)).inDays + 1;
+
+/// The work planned in [c] on [day], from its start to its end date.
+List<CropWork> cropWorkOn(ListingCalendar c, DateTime day) {
+  final d = dayOf(day);
+  return [
+    for (final s in cropWorkSpans(c))
+      if (!d.isBefore(s.start) && !d.isAfter(s.end)) s.work,
   ];
 }

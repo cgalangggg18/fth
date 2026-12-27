@@ -5,6 +5,7 @@ import '../../localization/app_phrases.dart';
 import '../../services/auth_service.dart';
 import '../../services/ratings_service.dart';
 import '../../widgets/app_header.dart';
+import '../../utils/capitalize_input.dart';
 
 /// The signed-in role's colour: Farmer green, Buyer orange, Logistics blue.
 Color ratingAccent() {
@@ -300,7 +301,7 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
     final kg = o.quantityKg;
     final what = [
       if (kg != null) '${kg % 1 == 0 ? kg.toStringAsFixed(0) : kg.toStringAsFixed(1)} kg',
-      if (o.cropName != null) o.cropName!,
+      if (o.cropName != null) context.cropName(o.cropName),
     ].join(' ');
     final editable = _editable(o);
     final saving = _saving.contains(o.orderId);
@@ -415,6 +416,8 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: TextField(
+                  inputFormatters: [CapitalizeInput.sentences],
+                  textCapitalization: TextCapitalization.sentences,
                   controller: d.comment,
                   maxLength: 500,
                   maxLines: 2,

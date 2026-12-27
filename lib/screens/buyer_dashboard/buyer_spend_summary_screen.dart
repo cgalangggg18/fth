@@ -12,6 +12,7 @@ import 'marketplace_widgets.dart';
 import '../../localization/app_phrases.dart';
 import '../../widgets/more_info.dart';
 import '../../widgets/app_header.dart';
+import '../../utils/capitalize_input.dart';
 
 /// Profile → Spend summary & watchlist:
 /// * this month's procurement (total spend, total kg, top crops), from the
@@ -151,7 +152,7 @@ class _MonthlySpendCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 2),
                   child: Row(
                     children: [
-                      Expanded(child: TrText(e.key, style: const TextStyle(color: Colors.white))),
+                      Expanded(child: Text(context.cropName(e.key), style: const TextStyle(color: Colors.white))),
                       TrText(BuyerFormat.kg(e.value), style: const TextStyle(color: Colors.white)),
                     ],
                   ),
@@ -203,6 +204,7 @@ class _WatchlistCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TextField(
+              inputFormatters: [CapitalizeInput.words],
               controller: controller,
               autofocus: true,
               textCapitalization: TextCapitalization.words,

@@ -1,3 +1,4 @@
+import '../services/listing_management_service.dart' show ListingCalendar;
 import '../utils/crop_icons.dart';
 import '../utils/custom_crop.dart';
 import 'buyer_marketplace_models.dart';
@@ -31,6 +32,10 @@ class FarmerListingModel {
   /// Who carries delivered Orders: true when the Farmer does.
   final bool farmerDelivers;
 
+  /// The crop calendar, sent with the farmer's listing list; null when the
+  /// answer had none (then `listings/{id}/calendar/` has it).
+  final ListingCalendar? calendar;
+
   FarmerListingModel({
     required this.listingId,
     this.cropId,
@@ -49,6 +54,7 @@ class FarmerListingModel {
     this.stagePhotos = const [],
     this.freshness,
     this.farmerDelivers = false,
+    this.calendar,
   });
 
   bool get isSoldOut => availableStockKg <= 0;
@@ -75,6 +81,7 @@ class FarmerListingModel {
     String? imageUrl,
     bool clearImageUrl = false,
     List<StagePhoto>? stagePhotos,
+    bool? farmerDelivers,
   }) {
     final newTitle = title ?? this.title;
     return FarmerListingModel(
@@ -95,7 +102,8 @@ class FarmerListingModel {
       imageUrl: clearImageUrl ? null : (imageUrl ?? this.imageUrl),
       stagePhotos: stagePhotos ?? this.stagePhotos,
       freshness: freshness,
-      farmerDelivers: farmerDelivers,
+      farmerDelivers: farmerDelivers ?? this.farmerDelivers,
+      calendar: calendar,
     );
   }
 
@@ -173,6 +181,9 @@ class FarmerListingModel {
       stagePhotos: photos,
       freshness: Freshness.tryParse(json['freshness']),
       farmerDelivers: json['farmer_delivers'] == true,
+      calendar: calendar is Map && calendar.containsKey('harvesting_start')
+          ? ListingCalendar.fromJson(Map<String, dynamic>.from(calendar))
+          : null,
     );
   }
 

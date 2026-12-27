@@ -30,6 +30,7 @@ import 'form_back_guard.dart';
 import 'sales_report_screen.dart';
 import '../../localization/app_phrases.dart';
 import '../../services/farmer_order_auto_reply.dart';
+import '../../utils/capitalize_input.dart';
 
 /// The farmer's Profile tab, from top to bottom: who I am, this month's
 /// sales, what is still missing, my farms, account & settings.
@@ -511,6 +512,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
                     ),
                     const SizedBox(height: 16),
                     TextField(
+                      inputFormatters: [CapitalizeInput.words],
                       controller: nameCtrl,
                       textCapitalization: TextCapitalization.words,
                       decoration: InputDecoration(
@@ -1599,7 +1601,7 @@ class _FarmerProfileTabState extends State<FarmerProfileTab> {
       runSpacing: 6,
       children: [
         for (final l in shown)
-          chip('${l.cropEmoji} ${l.cropName.trim().isNotEmpty ? l.cropName.trim() : l.title.trim()}'),
+          chip(context.cropName('${l.cropEmoji} ${l.cropName.trim().isNotEmpty ? l.cropName.trim() : l.title.trim()}')),
         if (hidden > 0) chip('+$hidden more'),
       ],
     );

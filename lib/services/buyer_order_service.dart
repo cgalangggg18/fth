@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../models/account_strike.dart';
 import '../models/buyer_order.dart';
 import 'api_constants.dart';
 import 'auth_service.dart';
@@ -50,6 +51,9 @@ class BatchOrderResult {
 
   /// Per item, in the order sent: its own error, or null.
   final List<String?> itemErrors;
+
+  /// Per item: the server's short name for its error, or null.
+  final List<String?> itemCodes;
   final bool authExpired;
   final bool network;
 
@@ -59,6 +63,7 @@ class BatchOrderResult {
     this.orders = const [],
     this.message = '',
     this.itemErrors = const [],
+    this.itemCodes = const [],
     this.authExpired = false,
     this.network = false,
   });
@@ -153,6 +158,12 @@ class BuyerOrderService {
     }
   }
 
+  /// The server's short name for an error ("payment_overdue"), or null.
+  static String? serverCode(dynamic decoded) {
+    final code = decoded is Map ? decoded['code'] : null;
+    return code is String && code.isNotEmpty ? code : null;
+  }
+
   /// Best human-readable message from an error body.
   static String serverMessage(dynamic decoded, int statusCode, {String? fallback}) {
     String? fromValue(dynamic v) {
@@ -224,6 +235,7 @@ class BuyerOrderService {
     final errors = <String, List<String>>{};
     if (decoded is! Map) return errors;
     decoded.forEach((key, value) {
+      if (key == 'code') return;
       if (value is List) {
         final list = value.map((e) => e.toString()).where((e) => e.trim().isNotEmpty).toList();
         if (list.isNotEmpty) errors[key.toString()] = list;
@@ -515,24 +527,30 @@ class BuyerOrderService {
       success: false,
       statusCode: code,
       authExpired: code == 401,
-      message: _friendlyQuoteError(serverMessage(decoded, code, fallback: 'Couldn\'t work out the price (HTTP $code).')),
+      message: _friendlyQuoteError(
+        serverMessage(decoded, code, fallback: 'Couldn\'t work out the price (HTTP $code).'),
+        serverCode(decoded),
+      ),
     );
   }
 
   /// The Delivery Fee errors the server sends, said so the buyer knows what
-  /// to do.
-  static String _friendlyQuoteError(String text) {
+  /// to do: by the error's [code], or by its words when there is none.
+  static String _friendlyQuoteError(String text, [String? code]) {
     final lower = text.toLowerCase();
-    if (lower.contains('no map pin') || lower.contains('map pin is not valid')) {
+    if (code == 'map_pin_missing' ||
+        code == 'map_pin_invalid' ||
+        lower.contains('no map pin') ||
+        lower.contains('map pin is not valid')) {
       // The server doesn't say which address: the farm's pickup address or
       // the buyer's business address.
       return 'Delivery can\'t be priced: the farm\'s pickup address or your business address has no map pin yet. '
           'Ask the FTH team to add the missing pin, then try again.';
     }
-    if (lower.contains('road distance')) {
+    if (code == 'road_distance_unavailable' || lower.contains('road distance')) {
       return 'Delivery can\'t be priced right now (the road distance service is not available). Please try again later.';
     }
-    if (lower.contains('no road route')) {
+    if (code == 'no_road_route' || lower.contains('no road route')) {
       return 'Delivery can\'t be priced: no road route was found between the farm and your business.';
     }
     return text;
@@ -591,7 +609,7 @@ class BuyerOrderService {
         statusCode: code,
         message: listingGone
             ? 'This crop can\'t be ordered anymore: it sold out or was hidden by the farmer. Pull down on Browse to see what is available now.'
-            : _friendlyQuoteError(serverMessage(decoded, code)),
+            : _friendlyQuoteError(serverMessage(decoded, code), serverCode(decoded)),
         fieldErrors: fieldErrors,
       );
     }
@@ -605,7 +623,8 @@ class BuyerOrderService {
     if (code == 409) {
       // A late or unpaid earlier Order blocks new proposals; or this key was
       // used with different values.
-      final keyClash = serverMessage(decoded, code).toLowerCase().contains('request key');
+      final keyClash = serverCode(decoded) == 'request_key_reused' ||
+          serverMessage(decoded, code).toLowerCase().contains('request key');
       return OrderCreateResult(
         outcome: keyClash ? OrderCreateOutcome.keyConflict : OrderCreateOutcome.other,
         statusCode: code,
@@ -616,7 +635,10 @@ class BuyerOrderService {
       return OrderCreateResult(
         outcome: OrderCreateOutcome.other,
         statusCode: code,
-        message: _friendlyQuoteError(serverMessage(decoded, code, fallback: 'Not available right now. Please try again later.')),
+        message: _friendlyQuoteError(
+          serverMessage(decoded, code, fallback: 'Not available right now. Please try again later.'),
+          serverCode(decoded),
+        ),
       );
     }
     return OrderCreateResult(outcome: OrderCreateOutcome.other, statusCode: code, message: serverMessage(decoded, code));
@@ -682,20 +704,27 @@ class BuyerOrderService {
       );
     }
     final errors = <String?>[];
+    final codes = <String?>[];
     final rows = decoded is Map ? decoded['items'] : null;
     if (rows is List) {
       for (final row in rows) {
         if (row is Map && row.isNotEmpty) {
-          errors.add(_friendlyQuoteError(serverMessage(row, code)));
+          errors.add(_friendlyQuoteError(serverMessage(row, code), serverCode(row)));
+          codes.add(serverCode(row));
         } else {
           errors.add(null);
+          codes.add(null);
         }
       }
     }
     return BatchOrderResult(
       success: false,
-      message: _friendlyQuoteError(serverMessage(decoded, code, fallback: 'No order was sent. Please try again.')),
+      message: _friendlyQuoteError(
+        serverMessage(decoded, code, fallback: 'No order was sent. Please try again.'),
+        serverCode(decoded),
+      ),
       itemErrors: errors,
+      itemCodes: codes,
     );
   }
 
@@ -821,6 +850,33 @@ class BuyerOrderService {
       statusCode: code,
       authExpired: code == 401,
       message: serverMessage(decoded, code, fallback: '$failure (HTTP $code).'),
+    );
+  }
+
+  /// POST strikes/{id}/review/: asks Staff to look at a Strike again (once,
+  /// within 30 days of it).
+  Future<BuyerResult<bool>> askStrikeReview(int strikeId, String reason) async {
+    final http.Response response;
+    try {
+      response = await AuthService.sendAuthorized(
+        () => http
+            .post(
+              _url('$_strikesPath$strikeId/review/'),
+              headers: AuthService.authenticatedHeaders,
+              body: jsonEncode({'reason': reason}),
+            )
+            .timeout(_timeout),
+      );
+    } catch (e) {
+      return const BuyerResult(success: false, message: _networkMessage);
+    }
+    final code = response.statusCode;
+    if (code == 200 || code == 201) return BuyerResult(success: true, message: '', data: true, statusCode: code);
+    return BuyerResult(
+      success: false,
+      statusCode: code,
+      authExpired: code == 401,
+      message: serverMessage(_decode(response.body), code, fallback: 'Couldn\'t ask for a review (HTTP $code).'),
     );
   }
 
@@ -977,42 +1033,23 @@ class V3Quote {
 }
 
 /// One Strike on the buyer's account.
-class BuyerStrike {
-  final int? orderId;
-  final String reason;
-  final String label;
-  final String note;
-  final DateTime? createdAt;
-
-  const BuyerStrike({this.orderId, required this.reason, required this.label, this.note = '', this.createdAt});
-}
+typedef BuyerStrike = AccountStrike;
 
 /// The buyer's standing: Strikes, and Orders closed as Unpaid that keep them
 /// from proposing new Orders.
 class BuyerStanding {
   final List<BuyerStrike> strikes;
-  final List<({int? orderId, String cropName})> unpaidBlocks;
+  final List<({int? orderId, String cropName, String? nextStep})> unpaidBlocks;
+
+  /// The Strikes that still count (not removed after a review).
+  int get activeCount => strikes.where((s) => !s.removed).length;
 
   const BuyerStanding({this.strikes = const [], this.unpaidBlocks = const []});
 
   bool get blocked => unpaidBlocks.isNotEmpty;
 
   factory BuyerStanding.fromJson(Map<String, dynamic> json) {
-    final strikes = <BuyerStrike>[];
-    final raw = json['strikes'];
-    if (raw is List) {
-      for (final s in raw) {
-        if (s is! Map) continue;
-        strikes.add(BuyerStrike(
-          orderId: s['order_id'] is num ? (s['order_id'] as num).toInt() : null,
-          reason: s['reason']?.toString() ?? '',
-          label: (s['reason_label'] ?? s['reason'] ?? 'Strike').toString(),
-          note: s['note']?.toString() ?? '',
-          createdAt: DateTime.tryParse(s['created_at']?.toString() ?? '')?.toLocal(),
-        ));
-      }
-    }
-    final blocks = <({int? orderId, String cropName})>[];
+    final blocks = <({int? orderId, String cropName, String? nextStep})>[];
     final rawBlocks = json['unpaid_blocks'];
     if (rawBlocks is List) {
       for (final b in rawBlocks) {
@@ -1020,9 +1057,12 @@ class BuyerStanding {
         blocks.add((
           orderId: b['order_id'] is num ? (b['order_id'] as num).toInt() : null,
           cropName: b['crop_name']?.toString() ?? '',
+          nextStep: b['next_step'] is String && (b['next_step'] as String).trim().isNotEmpty
+              ? (b['next_step'] as String).trim()
+              : null,
         ));
       }
     }
-    return BuyerStanding(strikes: strikes, unpaidBlocks: blocks);
+    return BuyerStanding(strikes: AccountStrike.listFrom(json['strikes']), unpaidBlocks: blocks);
   }
 }

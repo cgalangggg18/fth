@@ -1,5 +1,6 @@
 import 'freshness.dart';
 import '../services/ratings_service.dart' show RatingSummary;
+import 'order_action.dart';
 import 'order_history.dart';
 // A buyer order as the farmer sees it (GET /api/farmers/orders/).
 //
@@ -211,6 +212,9 @@ class FarmerOrderModel {
   /// Every status change, oldest first (v3 only).
   final List<OrderHistoryStep> history;
 
+  /// What the farmer may do now, as the server says; null on old orders.
+  final OrderActions? actions;
+
   const FarmerOrderModel({
     required this.orderId,
     this.items = const [],
@@ -253,6 +257,7 @@ class FarmerOrderModel {
     this.poolingFarms,
     this.poolingKg,
     this.history = const [],
+    this.actions,
   });
 
   bool get isV3 => version == 3;
@@ -261,7 +266,7 @@ class FarmerOrderModel {
   String? get v3Status => isV3 ? reservationStatus : null;
 
   /// Waiting for the Farmer to Accept or Decline.
-  bool get needsAnswer => v3Status == 'proposed';
+  bool get needsAnswer => actions == null ? v3Status == 'proposed' : actions!.has('accept') || actions!.has('decline');
 
   bool get farmerDelivers => fulfilment == 'farmer_delivers';
   bool get isBuyerPickup => fulfilment == 'buyer_pickup';
@@ -271,10 +276,13 @@ class FarmerOrderModel {
 
   /// The Farmer marks it Picked Up: they set off with it (Farmer delivers),
   /// or the Buyer collected it at the Farm (Buyer Pickup).
-  bool get canMarkPickedUp => v3Status == 'accepted' && (farmerDelivers || isBuyerPickup);
+  bool get canMarkPickedUp => actions == null
+      ? v3Status == 'accepted' && (farmerDelivers || isBuyerPickup)
+      : actions!.can('picked_up') || actions!.can('collected');
 
   /// The Farmer marks it Arrived, with a photo (Farmer delivers only).
-  bool get canMarkArrived => v3Status == 'picked_up' && farmerDelivers;
+  bool get canMarkArrived =>
+      actions == null ? v3Status == 'picked_up' && farmerDelivers : actions!.can('arrived');
 
   DateTime? get pickupDate => _date(pickupDateRaw);
 
@@ -407,6 +415,7 @@ class FarmerOrderModel {
       poolingFarms: poolingFarms,
       poolingKg: poolingKg,
       history: history,
+      actions: actions,
     );
   }
 
@@ -622,6 +631,7 @@ class FarmerOrderModel {
       listingTitle: _str(json['listing_title']),
       hasArrivalPhoto: json['has_arrival_photo'] == true,
       history: OrderHistoryStep.listFrom(json['history']),
+      actions: isV3 ? OrderActions.tryParse(json['actions']) : null,
       payBy: _date(json['pay_by']),
       moverName: mover is Map ? _str(mover['name']) : null,
       moverUserId: mover is Map ? _idStr(mover['user_id']) : null,

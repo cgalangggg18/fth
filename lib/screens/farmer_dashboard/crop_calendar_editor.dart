@@ -3,10 +3,12 @@ import 'package:farmm/theme/app_theme.dart';
 
 import '../../services/listing_management_service.dart';
 import '../../utils/crop_growth.dart';
-import '../../utils/crop_today.dart' show CropToday;
+import '../../widgets/crop_month_calendar.dart';
+import '../../utils/crop_today.dart' show CropToday, CropWork, cropWorkSpans;
 import '../../widgets/more_info.dart';
 import 'crop_sheet_common.dart';
 import 'crop_today_card.dart';
+import 'job_dates_picker.dart';
 import 'form_back_guard.dart';
 import '../../localization/app_phrases.dart';
 
@@ -254,6 +256,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
     if (_saving) return;
     setState(() {
       _harvestManual = false;
+      _shownMonth = null;
       _applyHarvestEstimate();
       _dateErrors = _validateDates();
       _saveError = null;
@@ -381,6 +384,20 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
       final earlier = _latestEarlierStep(key);
       if (earlier != null && value.isBefore(earlier.date)) {
         errors[key] = 'On or after ${formatSheetDate(earlier.date)} (${_labelFor(earlier.key).toLowerCase()}).';
+        continue;
+      }
+
+      // The crop needs time to grow between planting and harvest.
+      final planting = _dates[_plantingStart];
+      final growth = _growth;
+      if (key == _harvestStart &&
+          planting != null &&
+          dayOf(value).isBefore(earliestHarvestDay(widget.cropName, planting))) {
+        errors[key] = _longLived
+            ? 'Too soon after planting. If the tree is already grown, clear the planting dates.'
+            : growth == null
+                ? 'Must be after the planting day.'
+                : 'Too soon. It usually takes ${growth.rangeLabel} after planting.';
       }
     }
     return errors;
@@ -418,23 +435,150 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
 
   // --- actions ---------------------------------------------------------
 
-  Future<void> _pickDate(String key) async {
+  /// Picks a job's first and last day on one calendar. [endKey] was tapped
+  /// when [editEnd]: the next tap then changes only the last day.
+  Future<void> _pickRange(String startKey, String endKey, {required bool editEnd}) async {
     if (_saving) return;
-    final first = _firstDateFor(key);
-    var last = DateTime(_today.year + 5, 12, 31);
-    if (last.isBefore(first)) last = first;
-    // showDatePicker asserts if initialDate is outside first..last.
-    final initial = clampDay(_dates[key] ?? _anchorFor(key) ?? _today, first, last);
+    final first = _firstDayToPick(startKey);
+    final last = DateTime(first.year + 5, 12, 31);
+    bool fits(DateTime? d) => d != null && !d.isBefore(first) && !d.isAfter(last);
+    final start = fits(_dates[startKey]) ? _dates[startKey] : null;
+    final end = start != null && fits(_dates[endKey]) && !_dates[endKey]!.isBefore(start) ? _dates[endKey] : null;
 
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
+    final picked = await showJobDatesPicker(
+      context,
+      work: switch (startKey) {
+        _landPrepStart => CropWork.landPreparation,
+        _plantingStart => CropWork.planting,
+        _ => CropWork.harvest,
+      },
       firstDate: first,
       lastDate: last,
-      helpText: _labelFor(key).toUpperCase(),
+      start: start,
+      end: end,
+      editEnd: editEnd,
     );
     if (picked == null || !mounted) return;
-    _setDate(key, dayOf(picked));
+    _applyRange(startKey, endKey, picked.start, picked.end);
+  }
+
+  /// The first day a job can start: not in the past, not before an earlier
+  /// step, and for the harvest not before the crop can be ready.
+  DateTime _firstDayToPick(String startKey) {
+    final first = _firstDateFor(startKey);
+    final planting = _dates[_plantingStart];
+    if (startKey != _harvestStart || planting == null) return first;
+    final ready = earliestHarvestDay(widget.cropName, planting);
+    return ready.isAfter(first) ? ready : first;
+  }
+
+  /// Sets a job's first and last day, then the estimate and later steps that
+  /// depend on it.
+  void _applyRange(String startKey, String endKey, DateTime start, DateTime end) {
+    String? notice;
+    setState(() {
+      _dates[startKey] = start;
+      _dates[endKey] = end;
+      if (startKey == _harvestStart) _harvestManual = true;
+      if (startKey == _plantingStart) _applyHarvestEstimate();
+      notice = _fixLaterDates(endKey);
+      _dateErrors = _validateDates();
+      _saveError = null;
+      _shownMonth = null;
+    });
+    if (notice != null) showSheetSnack(context, notice!, error: true);
+  }
+
+  // --- the calendar on top ----------------------------------------------
+
+  /// The month the farmer turned to; null follows the dates.
+  DateTime? _shownMonth;
+
+  /// The dates in the form, filled in on a month view right away: pick the
+  /// planting date and the estimated harvest shows, before saving.
+  Widget _dateCalendar() {
+    final spans = cropWorkSpans(_calendarFromForm());
+    final planting = spans.where((s) => s.work == CropWork.planting).firstOrNull;
+    final harvest = spans.where((s) => s.work == CropWork.harvest).firstOrNull;
+    final at = _shownMonth ?? harvest?.start ?? spans.lastOrNull?.start ?? _today;
+
+    // Between the last planting day and the first harvest day.
+    final growStart = planting == null ? null : _addDays(planting.end, 1);
+    final growEnd = harvest == null ? null : _addDays(harvest.start, -1);
+    final growing = !_longLived && growStart != null && growEnd != null && !growEnd.isBefore(growStart);
+
+    Widget row(String label, Color color, DateTime start, DateTime end, {bool estimate = false}) => InkWell(
+          borderRadius: BorderRadius.circular(10),
+          // Turns the calendar to that job's month.
+          onTap: () => setState(() => _shownMonth = DateTime(start.year, start.month)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    width: 8,
+                    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TrText(
+                                estimate ? 'Estimated harvest' : label,
+                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppColors.text),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            SpanWhen(start: start, end: end, color: color),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        SpanDates(start: start, end: end),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+    return SheetCard(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CropMonthCalendar(
+            month: DateTime(at.year, at.month),
+            spans: spans,
+            onMonth: (month) => setState(() => _shownMonth = month),
+          ),
+          const SizedBox(height: 8),
+          if (spans.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(6),
+              child: TrText(
+                _longLived
+                    ? 'Pick the harvest dates below to fill in this calendar.'
+                    : 'Pick the planting dates below. The estimated harvest fills in here.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+              ),
+            ),
+          for (final s in spans) ...[
+            if (s.work == CropWork.harvest && growing) row('Growing', const Color(0xFF81C784), growStart, growEnd),
+            row(s.work.label, s.work.color, s.start, s.end,
+                estimate: s.work == CropWork.harvest && !_harvestManual && !_longLived),
+          ],
+        ],
+      ),
+    );
   }
 
   /// Sets (or with null clears) the date for [key], keeps the later steps
@@ -512,14 +656,16 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
   }
 
   /// Not planted yet, and no land preparation still to start.
+  /// Not for trees and vines: they were usually planted years ago.
   bool get _canSayPlanted =>
+      !_longLived &&
       !_reached(_plantingStart) &&
       !_reached(_harvestStart) &&
       (_dates[_landPrepStart] == null || _reached(_landPrepStart));
 
   /// Planted, planting is over, and the harvest has not started.
   bool get _canSayHarvesting =>
-      _reached(_plantingStart) &&
+      (_reached(_plantingStart) || (_longLived && _dates[_plantingStart] == null)) &&
       (_dates[_plantingEnd] == null || _reached(_plantingEnd)) &&
       !_reached(_harvestStart);
 
@@ -598,24 +744,6 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
     await _save();
     // The error banner is at the bottom of the form; say it here too.
     if (mounted && _saveError != null) showSheetSnack(context, _saveError!, error: true);
-  }
-
-  /// A sensible month to open the picker on when the field is empty.
-  DateTime? _anchorFor(String key) {
-    switch (key) {
-      case _landPrepEnd:
-        return _dates[_landPrepStart];
-      case _plantingStart:
-        return _dates[_landPrepEnd];
-      case _plantingEnd:
-        return _dates[_plantingStart];
-      case _harvestStart:
-        return _dates[_plantingEnd] ?? _dates[_plantingStart];
-      case _harvestEnd:
-      case _deliveryDate:
-        return _dates[_harvestStart];
-    }
-    return null;
   }
 
   String _labelFor(String key) {
@@ -798,6 +926,8 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
         onHarvesting: !dirty && !_saving && _canSayHarvesting ? () => _quickSave(harvesting: true) : null,
       ),
       const SizedBox(height: 10),
+      _dateCalendar(),
+      const SizedBox(height: 10),
       const MoreInfo(
         summary: 'How the calendar works',
         details: [
@@ -816,7 +946,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
       ]),
       SheetStepHeader(2, 'Planting', done: _dates[_plantingStart] != null && _dates[_plantingEnd] != null),
       _stepCard([
-        _stepNote(_longLived ? 'When you planted it. You can skip this.' : 'Pick the start. The harvest fills in by itself.'),
+        _stepNote(_longLived ? 'Only for a newly planted tree. Leave this empty if it already bears fruit.' : 'Pick the start. The harvest fills in by itself.'),
         _datePair(_plantingStart, _plantingEnd),
       ]),
       SheetStepHeader(3, 'Harvest', done: _dates[_harvestStart] != null),
@@ -921,7 +1051,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
     final start = _dates[_harvestStart];
     final end = _dates[_harvestEnd];
     final growth = _growth;
-    final crop = widget.cropName.trim();
+    final crop = context.cropName(widget.cropName.trim());
 
     final String headline;
     if (start != null) {
@@ -944,7 +1074,8 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
     } else if (planting == null) {
       caption = 'Estimated from your planting date.';
     } else if (growth != null) {
-      caption = '${crop.isEmpty ? 'This crop' : crop} is usually ready ${growth.rangeLabel} after planting.';
+      caption = context.trf('{crop} is usually ready {days} after planting.',
+          {'crop': crop.isEmpty ? context.tr('This crop') : crop, 'days': growth.rangeLabel});
     } else {
       caption = 'Days from planting to harvest?';
     }
@@ -1008,6 +1139,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
           decimal: false,
           validator: _validateDaysToHarvest,
           onChanged: (_) => setState(() {
+            _shownMonth = null;
             _applyHarvestEstimate();
             _dateErrors = _validateDates();
           }),
@@ -1069,27 +1201,32 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
         if (box.maxWidth < MediaQuery.textScalerOf(context).scale(270)) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [_dateTile(startKey), const SizedBox(height: 14), _dateTile(endKey)],
+            children: [
+              _dateTile(startKey, startKey, endKey),
+              const SizedBox(height: 14),
+              _dateTile(endKey, startKey, endKey),
+            ],
           );
         }
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: _dateTile(startKey)),
+            Expanded(child: _dateTile(startKey, startKey, endKey)),
             const SizedBox(width: 10),
-            Expanded(child: _dateTile(endKey)),
+            Expanded(child: _dateTile(endKey, startKey, endKey)),
           ],
         );
       },
     );
   }
 
-  Widget _dateTile(String key, {bool optional = false}) {
+  /// Tapping either box opens one calendar for both dates.
+  Widget _dateTile(String key, String startKey, String endKey) {
     final value = _dates[key];
-    final label = optional ? '${_labelFor(key)} (optional)' : _labelFor(key);
+    final label = _labelFor(key);
     return InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: _saving ? null : () => _pickDate(key),
+      onTap: _saving ? null : () => _pickRange(startKey, endKey, editEnd: key == endKey),
       child: InputDecorator(
         isEmpty: false,
         decoration: InputDecoration(

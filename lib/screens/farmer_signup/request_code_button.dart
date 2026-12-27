@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../widgets/signup_style.dart';
 import '../../localization/app_localizations.dart';
 import '../../services/auth_service.dart';
+import '../../utils/capitalize_input.dart';
 
 /// The message for a failed account request, in the user's language.
 /// Connection problems have their own translated texts; anything else is
@@ -230,6 +231,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
             ),
             const SizedBox(height: 12),
             TextField(
+              inputFormatters: [CapitalizeInput.words],
               controller: _first,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
@@ -237,6 +239,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
             ),
             const SizedBox(height: 12),
             TextField(
+              inputFormatters: [CapitalizeInput.words],
               controller: _last,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.done,

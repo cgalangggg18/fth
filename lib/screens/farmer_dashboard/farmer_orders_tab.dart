@@ -23,12 +23,14 @@ import '../../widgets/delivery_qr.dart';
 import '../../widgets/drop_section.dart' show keepDropdownInView;
 import '../../widgets/order_timeline.dart';
 import '../../models/order_history.dart';
+import '../../widgets/order_action_note.dart';
 import '../../widgets/chat/chat_widgets.dart' show ChatDirectory, ChatRoleStyle, RoleBadge;
 import '../../services/farmer_order_auto_reply.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../widgets/order_number_badge.dart';
 import '../../widgets/order_filter_chip.dart';
 import '../../widgets/app_header.dart';
+import '../../utils/capitalize_input.dart';
 
 const Color _primaryGreen = Color(0xFF4CAF50);
 const Color _darkGreen = Color(0xFF2E7D32);
@@ -821,7 +823,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
 
   String _itemLine(FarmerOrderItem item) {
     final parts = <String>[
-      item.cropName ?? 'Crop not specified',
+      item.cropName == null ? context.tr('Crop not specified') : context.cropName(item.cropName),
       if (item.quantityKg != null) '${_kg.format(item.quantityKg)} kg',
     ];
     return parts.join(' — ');
@@ -1082,7 +1084,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: busy ? null : () => _decline(order),
+                    onPressed: busy || order.actions?['decline']?.available == false ? null : () => _decline(order),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.ink(Colors.red.shade700),
                       side: BorderSide(color: Colors.red.shade200),
@@ -1095,7 +1097,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: busy ? null : () => _accept(order),
+                    onPressed: busy || order.actions?['accept']?.available == false ? null : () => _accept(order),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: _primaryGreen,
                       foregroundColor: Colors.white,
@@ -1112,6 +1114,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
             ),
           ),
         ],
+        OrderActionNote(order.actions?['accept']),
         if (order.v3Status == 'declined')
           note(
             Icons.cancel,
@@ -1530,7 +1533,7 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                 if (order.items.isEmpty)
                   const TrText('The server sent no crop details for this order.', style: TextStyle(color: Colors.grey))
                 else
-                  for (final item in order.items) _buildItemRow(item),
+                  for (final item in order.items) _buildItemRow(context, item),
                 const Divider(height: 24),
                 _detailRow(
                   'Total quantity',
@@ -1620,7 +1623,7 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
   );
 }
 
-Widget _buildItemRow(FarmerOrderItem item) {
+Widget _buildItemRow(BuildContext context, FarmerOrderItem item) {
   final details = <String>[
     if (item.quantityKg != null) '${_kg.format(item.quantityKg)} kg',
     if (item.pricePerKg != null) '${_peso.format(item.pricePerKg)}/kg',
@@ -1639,8 +1642,8 @@ Widget _buildItemRow(FarmerOrderItem item) {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TrText(
-                item.cropName ?? 'Crop not specified',
+              Text(
+                item.cropName == null ? context.tr('Crop not specified') : context.cropName(item.cropName),
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.bold,
@@ -1722,6 +1725,7 @@ class _DeclineOrderDialogState extends State<_DeclineOrderDialog> {
           ),
           const SizedBox(height: 10),
           TextField(
+            inputFormatters: [CapitalizeInput.sentences],
             controller: _note,
             maxLength: 200,
             minLines: 1,

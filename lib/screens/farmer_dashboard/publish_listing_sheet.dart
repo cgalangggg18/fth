@@ -13,6 +13,7 @@ import 'farm_form_sheet.dart';
 import 'form_back_guard.dart';
 import '../../localization/app_phrases.dart';
 import '../../widgets/more_info.dart';
+import '../../utils/capitalize_input.dart';
 
 /// Opens the sheet for publishing a new listing. Returns the message to show
 /// once it is published, or null when the farmer closed the sheet.
@@ -67,6 +68,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
   FarmModel? _selectedFarm;
   String? _selectedCropType;
   bool _isActive = true;
+  bool _farmerDelivers = false;
   bool _isSubmitting = false;
   String? _errorText;
   String? _customNameError;
@@ -77,6 +79,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
   bool get _hasChanges =>
       _selectedCropType != null ||
       !_isActive ||
+      _farmerDelivers ||
       [_titleCtrl, _customNameCtrl, _priceCtrl, _stockCtrl, _batchCtrl].any((c) => c.text.trim().isNotEmpty);
 
   /// A listed type that doesn't name the crop ("Other vegetables"): the
@@ -185,9 +188,9 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
     } else if (nameError != null) {
       error = 'Check the crop name above.';
     } else if (titleError != null) {
-      error = 'Listing title: $titleError';
+      error = '${context.tr('Listing title')}: ${context.tr(titleError)}';
     } else if (customTitleError != null) {
-      error = 'Listing title: $customTitleError';
+      error = '${context.tr('Listing title')}: ${context.tr(customTitleError)}';
     } else if (title.isEmpty) {
       error = 'Enter a listing title.';
     } else if (title.length > CustomCrop.maxLength) {
@@ -212,6 +215,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       title: title,
       pricePerKg: price!,
       isActive: _isActive,
+      farmerDelivers: _farmerDelivers,
       batchNumber: _batchCtrl.text.trim(),
       availableStockKg: stock,
       farmId: _selectedFarm!.id,
@@ -231,21 +235,23 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
     }
   }
 
-  static String _successMessage(CustomCropChoice? choice) {
-    if (choice == null) return 'Crop listing published to the buyer marketplace!';
+  String _successMessage(CustomCropChoice? choice) {
+    if (choice == null) return context.tr('Crop listing published to the buyer marketplace!');
     if (choice.matched) {
-      return '"${choice.cropName}" is already in the crop list as "${choice.cropType}". Your listing is published!';
+      return context.trf('"{crop}" is already in the crop list as "{type}". Your listing is published!',
+          {'crop': choice.cropName, 'type': context.cropName(choice.cropType)});
     }
     if (choice.usesFallback) {
-      return '${choice.cropName} is published under "${choice.cropType}". Buyers will see "${choice.title}".';
+      return context.trf('{crop} is published under "{type}". Buyers will see "{title}".',
+          {'crop': choice.cropName, 'type': context.cropName(choice.cropType), 'title': choice.title});
     }
-    return '${choice.cropName} was added to the crop list and published!';
+    return context.trf('{crop} was added to the crop list and published!', {'crop': choice.cropName});
   }
 
   InputDecoration _decoration(String label, {String? hint, String? prefix, String? suffix}) {
     return InputDecoration(
-      labelText: label,
-      hintText: hint,
+      labelText: context.tr(label),
+      hintText: hint == null ? null : context.tr(hint),
       prefixText: prefix,
       suffixText: suffix,
       helperMaxLines: 4,
@@ -373,8 +379,8 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
           isEmpty: _selectedCropType == null,
           child: _selectedCropType == null
               ? const SizedBox.shrink()
-              : TrText(
-                  _isCustom ? 'My own crop' : _selectedCropType!,
+              : Text(
+                  _isCustom ? context.tr('My own crop') : context.cropName(_selectedCropType),
                   overflow: TextOverflow.ellipsis,
                 ),
         ),
@@ -428,9 +434,10 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       ),
       const SizedBox(height: 12),
       TextField(
+        textCapitalization: TextCapitalization.characters,
         controller: _batchCtrl,
         enabled: !_isSubmitting,
-        inputFormatters: [LengthLimitingTextInputFormatter(CustomCrop.maxLength)],
+        inputFormatters: [CapitalizeInput.capitals, LengthLimitingTextInputFormatter(CustomCrop.maxLength)],
         decoration: _decoration('Batch number (optional)'),
       ),
       const SizedBox(height: 4),
@@ -440,6 +447,10 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
         title: const TrText('Visible to buyers immediately', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
         value: _isActive,
         onChanged: _isSubmitting ? null : (val) => setState(() => _isActive = val),
+      ),
+      FarmerDeliversSwitch(
+        value: _farmerDelivers,
+        onChanged: _isSubmitting ? null : (val) => setState(() => _farmerDelivers = val),
       ),
       const SizedBox(height: 8),
       if (_errorText != null) ...[
@@ -477,14 +488,14 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       focusNode: _customNameFocus,
       enabled: !_isSubmitting,
       textCapitalization: TextCapitalization.sentences,
-      inputFormatters: [LengthLimitingTextInputFormatter(CustomCrop.maxLength)],
+      inputFormatters: [CapitalizeInput.words, LengthLimitingTextInputFormatter(CustomCrop.maxLength)],
       onChanged: (_) => setState(() => _customNameError = null),
       decoration: _decoration('Crop name', hint: 'e.g. Dragon fruit').copyWith(
         prefixIcon: Padding(
           padding: const EdgeInsets.all(8),
           child: CropIconBox(icon: CropIcons.cropIconFor(_customNameCtrl.text), size: 32, radius: 8),
         ),
-        errorText: _customNameError,
+        errorText: _customNameError == null ? null : context.tr(_customNameError!),
         helperText: _customNameHelp(),
       ),
     );
@@ -493,17 +504,17 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
   /// Live note under "Crop name": which crop type the typed crop will use.
   String _customNameHelp() {
     if (CustomCrop.validateName(_customNameCtrl.text) != null) {
-      return 'Type your crop\'s name the way buyers should see it.';
+      return context.tr('Type your crop\'s name the way buyers should see it.');
     }
     final choice = _customChoice();
     if (choice.matched) {
-      return 'Found in the crop list as "${choice.cropType}". We\'ll use that crop type.';
+      return context.trf('Found in the crop list as "{type}". We\'ll use that crop type.', {'type': context.cropName(choice.cropType)});
     }
     if (choice.usesFallback) {
-      return 'Not in the crop list yet. It will be listed under "${choice.cropType}", '
-          'and buyers will see "${choice.cropName}".';
+      return context.trf('Not in the crop list yet. It will be listed under "{type}", and buyers will see "{crop}".',
+          {'type': context.cropName(choice.cropType), 'crop': choice.cropName});
     }
-    return 'Not in the crop list yet. We\'ll ask the server to add "${choice.cropName}".';
+    return context.trf('Not in the crop list yet. We\'ll ask the server to add "{crop}".', {'crop': choice.cropName});
   }
 
   Widget _buildTitleField() {
@@ -511,18 +522,18 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
     String? help;
     if (_isCustom) {
       hint = 'e.g. Red, Grade A';
-      if (CustomCrop.validateName(_customNameCtrl.text) == null) help = 'Buyers will see: ${_customChoice().title}';
+      if (CustomCrop.validateName(_customNameCtrl.text) == null) help = context.trf('Buyers will see: {title}', {'title': _customChoice().title});
     } else if (_needsTitle) {
       hint = 'e.g. Upo';
-      help = '"$_selectedCropType" doesn\'t name the crop, so type your crop\'s name here.';
+      help = context.trf('"{type}" doesn\'t name the crop, so type your crop\'s name here.', {'type': context.cropName(_selectedCropType)});
     } else {
-      hint = _selectedCropType != null ? 'Defaults to "$_selectedCropType"' : 'e.g. Fresh Yellow Corn (Mais)';
+      hint = _selectedCropType != null ? context.trf('Defaults to "{crop}"', {'crop': context.cropName(_selectedCropType)}) : 'e.g. Fresh Yellow Corn (Mais)';
     }
     return TextField(
       controller: _titleCtrl,
       enabled: !_isSubmitting,
       textCapitalization: TextCapitalization.sentences,
-      inputFormatters: [LengthLimitingTextInputFormatter(CustomCrop.maxLength)],
+      inputFormatters: [CapitalizeInput.words, LengthLimitingTextInputFormatter(CustomCrop.maxLength)],
       // Keeps the "Buyers will see" preview up to date.
       onChanged: _isCustom ? (_) => setState(() {}) : null,
       decoration: _decoration(

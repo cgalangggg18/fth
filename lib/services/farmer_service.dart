@@ -148,6 +148,7 @@ class FarmerService {
     int? cropTypeId,
     String? cropName,
     double? availableStockKg,
+    bool farmerDelivers = false,
   }) async {
     final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}');
 
@@ -155,6 +156,7 @@ class FarmerService {
       'title': title.trim(),
       'price_per_kg': double.parse(pricePerKg.toStringAsFixed(2)),
       'is_active': isActive,
+      'farmer_delivers': farmerDelivers,
       if (batchNumber != null && batchNumber.trim().isNotEmpty) 'batch_number': batchNumber.trim(),
     };
 
@@ -267,6 +269,7 @@ class FarmerService {
     double? availableStockKg,
     double? pricePerKg,
     bool? isActive,
+    bool? farmerDelivers,
   }) async {
     final result = await updateListingWithMessage(
       listingId,
@@ -275,6 +278,7 @@ class FarmerService {
       availableStockKg: availableStockKg,
       pricePerKg: pricePerKg,
       isActive: isActive,
+      farmerDelivers: farmerDelivers,
     );
     lastUpdateListingError = result.success ? null : result.message;
     return result.success;
@@ -288,6 +292,7 @@ class FarmerService {
     double? availableStockKg,
     double? pricePerKg,
     bool? isActive,
+    bool? farmerDelivers,
   }) async {
     final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.listingsEndpoint}$listingId/');
 
@@ -297,6 +302,7 @@ class FarmerService {
       if (availableStockKg != null) 'available_stock_kg': double.parse(availableStockKg.toStringAsFixed(2)),
       if (pricePerKg != null) 'price_per_kg': double.parse(pricePerKg.toStringAsFixed(2)),
       'is_active': ?isActive,
+      'farmer_delivers': ?farmerDelivers,
     };
 
     debugPrint('PATCH Listing $listingId: ${jsonEncode(payload)}');

@@ -286,8 +286,8 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      TrText(
-                        crop.buyerTitle,
+                      Text(
+                        context.cropName(crop.buyerTitle),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),

@@ -632,8 +632,8 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TrText(
-                c.name,
+              Text(
+                context.cropName(c.name),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.text),

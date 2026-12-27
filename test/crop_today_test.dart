@@ -49,4 +49,14 @@ void main() {
     expect(cropWorkOn(oneDay, DateTime(2026, 12, 10)), [CropWork.planting]);
     expect(cropWorkOn(oneDay, DateTime(2026, 12, 11)), isEmpty);
   });
+
+  test('each job runs from its first until its last day', () {
+    final spans = cropWorkSpans(calendar);
+    expect(spans.map((s) => s.work), CropWork.values);
+    expect(spans.last.start, DateTime(2027, 2, 16));
+    expect(spans.last.end, DateTime(2027, 2, 20));
+    expect(cropWorkSpans(const ListingCalendar()), isEmpty);
+    expect(daysInSpan(DateTime(2027, 1, 15), DateTime(2027, 2, 14)), 31);
+    expect(daysInSpan(DateTime(2027, 1, 15), DateTime(2027, 1, 15)), 1);
+  });
 }

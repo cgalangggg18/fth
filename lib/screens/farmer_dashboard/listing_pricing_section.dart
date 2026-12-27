@@ -9,6 +9,7 @@ import 'add_expenses_sheet.dart';
 import 'crop_sheet_common.dart';
 import 'form_back_guard.dart';
 import '../../localization/app_phrases.dart';
+import '../../utils/capitalize_input.dart';
 
 /// "Pricing" section of the crop detail sheet, step by step: the expenses,
 /// the expected harvest (cost per kg), the profit per kg, and last the
@@ -976,6 +977,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
+                  inputFormatters: [CapitalizeInput.sentences],
                   controller: _tagCtrl,
                   enabled: !_saving,
                   maxLength: 100,

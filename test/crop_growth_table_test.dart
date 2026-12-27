@@ -29,4 +29,11 @@ void main() {
       expect(CropGrowth.isLongLived(crop), isFalse, reason: crop);
     }
   });
+
+  test('a crop can\'t be harvested on its planting day', () {
+    final planted = DateTime(2026, 12, 27);
+    expect(earliestHarvestDay('Tomato', planted), DateTime(2027, 1, 26)); // half of 60 days
+    expect(earliestHarvestDay('Avocado', planted), DateTime(2026, 12, 27 + 180));
+    expect(earliestHarvestDay('Some new crop', planted), DateTime(2026, 12, 28));
+  });
 }

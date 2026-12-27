@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:farmm/theme/app_theme.dart';
-import 'package:intl/intl.dart';
 import '../../localization/app_phrases.dart';
 import '../../services/auth_service.dart';
 import '../../services/logistics_service.dart';
 import 'logistics_common.dart';
+import '../../widgets/ask_text_dialog.dart';
 import '../../widgets/more_info.dart';
+import '../../widgets/strike_card.dart';
 import '../../widgets/app_header.dart';
 
 /// The company's Strikes (GET /api/movers/strikes/), newest first: giving a
@@ -20,12 +21,38 @@ class LogisticsStrikesScreen extends StatefulWidget {
 
 class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
   late Future<LogisticsResult<List<MoverStrike>>> _load = _fetch();
-  static final DateFormat _date = DateFormat('MMM d, y');
 
   Future<LogisticsResult<List<MoverStrike>>> _fetch() async {
     final result = await LogisticsService.instance.fetchStrikes();
     if (result.authExpired) AuthService.sessionExpired.value = true;
     return result;
+  }
+
+  /// The Strike whose review request is being sent.
+  int? _sending;
+
+  Future<void> _askReview(MoverStrike s) async {
+    final id = s.id;
+    if (id == null || _sending != null) return;
+    final reason = await askTextDialog(
+      context,
+      title: 'Ask for a review',
+      hint: 'Why do you think this Strike was a mistake?',
+      accent: LogisticsColors.dark,
+    );
+    if (reason == null || !mounted) return;
+    setState(() => _sending = id);
+    final result = await LogisticsService.instance.askStrikeReview(id, reason);
+    if (result.authExpired) AuthService.sessionExpired.value = true;
+    if (!mounted) return;
+    setState(() => _sending = null);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: TrText(result.success ? 'Sent. Staff will look at this Strike again.' : result.message),
+        backgroundColor: result.success ? null : Colors.red.shade700,
+      ));
+    if (result.success) await _reload();
   }
 
   Future<void> _reload() async {
@@ -82,29 +109,16 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
                 else ...[
                   TrText(
                     '{count} Strikes',
-                    values: {'count': strikes.length},
+                    values: {'count': strikes.where((s) => !s.removed).length},
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                   ),
                   const SizedBox(height: 8),
                   for (final s in strikes)
-                    Card(
-                      elevation: 0,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(color: Colors.grey.shade200),
-                      ),
-                      child: ListTile(
-                        leading: Icon(Icons.flag_outlined, color: AppColors.ink(Colors.red.shade600)),
-                        title: TrText(s.reasonLabel, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: TrText(
-                          [
-                            if (s.orderId != null) context.trf('Order #{id}', {'id': s.orderId}),
-                            if (s.createdAt != null) _date.format(s.createdAt!),
-                            ?s.note,
-                          ].join(' • '),
-                        ),
-                      ),
+                    StrikeCard(
+                      strike: s,
+                      accent: LogisticsColors.dark,
+                      sending: _sending != null && _sending == s.id,
+                      onAskReview: () => _askReview(s),
                     ),
                 ],
               ],

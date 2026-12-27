@@ -8,6 +8,7 @@ import '../../utils/number_input.dart';
 import '../../widgets/crop_opex_widgets.dart';
 import 'form_back_guard.dart';
 import '../../localization/app_phrases.dart';
+import '../../utils/capitalize_input.dart';
 
 /// Expense amounts: digits and one dot, at most 2 decimals, and at most 10
 /// digits before the dot (the server's DECIMAL(12, 2) amount column).
@@ -401,7 +402,7 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
       isExpanded: true,
       decoration: _inputBox(label: context.tr('Crop'), hint: context.tr('Choose a crop')),
       items: [
-        for (final c in crops) DropdownMenuItem(value: c.id, child: TrText('${c.emoji}  ${c.name}', overflow: TextOverflow.ellipsis)),
+        for (final c in crops) DropdownMenuItem(value: c.id, child: Text(context.cropName('${c.emoji}  ${c.name}'), overflow: TextOverflow.ellipsis)),
       ],
       onChanged: _saving ? null : (id) => setState(() => _cropId = id),
     );
@@ -475,6 +476,7 @@ class _AddExpensesSheetState extends State<AddExpensesSheet> {
             Padding(
               padding: const EdgeInsets.only(left: 42, top: 6),
               child: TextField(
+                inputFormatters: [CapitalizeInput.sentences],
                 controller: line.note,
                 enabled: !_saving,
                 maxLength: OpexTag.maxNoteLength,
@@ -672,6 +674,7 @@ class _EditExpenseSheetState extends State<EditExpenseSheet> {
                 _DateField(date: _date, onTap: _saving ? null : _pickDate),
                 const SizedBox(height: 12),
                 TextField(
+                  inputFormatters: [CapitalizeInput.sentences],
                   controller: _note,
                   enabled: !_saving,
                   maxLength: OpexTag.maxNoteLength,

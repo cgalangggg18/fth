@@ -290,12 +290,14 @@ const List<String> buyerV3OrderSteps = [
 List<String> buyerOrderStepsFor(BuyerOrder order) => order.isV3 ? buyerV3OrderSteps : buyerOrderSteps;
 
 /// The buyer must pay now: a delivered Order has arrived, or a Buyer
-/// Pickup was collected (and no problem report is waiting for Staff).
+/// Pickup was collected (and no problem report is waiting for Staff). The
+/// server's `actions` decide when it sent them.
 bool orderAwaitsPayment(BuyerOrder order) =>
     order.isV3 &&
-    !order.problemWaiting &&
     !order.paymentSucceeded &&
-    (order.status == 'arrived' || (order.status == 'picked_up' && order.fulfilment == 'buyer_pickup'));
+    (order.actions?.has('pay') ??
+        (!order.problemWaiting &&
+            (order.status == 'arrived' || (order.status == 'picked_up' && order.fulfilment == 'buyer_pickup'))));
 
 /// The steps of an order as the backend really tracks them today:
 /// the order is placed and the farmer's stock is reserved at once, a

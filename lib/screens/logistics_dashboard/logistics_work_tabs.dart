@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../services/auth_service.dart';
 import '../../services/logistics_service.dart';
 import 'logistics_common.dart';
+import '../../widgets/order_action_note.dart';
 import 'job_filters.dart';
 import '../../widgets/delivery_qr.dart';
 import '../../widgets/drop_section.dart' show DropArrow, DropCard;
@@ -297,7 +298,10 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
   }
 
   Future<void> _choose(OpenDelivery d) async {
-    final ok = await showDialog<bool>(
+    // Ratings are due: the server's answer opens the rating screen, so there
+    // is nothing to confirm yet.
+    final rateFirst = d.actions?['choose']?.waitsForRatings ?? false;
+    final ok = rateFirst ? true : await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: TrText('Carry order #{id}?', values: {'id': d.orderId}),
@@ -1029,7 +1033,7 @@ class _DeliveryCard extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               TrText(
-                [?d.cropName, formatKg(d.quantityKg)].join(' • '),
+                [if (d.cropName != null) context.cropName(d.cropName), formatKg(d.quantityKg)].join(' • '),
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
               ),
               const SizedBox(height: 4),
@@ -1109,6 +1113,16 @@ class _DeliveryCard extends StatelessWidget {
                     ),
                   ),
                 ),
+              OrderActionNote(d.actions?['add_to_trip']),
+              if (onRelease != null && d.giveBackFreeUntil != null)
+                IconLine(
+                  icon: Icons.undo,
+                  text: d.releaseGivesStrike()
+                      ? 'Giving it back now adds a Strike.'
+                      : context.trf('Free to give back until {time}.', {
+                          'time': DateFormat('MMM d, h:mm a').format(d.giveBackFreeUntil!),
+                        }),
+                ),
               // Wrap, not Row: with large text the buttons move to a second
               // line instead of overflowing.
               Wrap(
@@ -1173,6 +1187,7 @@ class _OpenDeliveryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final d = delivery;
     final warn = (d.buyerStrikes ?? 0) > 0;
+    final held = d.actions?['choose'];
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -1193,7 +1208,7 @@ class _OpenDeliveryCard extends StatelessWidget {
                     OrderNumberBadge(label: 'Order #${d.orderId}', color: LogisticsColors.dark),
                     const SizedBox(height: 4),
                     TrText(
-                      [?d.cropName, formatKg(d.weightKg)].join(' • '),
+                      [if (d.cropName != null) context.cropName(d.cropName), formatKg(d.weightKg)].join(' • '),
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                     ),
                   ],
@@ -1240,11 +1255,12 @@ class _OpenDeliveryCard extends StatelessWidget {
               ],
             ),
           ),
+          OrderActionNote(held),
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: busy ? null : onChoose,
+              onPressed: busy || (held != null && !held.available && !held.waitsForRatings) ? null : onChoose,
               icon: busy
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                   : const Icon(Icons.add_task),

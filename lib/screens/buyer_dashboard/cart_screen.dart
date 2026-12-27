@@ -16,6 +16,7 @@ import 'marketplace_widgets.dart';
 import '../../localization/app_phrases.dart';
 import '../../widgets/more_info.dart';
 import '../../widgets/app_header.dart';
+import '../../utils/capitalize_input.dart';
 
 /// Cart and checkout. Each cart line is sent as its own order to
 /// POST /api/businesses/v2/orders/.
@@ -89,6 +90,8 @@ class _CartScreenState extends State<CartScreen> {
           controller: controller,
           autofocus: true,
           maxLines: 3,
+          textCapitalization: TextCapitalization.sentences,
+          inputFormatters: [CapitalizeInput.sentences],
           maxLength: 300,
           decoration: const InputDecoration(hintText: 'e.g. Pack in 25kg sacks, morning delivery'),
         ),
@@ -292,7 +295,8 @@ class _CartScreenState extends State<CartScreen> {
           final message = own ?? 'Not sent: fix the item marked in red, then send again.';
           if (own != null) {
             _lineErrors[item.listingId] = own;
-            if (own.toLowerCase().contains('request key')) cart.resetIdempotencyKey(item.listingId);
+            final ownCode = i < batch.itemCodes.length ? batch.itemCodes[i] : null;
+            if (ownCode == 'request_key_reused' || own.toLowerCase().contains('request key')) cart.resetIdempotencyKey(item.listingId);
           }
           results.add(_LineResult(name: item.crop.buyerDisplayName, kg: item.quantityKg, placed: false, message: message));
         }
@@ -488,7 +492,7 @@ class _CartScreenState extends State<CartScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            TrText(r.kg > 0 ? '${r.name} • ${BuyerFormat.kg(r.kg)}' : r.name,
+                            Text(r.kg > 0 ? '${context.cropName(r.name)} • ${BuyerFormat.kg(r.kg)}' : context.cropName(r.name),
                                 style: const TextStyle(fontWeight: FontWeight.bold)),
                             const SizedBox(height: 2),
                             TrText(
@@ -570,7 +574,7 @@ class _CartScreenState extends State<CartScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: TrText('Removed ${removed.crop.buyerDisplayName} from your cart.'),
+        content: TrText('Removed {crop} from your cart.', values: {'crop': context.cropName(removed.crop.buyerDisplayName)}),
         duration: const Duration(seconds: 6),
         // A SnackBar with an action would otherwise stay until it is closed.
         persist: false,
@@ -968,8 +972,8 @@ class _CartLineTileState extends State<_CartLineTile> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TrText(
-                      crop.buyerTitle,
+                    Text(
+                      context.cropName(crop.buyerTitle),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
@@ -1280,7 +1284,7 @@ class _ReviewOrdersDialog extends StatelessWidget {
         children: [
           for (final l in lines) ...[
             Text(
-              '${l.item.crop.buyerDisplayName} • ${BuyerFormat.kg(l.item.quantityKg)}',
+              '${context.cropName(l.item.crop.buyerDisplayName)} • ${BuyerFormat.kg(l.item.quantityKg)}',
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             Text(

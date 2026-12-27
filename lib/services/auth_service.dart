@@ -64,6 +64,10 @@ class LoginResult {
   /// "Account verification is required before login." Empty when there is none.
   final String serverDetail;
 
+  /// The server's short name for the refusal (`verification_required`,
+  /// `wrong_role_login`, `cannot_log_in_here`). Empty when there is none.
+  final String serverCode;
+
   LoginResult({
     required this.success,
     required this.statusCode,
@@ -72,17 +76,21 @@ class LoginResult {
     this.token,
     this.failure = AuthFailure.none,
     this.serverDetail = '',
+    this.serverCode = '',
   });
 
   /// Farmer login refused because the mailed code was not entered yet.
-  bool get needsVerification => serverDetail.toLowerCase().contains('verification is required');
+  bool get needsVerification =>
+      serverCode == 'verification_required' || serverDetail.toLowerCase().contains('verification is required');
 
   /// Farmer login refused because the account is not a farmer account.
-  bool get isNotFarmerAccount => serverDetail.toLowerCase().contains('cannot use farmer login');
+  bool get isNotFarmerAccount =>
+      serverCode == 'wrong_role_login' || serverDetail.toLowerCase().contains('cannot use farmer login');
 
   /// Business login refused. The server says this both for an account that
   /// is not verified yet and for an account of another role.
-  bool get cannotLogInHere => serverDetail.toLowerCase().contains('cannot log in here');
+  bool get cannotLogInHere =>
+      serverCode == 'cannot_log_in_here' || serverDetail.toLowerCase().contains('cannot log in here');
 }
 
 /// Answer of the smaller account requests (new code, recovery, new password).
@@ -628,6 +636,7 @@ class AuthService {
           errorMessage: message,
           failure: failure,
           serverDetail: serverDetail,
+          serverCode: _serverCode(response.body),
         );
       }
     } catch (e) {
@@ -663,6 +672,17 @@ class AuthService {
     }
   }
 
+  /// The error's `code`, or '' when the answer has none.
+  static String _serverCode(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      final code = decoded is Map ? decoded['code'] : null;
+      return code is String ? code : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// The readable part of an error answer: "detail"/"error"/"message", or
   /// the field errors ("new password: This password is too common.").
   /// Null when the body is not JSON (for example an HTML error page).
@@ -674,6 +694,7 @@ class AuthService {
       if (direct != null) return direct.toString();
       final parts = <String>[];
       decoded.forEach((key, value) {
+        if (key == 'code') return;
         final text = value is List ? value.join(' ') : value?.toString() ?? '';
         if (text.isEmpty) return;
         parts.add(key == 'non_field_errors' ? text : '${key.toString().replaceAll('_', ' ')}: $text');

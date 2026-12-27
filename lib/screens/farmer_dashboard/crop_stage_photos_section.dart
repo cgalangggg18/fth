@@ -12,6 +12,7 @@ import 'crop_sheet_common.dart';
 import 'form_back_guard.dart';
 import '../../localization/app_phrases.dart';
 import '../../widgets/more_info.dart';
+import '../../utils/capitalize_input.dart';
 
 /// "Photos" tab of the crop detail sheet: growth-stage photos of the crop
 /// behind this listing. Photos belong to the crop record, not the listing.
@@ -683,6 +684,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
               ),
               const SizedBox(height: 12),
               TextField(
+                inputFormatters: [CapitalizeInput.sentences],
                 controller: _captionCtrl,
                 enabled: !_uploading,
                 maxLength: 255,

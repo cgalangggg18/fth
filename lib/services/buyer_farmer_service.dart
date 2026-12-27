@@ -18,10 +18,11 @@ class BuyerFarmerService {
 
   /// `GET /api/businesses/farmers/<id>/` (business login).
   ///
-  /// Returns null when the server has no such profile (HTTP 404, or a server
-  /// that does not have this endpoint yet), so the screen can build the
-  /// profile from the listings instead. Throws [MarketplaceException] when
-  /// the login has expired or the server cannot be reached.
+  /// Returns null when the server does not have this route, so the screen can
+  /// build the profile from the listings instead. Throws
+  /// [MarketplaceException] when the farmer can't be shown (removed, not
+  /// verified, or blocked either way), the login has expired or the server
+  /// cannot be reached.
   static Future<FarmerPublicProfile?> loadProfile(String farmerId) async {
     if (_endpointMissing) return null;
     final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.businessFarmerProfileEndpoint(farmerId)}');
@@ -58,6 +59,9 @@ class BuyerFarmerService {
       if (response.statusCode == 405 || !isJson) {
         _endpointMissing = true;
         debugPrint('[FarmerProfile] the server has no farmer profile route; using the listings from now on');
+      }
+      if (isJson && response.statusCode == 404) {
+        throw const MarketplaceException('This farmer isn\'t available right now.');
       }
       return null;
     }

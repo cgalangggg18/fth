@@ -123,7 +123,7 @@ class _OpexScreenState extends State<OpexScreen> {
     final saved = await showEditExpenseSheet(
       context,
       expense: before,
-      cropName: '${entry.listing.cropEmoji} ${entry.displayName}',
+      cropName: context.cropName('${entry.listing.cropEmoji} ${entry.displayName}'),
       save: (draft) => _source.updateExpense(entry.listingId, before, draft),
     );
     if (!saved || !mounted) return;
@@ -143,7 +143,7 @@ class _OpexScreenState extends State<OpexScreen> {
           context.trf('"{tag}" ({amount}) will be removed from {crop}. This can\'t be undone.', {
             'tag': tag,
             'amount': _peso.format(expense.amount),
-            'crop': entry.displayName,
+            'crop': context.cropName(entry.displayName),
           }),
         ),
         actions: [
@@ -651,8 +651,8 @@ class _OpexScreenState extends State<OpexScreen> {
             title: Row(
               children: [
                 Flexible(
-                  child: TrText(
-                    e.displayName,
+                  child: Text(
+                    context.cropName(e.displayName),
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                   ),

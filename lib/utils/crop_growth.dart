@@ -142,6 +142,18 @@ DateTime clampDay(DateTime date, DateTime first, DateTime last) {
   return day;
 }
 
+/// The first believable harvest day of [cropName] planted on [planting]; an
+/// earlier date is a mistake, like harvesting on the planting day.
+/// - fruit trees and vines: half a year at the very least;
+/// - crops with a known growing time: half of their fewest days, so an early
+///   harvest or transplanted seedlings still pass;
+/// - other crops: the day after planting.
+DateTime earliestHarvestDay(String cropName, DateTime planting) {
+  final growth = CropGrowth.forCrop(cropName);
+  final days = CropGrowth.isLongLived(cropName) ? 180 : (growth == null ? 1 : (growth.minDays / 2).ceil());
+  return DateTime(planting.year, planting.month, planting.day + days);
+}
+
 /// The earliest day a crop-calendar date (land preparation, planting,
 /// harvest) may be set to:
 /// - a new date can't be in the past;

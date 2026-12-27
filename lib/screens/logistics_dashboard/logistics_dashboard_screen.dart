@@ -20,6 +20,7 @@ import '../../widgets/help_sheet.dart';
 import '../../widgets/password_strength_indicator.dart';
 import '../../localization/app_phrases.dart';
 import '../../services/phone_alerts.dart';
+import '../../utils/capitalize_input.dart';
 
 /// Home of a logged-in logistics manager: Deliveries, Trips, Vehicles,
 /// Messages and Profile, in the logistics light blue. Everything comes from
@@ -507,6 +508,7 @@ class _DriverSheetState extends State<_DriverSheet> {
               ),
               const SizedBox(height: 14),
               TextField(
+                inputFormatters: [CapitalizeInput.words],
                 controller: _name,
                 textCapitalization: TextCapitalization.words,
                 decoration: _field('Full name', 'full_name', icon: Icons.person_outline),
@@ -716,9 +718,10 @@ class _VehicleSheetState extends State<_VehicleSheet> {
                 ],
               ),
               const SizedBox(height: 8),
-              TextField(controller: _model, enabled: !_saving, decoration: _decoration('Truck model', 'truck_model')),
+              TextField(inputFormatters: [CapitalizeInput.words], textCapitalization: TextCapitalization.words, controller: _model, enabled: !_saving, decoration: _decoration('Truck model', 'truck_model')),
               const SizedBox(height: 12),
               TextField(
+                inputFormatters: [CapitalizeInput.capitals],
                 controller: _plate,
                 enabled: !_saving,
                 textCapitalization: TextCapitalization.characters,
@@ -1359,11 +1362,11 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
       saveLabel: 'Save changes',
       error: _message,
       fields: [
-        TextField(controller: _first, enabled: !_saving, textCapitalization: TextCapitalization.words, decoration: _field('First name', error: _errors['first_name'])),
+        TextField(inputFormatters: [CapitalizeInput.words], controller: _first, enabled: !_saving, textCapitalization: TextCapitalization.words, decoration: _field('First name', error: _errors['first_name'])),
         const SizedBox(height: 12),
-        TextField(controller: _middle, enabled: !_saving, textCapitalization: TextCapitalization.words, decoration: _field('Middle name (optional)', error: _errors['middle_name'])),
+        TextField(inputFormatters: [CapitalizeInput.words], controller: _middle, enabled: !_saving, textCapitalization: TextCapitalization.words, decoration: _field('Middle name (optional)', error: _errors['middle_name'])),
         const SizedBox(height: 12),
-        TextField(controller: _last, enabled: !_saving, textCapitalization: TextCapitalization.words, decoration: _field('Last name', error: _errors['last_name'])),
+        TextField(inputFormatters: [CapitalizeInput.words], controller: _last, enabled: !_saving, textCapitalization: TextCapitalization.words, decoration: _field('Last name', error: _errors['last_name'])),
         const SizedBox(height: 12),
         TextField(controller: _username, enabled: !_saving, autocorrect: false, decoration: _field('Username', error: _errors['username'])),
       ],

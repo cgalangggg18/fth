@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:farmm/theme/app_theme.dart';
-import 'package:intl/intl.dart';
 import '../../localization/app_phrases.dart';
 import '../../services/buyer_order_service.dart';
 import 'buyer_header.dart';
 import 'marketplace_widgets.dart';
+import '../../widgets/ask_text_dialog.dart';
 import '../../widgets/more_info.dart';
+import '../../widgets/strike_card.dart';
 
 /// The buyer's standing (GET /api/businesses/strikes/): their Strikes with
 /// the reason for each, and any Order closed as Unpaid that keeps them from
@@ -27,7 +28,31 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
     await _load;
   }
 
-  static final DateFormat _date = DateFormat('MMM d, y');
+  /// The Strike whose review request is being sent.
+  int? _sending;
+
+  Future<void> _askReview(BuyerStrike s) async {
+    final id = s.id;
+    if (id == null || _sending != null) return;
+    final reason = await askTextDialog(
+      context,
+      title: 'Ask for a review',
+      hint: 'Why do you think this Strike was a mistake?',
+      accent: BuyerColors.orange,
+    );
+    if (reason == null || !mounted) return;
+    setState(() => _sending = id);
+    final result = await BuyerOrderService.instance.askStrikeReview(id, reason);
+    if (!mounted) return;
+    setState(() => _sending = null);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: TrText(result.success ? 'Sent. Staff will look at this Strike again.' : result.message),
+        backgroundColor: result.success ? null : Colors.red.shade700,
+      ));
+    if (result.success) await _reload();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +110,7 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
                         ),
                         for (final b in standing.unpaidBlocks)
                           Text(
-                            '• ${b.orderId == null ? '' : '#${b.orderId} '}${b.cropName}',
+                            '• ${b.orderId == null ? '' : '#${b.orderId} '}${b.cropName}${b.nextStep == null ? '' : ': ${b.nextStep}'}',
                             style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.red.shade800)),
                           ),
                       ],
@@ -94,19 +119,19 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: standing.strikes.isEmpty ? AppColors.pale(BuyerColors.cream) : Colors.red.shade50,
+                    color: standing.activeCount == 0 ? AppColors.pale(BuyerColors.cream) : Colors.red.shade50,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
                     children: [
                       Icon(
-                        standing.strikes.isEmpty ? Icons.verified_outlined : Icons.warning_amber_rounded,
-                        color: standing.strikes.isEmpty ? BuyerColors.dark : Colors.red.shade700,
+                        standing.activeCount == 0 ? Icons.verified_outlined : Icons.warning_amber_rounded,
+                        color: standing.activeCount == 0 ? BuyerColors.dark : Colors.red.shade700,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: TrText(
-                          standing.strikes.isEmpty
+                          standing.activeCount == 0
                               ? 'No Strikes. Farmers see a good record when you order.'
                               : 'Farmers see your Strikes before they accept an order.',
                           style: const TextStyle(fontWeight: FontWeight.w600),
@@ -127,23 +152,11 @@ class _BuyerStrikesScreenState extends State<BuyerStrikesScreen> {
                 ),
                 const SizedBox(height: 12),
                 for (final s in standing.strikes)
-                  Card(
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(color: Colors.grey.shade200),
-                    ),
-                    child: ListTile(
-                      leading: Icon(Icons.flag_outlined, color: AppColors.ink(Colors.orange.shade900)),
-                      title: TrText(s.label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                      subtitle: Text(
-                        [
-                          if (s.orderId != null) context.trf('Order #{id}', {'id': s.orderId}),
-                          if (s.createdAt != null) _date.format(s.createdAt!),
-                          if (s.note.isNotEmpty) s.note,
-                        ].join(' • '),
-                      ),
-                    ),
+                  StrikeCard(
+                    strike: s,
+                    accent: BuyerColors.dark,
+                    sending: _sending != null && _sending == s.id,
+                    onAskReview: () => _askReview(s),
                   ),
               ],
             );

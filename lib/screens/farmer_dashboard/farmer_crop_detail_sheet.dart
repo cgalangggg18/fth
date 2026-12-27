@@ -20,6 +20,7 @@ import 'form_back_guard.dart';
 import 'listing_pricing_section.dart';
 import '../../services/listing_management_service.dart';
 import '../../localization/app_phrases.dart';
+import '../../utils/capitalize_input.dart';
 
 /// Management sheet for one of the farmer's listings, opened from Home with
 /// `showModalBottomSheet(isScrollControlled: true)`. Tabs: overview (price,
@@ -83,7 +84,9 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     super.initState();
     _listing = widget.listing;
     _refreshListing();
-    _loadCalendar();
+    // The list already carries it; ask only when it didn't.
+    _calendar = widget.listing.calendar;
+    if (_calendar == null) _loadCalendar();
   }
 
   Future<void> _loadCalendar() async {
@@ -134,6 +137,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
       if (fresh != null) {
         _refreshError = null;
         if (_writeCount == writesAtStart) {
+          _calendar = fresh.calendar ?? _calendar;
           // The list endpoint carries no stage photos; keep any we were given.
           _listing = fresh.stagePhotos.isEmpty && _listing.stagePhotos.isNotEmpty
               ? fresh.copyWith(stagePhotos: _listing.stagePhotos)
@@ -184,7 +188,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: TrText('Remove ${_listing.title}?'),
+        title: TrText('Remove {crop}?', values: {'crop': context.cropName(_listing.title)}),
         content: const TrText(
           'This listing will be removed from your crops and from the buyer marketplace. '
           'Orders already placed are kept. This cannot be undone.',
@@ -206,8 +210,9 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
     if (result.success) {
       widget.onRefreshNeeded();
       final messenger = ScaffoldMessenger.maybeOf(context);
+      final removed = context.trf('{crop} was removed.', {'crop': context.cropName(_listing.title)});
       Navigator.of(context).pop();
-      messenger?.showSnackBar(SnackBar(content: TrText('${_listing.title} was removed.')));
+      messenger?.showSnackBar(SnackBar(content: Text(removed)));
     } else {
       _snack(result.message, error: true);
     }
@@ -238,6 +243,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
         availableStockKg: edits.availableStockKg,
         batchNumber: (batch == null || batch.isEmpty) ? null : batch,
         clearBatchNumber: batch != null && batch.isEmpty,
+        farmerDelivers: edits.farmerDelivers,
       );
     });
     widget.onRefreshNeeded();
@@ -358,7 +364,11 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
 
   void _onCalendarSaved(Object _) {
     if (!mounted) return;
-    setState(() => _pricingRevision++);
+    setState(() {
+      _pricingRevision++;
+      // A list requested before this save has the old dates.
+      _writeCount++;
+    });
     _loadCalendar();
     widget.onRefreshNeeded();
     // The Crops tab shows the stage from these dates: re-read them there too.
@@ -514,8 +524,8 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
 
   Widget _buildHeader() {
     final subtitle = [
-      if (_listing.cropName.trim().isNotEmpty && _listing.cropName != _listing.title) _listing.cropName,
-      (_listing.batchNumber == null || _listing.batchNumber!.trim().isEmpty) ? 'No batch number' : _listing.batchNumber!,
+      if (_listing.cropName.trim().isNotEmpty && _listing.cropName != _listing.title) context.cropName(_listing.cropName),
+      (_listing.batchNumber == null || _listing.batchNumber!.trim().isEmpty) ? context.tr('No batch number') : _listing.batchNumber!,
     ].join(' • ');
 
     return Padding(
@@ -533,8 +543,8 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TrText(
-                  _listing.title,
+                Text(
+                  context.cropName(_listing.title),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: AppColors.text),
@@ -629,10 +639,10 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                   ],
                 ),
                 const Divider(height: 24),
-                _detailRow('Listing title', listing.title),
-                _detailRow('Crop', listing.cropName),
+                _detailRow('Listing title', context.cropName(listing.title)),
+                _detailRow('Crop', context.cropName(listing.cropName)),
                 // A typed crop: say why the type reads "Other".
-                if (listing.isCustomCrop) _detailRow('Crop type', '${listing.cropTypeName} (crop not in the list)'),
+                if (listing.isCustomCrop) _detailRow('Crop type', context.trf('{type} (crop not in the list)', {'type': context.cropName(listing.cropTypeName)})),
                 _detailRow(
                   'Batch number',
                   (listing.batchNumber == null || listing.batchNumber!.trim().isEmpty) ? 'Not set' : listing.batchNumber!,
@@ -840,7 +850,7 @@ final TextInputFormatter _textLimit = LengthLimitingTextInputFormatter(255);
 
 /// Fields a successful edit PATCH sent. Null means "not changed"; an empty
 /// [batchNumber] means the batch number was cleared.
-typedef _ListingEdits = ({String? title, double? pricePerKg, double? availableStockKg, String? batchNumber});
+typedef _ListingEdits = ({String? title, double? pricePerKg, double? availableStockKg, String? batchNumber, bool? farmerDelivers});
 
 /// Edit title, price, stock and batch. Stays open with a spinner until the
 /// PATCH finishes; on failure it shows the reason and keeps the input.
@@ -862,6 +872,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
   late final TextEditingController _stockCtrl = TextEditingController(text: _plainNumber(widget.listing.availableStockKg));
   late final TextEditingController _batchCtrl = TextEditingController(text: widget.listing.batchNumber ?? '');
 
+  late bool _farmerDelivers = widget.listing.farmerDelivers;
   bool _saving = false;
   String? _serverError;
 
@@ -873,7 +884,8 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
     return _titleCtrl.text != l.title ||
         _priceCtrl.text != l.pricePerKg.toStringAsFixed(2) ||
         _stockCtrl.text != _plainNumber(l.availableStockKg) ||
-        _batchCtrl.text != (l.batchNumber ?? '');
+        _batchCtrl.text != (l.batchNumber ?? '') ||
+        _farmerDelivers != l.farmerDelivers;
   }
 
   @override
@@ -901,7 +913,9 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
     final stockChanged = stock.toStringAsFixed(2) != before.availableStockKg.toStringAsFixed(2);
     final batchChanged = batch != (before.batchNumber ?? '').trim();
 
-    if (!titleChanged && !priceChanged && !stockChanged && !batchChanged) {
+    final deliversChanged = _farmerDelivers != before.farmerDelivers;
+
+    if (!titleChanged && !priceChanged && !stockChanged && !batchChanged && !deliversChanged) {
       Navigator.pop(context);
       return;
     }
@@ -917,6 +931,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
       pricePerKg: priceChanged ? price : null,
       availableStockKg: stockChanged ? stock : null,
       batchNumber: batchChanged ? batch : null,
+      farmerDelivers: deliversChanged ? _farmerDelivers : null,
     );
 
     if (result.success) {
@@ -926,6 +941,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
         pricePerKg: priceChanged ? price : null,
         availableStockKg: stockChanged ? stock : null,
         batchNumber: batchChanged ? batch : null,
+        farmerDelivers: deliversChanged ? _farmerDelivers : null,
       ));
     }
     if (!mounted) return;
@@ -941,10 +957,10 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
 
   InputDecoration _decoration(String label, {String? prefix, String? suffix, String? hint}) {
     return InputDecoration(
-      labelText: label,
+      labelText: context.tr(label),
       prefixText: prefix,
       suffixText: suffix,
-      hintText: hint,
+      hintText: hint == null ? null : context.tr(hint),
       errorMaxLines: 2,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
     );
@@ -954,15 +970,15 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
   /// read-only above the other fields.
   Widget _cropTypeNote(String cropType, {required bool custom}) {
     final text = custom
-        ? 'Crop type: $cropType (your crop isn\'t in the crop list, so buyers see the name in the title). '
+        ? 'Crop type: {type} (your crop isn\'t in the crop list, so buyers see the name in the title). '
             'The crop type can\'t be changed after publishing.'
-        : 'Crop type: $cropType. It can\'t be changed after publishing.';
+        : 'Crop type: {type}. It can\'t be changed after publishing.';
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(Icons.lock_outline, size: 16, color: AppColors.ink(Colors.grey.shade600)),
         const SizedBox(width: 6),
-        Expanded(child: TrText(text, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)))),
+        Expanded(child: TrText(text, values: {'type': context.cropName(cropType)}, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)))),
       ],
     );
   }
@@ -997,11 +1013,11 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
                   controller: _titleCtrl,
                   enabled: !_saving,
                   textCapitalization: TextCapitalization.sentences,
-                  inputFormatters: [_textLimit],
+                  inputFormatters: [CapitalizeInput.words, _textLimit],
                   // An "Other" crop is named by its title, so its name must be valid too.
                   validator: (v) => CustomCrop.validateTitle(v, customCrop: custom),
                   decoration: _decoration(custom ? 'Crop name & listing title' : 'Listing title').copyWith(
-                    helperText: custom ? 'Start with your crop\'s name, e.g. "Dragon fruit – Red".' : null,
+                    helperText: custom ? context.tr('Start with your crop\'s name, e.g. "Dragon fruit – Red".') : null,
                     helperMaxLines: 3,
                   ),
                 ),
@@ -1040,11 +1056,22 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
+                  textCapitalization: TextCapitalization.characters,
                   controller: _batchCtrl,
                   enabled: !_saving,
-                  inputFormatters: [_textLimit],
+                  inputFormatters: [CapitalizeInput.capitals, _textLimit],
                   decoration: _decoration('Batch number (optional)', hint: 'e.g. BATCH-2026-04'),
                 ),
+                const SizedBox(height: 4),
+                FarmerDeliversSwitch(
+                  value: _farmerDelivers,
+                  onChanged: _saving ? null : (v) => setState(() => _farmerDelivers = v),
+                ),
+                if (_farmerDelivers != widget.listing.farmerDelivers)
+                  TrText(
+                    'Orders already sent to you keep who delivers them.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  ),
                 if (_serverError != null) ...[
                   const SizedBox(height: 12),
                   FormErrorBanner(_serverError!),

@@ -12,6 +12,7 @@ import '../../widgets/sign_up_back_guard.dart';
 import 'farm_details_screen.dart';
 import '../../utils/age_validator.dart';
 import '../../widgets/birthdate_picker.dart';
+import '../../utils/capitalize_input.dart';
 
 class UserDetailsScreen extends StatefulWidget {
   const UserDetailsScreen({super.key});
@@ -373,6 +374,7 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
   }
 
   Widget _buildTextField(String label, TextEditingController controller, IconData icon, {String? hint, bool readOnly = false}) {
+    // Every typed field on this page is a name or an address.
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
       child: Column(
@@ -383,6 +385,8 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
           TextFormField(
             controller: controller,
             readOnly: readOnly,
+            textCapitalization: TextCapitalization.words,
+            inputFormatters: [CapitalizeInput.words],
             decoration: SignUpStyle.decoration(accent: _primaryColor, hint: hint == null ? null : context.tr(hint), enabled: !readOnly),
             validator: (value) => value == null || value.isEmpty ? AppLocalizations.of(context)!.translate('required') : null,
           ),

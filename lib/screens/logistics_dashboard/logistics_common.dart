@@ -344,7 +344,7 @@ class LogisticsChatScreen extends StatelessWidget {
         for (final d in LogisticsController.instance.deliveries)
           if (id != null && (d.farmerId == id || d.buyerId == id))
             ChatProfileOrder(
-              ['${context.tr('Order')} #${d.orderId}', ?d.cropName].join(' • '),
+              ['${context.tr('Order')} #${d.orderId}', if (d.cropName != null) context.cropName(d.cropName)].join(' • '),
               status(d.status),
             ),
       ],

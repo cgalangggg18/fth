@@ -197,7 +197,7 @@ class _ChatHeader extends StatelessWidget {
       orders: [
         for (final o in mine)
           ChatProfileOrder(
-            '${context.tr('Order')} #${o.orderId} • ${o.cropName}',
+            '${context.tr('Order')} #${o.orderId} • ${context.cropName(o.cropName)}',
             o.statusLabel,
           ),
       ],

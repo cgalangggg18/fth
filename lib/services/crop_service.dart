@@ -820,7 +820,7 @@ class CropService {
     if (_applyKnownFarmerNames(_lastMarketplaceListings)) marketplaceFeedVersion.value++;
   }
 
-  /// Fills in missing farmer names, farm locations and harvest dates from
+  /// Fills in missing farmer names and farm locations from
   /// `GET /api/businesses/farmers/<id>/` when the listings feed left them out.
   /// Failures or missing endpoints (404/405) are ignored so the feed still loads.
   static Future<void> _enrichMarketplaceListings(List<CropData> listings) async {
@@ -828,7 +828,9 @@ class CropService {
     for (final crop in listings) {
       final id = crop.farmerId?.trim();
       if (id == null || id.isEmpty) continue;
-      if (crop.farmerName == null || crop.farmLocation == null || !crop.hasHarvestDate) {
+      // Not for a missing harvest date: the profile sends the same listings as
+      // the feed, so it has no dates the feed left out.
+      if (crop.farmerName == null || crop.farmLocation == null) {
         idsToFetch.add(id);
       }
     }

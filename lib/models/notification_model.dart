@@ -64,7 +64,10 @@ class NotificationModel {
   /// cancellations) and for messages (the inbox doesn't say who wrote).
   String? get senderRole => switch (kind) {
         'order.proposed' || 'order.withdrawn' || 'order.problem' || 'order.completed' => 'Bulk_Buyer',
-        'order.accepted' || 'order.declined' || 'preorder.short' => 'Farmer',
+        'order.accepted' || 'order.declined' => 'Farmer',
+        // To the buyer it is about the farmer's harvest; to the farmer it is
+        // the system's own news (and has no single order).
+        'preorder.short' => orderId == null ? null : 'Farmer',
         'delivery.chosen' ||
         'delivery.released' ||
         'delivery.claimed' ||
@@ -96,7 +99,9 @@ class NotificationModel {
       id: 'server:$id',
       serverId: id,
       kind: kind,
-      type: orderId != null && orderId.isNotEmpty
+      type: kind.startsWith('strike.')
+          ? AlertType.server // opens the Strikes, not the order
+          : (orderId != null && orderId.isNotEmpty) || kind == 'preorder.short'
           ? AlertType.order
           : (kind == 'message.received' ? AlertType.message : AlertType.server),
       title: title is String && title.trim().isNotEmpty ? title.trim() : 'Notification',
@@ -106,6 +111,12 @@ class NotificationModel {
       isRead: json['read_at'] != null,
     );
   }
+
+  /// Opens the Strikes page (buyers and logistics companies).
+  bool get opensStrikes => (kind ?? '').startsWith('strike.');
+
+  /// Opens the farmer's requested crops.
+  bool get opensCropRequests => (kind ?? '').startsWith('crop_type.');
 
   /// True when tapping should open the order (or the Orders tab).
   bool get opensOrders => type == AlertType.order;

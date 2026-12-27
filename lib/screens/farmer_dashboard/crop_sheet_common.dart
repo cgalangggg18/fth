@@ -104,6 +104,7 @@ Future<SheetOpResult> sheetUpdateListing(
   double? availableStockKg,
   double? pricePerKg,
   bool? isActive,
+  bool? farmerDelivers,
 }) async {
   try {
     final Object raw = await FarmerService().updateListingWithMessage(
@@ -113,6 +114,7 @@ Future<SheetOpResult> sheetUpdateListing(
       availableStockKg: availableStockKg,
       pricePerKg: pricePerKg,
       isActive: isActive,
+      farmerDelivers: farmerDelivers,
     );
     return _normalise(
       raw,
@@ -423,4 +425,32 @@ class SheetStepBody extends StatelessWidget {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
       );
+}
+
+/// Who brings the orders of a listing to the buyers: a logistics company, or
+/// the farmer (`farmer_delivers`). Used when publishing and when editing.
+class FarmerDeliversSwitch extends StatelessWidget {
+  final bool value;
+
+  /// Null while the form is being saved.
+  final ValueChanged<bool>? onChanged;
+
+  const FarmerDeliversSwitch({super.key, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      activeThumbColor: kSheetGreen,
+      title: const TrText('I will deliver it myself', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+      subtitle: TrText(
+        value
+            ? 'You bring new orders to the buyers. Logistics companies won\'t see them.'
+            : 'A logistics company picks it up at your farm.',
+        style: const TextStyle(fontSize: 12),
+      ),
+      value: value,
+      onChanged: onChanged,
+    );
+  }
 }

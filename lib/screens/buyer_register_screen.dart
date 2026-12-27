@@ -18,6 +18,7 @@ import '../utils/age_validator.dart';
 import '../widgets/birthdate_picker.dart';
 import '../widgets/signup_style.dart';
 import '../widgets/document_source_picker.dart';
+import '../utils/capitalize_input.dart';
 
 class BuyerRegisterScreen extends StatefulWidget {
   const BuyerRegisterScreen({super.key});
@@ -469,7 +470,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
 
               if (_currentStep == 1) ...[
                 const SignUpTitle('Business & Personal Info', 'Register your business to source directly from verified local produce farms.'),
-                _buildTextField(l10n.translate('business_name'), _businessNameController, Icons.business_outlined, hint: 'e.g. Metro Fresh Wholesalers Inc.'),
+                _buildTextField(l10n.translate('business_name'), _businessNameController, Icons.business_outlined, hint: 'e.g. Metro Fresh Wholesalers Inc.', capitalize: true),
                 _buildDropdownField<String>(
                   'Business category',
                   TextEditingController(text: _businessType),
@@ -478,9 +479,9 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   itemLabel: (type) => type,
                   onChanged: (type) => setState(() => _businessType = type),
                 ),
-                _buildTextField(l10n.translate('first_name'), _firstNameController, Icons.person_outline, hint: 'e.g. Maria'),
-                _buildTextField(l10n.translate('middle_name'), _middleNameController, Icons.person_outline, hint: 'e.g. Santos', isOptional: true),
-                _buildTextField(l10n.translate('last_name'), _lastNameController, Icons.person, hint: 'e.g. Dela Cruz'),
+                _buildTextField(l10n.translate('first_name'), _firstNameController, Icons.person_outline, hint: 'e.g. Maria', capitalize: true),
+                _buildTextField(l10n.translate('middle_name'), _middleNameController, Icons.person_outline, hint: 'e.g. Santos', isOptional: true, capitalize: true),
+                _buildTextField(l10n.translate('last_name'), _lastNameController, Icons.person, hint: 'e.g. Dela Cruz', capitalize: true),
                 _buildDateField(l10n.translate('dob'),_dobController, Icons.cake_outlined, onTap: _selectDateOfBirth),
               ] else if (_currentStep == 2) ...[
                 const SignUpTitle('Your account', 'Set up your login details and contact info for order updates.'),
@@ -639,6 +640,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     int? maxLength,
     List<TextInputFormatter>? inputFormatters,
     bool isOptional = false,
+    bool capitalize = false,
   }) {
     final l10n = AppLocalizations.of(context)!;
     return Padding(
@@ -655,7 +657,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
             keyboardType: keyboardType,
             onChanged: onChanged,
             maxLength: maxLength,
-            inputFormatters: inputFormatters,
+            textCapitalization: capitalize ? TextCapitalization.words : TextCapitalization.none,
+            inputFormatters: capitalize ? [CapitalizeInput.words] : inputFormatters,
             decoration: SignUpStyle.decoration(accent: primaryOrange, hint: hint == null ? null : context.tr(hint), suffix: suffixIcon, enabled: !readOnly),
             validator: (value) {
               if (isOptional) return null;
@@ -737,6 +740,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
         form.street,
         Icons.add_road_outlined,
         hint: l10n.translate('street_landmark_hint'),
+        capitalize: true,
       ),
       _buildTextField(
         '$labelPrefix${l10n.translate('postal_code')}',

@@ -15,7 +15,6 @@ import 'cart_screen.dart';
 import 'crop_details_screen.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
-import '../../services/ratings_service.dart' show RatingSummary;
 import '../ratings/rate_orders_screen.dart' show RatingCommentsCard, RatingSummaryLine;
 import '../../localization/app_phrases.dart';
 import '../../widgets/app_header.dart';
@@ -258,10 +257,10 @@ class _ProfileBody extends StatelessWidget {
         ],
         // Ratings with the latest comments (the server shows them from 3
         // revealed Ratings).
-        if (profile.listings.any((l) => l.farmerRating != null)) ...[
+        if (profile.rating != null) ...[
           const SizedBox(height: 12),
           RatingCommentsCard(
-            summary: profile.listings.map((l) => l.farmerRating).whereType<RatingSummary>().firstOrNull,
+            summary: profile.rating,
           ),
         ],
         const SizedBox(height: 22),
@@ -394,7 +393,7 @@ class _Header extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: RatingSummaryLine(
-                    summary: profile.listings.map((l) => l.farmerRating).whereType<RatingSummary>().firstOrNull,
+                    summary: profile.rating,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -405,7 +404,7 @@ class _Header extends StatelessWidget {
                 ),
                 if (profile.cropTypes.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  _Line(icon: Icons.eco_outlined, text: 'Grows ${profile.cropTypes.take(4).join(', ')}'),
+                  _Line(icon: Icons.eco_outlined, text: context.trf('Grows {crops}', {'crops': profile.cropTypes.take(4).map(context.cropName).join(', ')})),
                 ],
               ],
             ),
@@ -736,8 +735,8 @@ class _CropTile extends StatelessWidget {
                     Row(
                       children: [
                         Flexible(
-                          child: TrText(
-                            crop.buyerTitle,
+                          child: Text(
+                            context.cropName(crop.buyerTitle),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),

@@ -93,7 +93,7 @@ class CropOpexScreen extends StatelessWidget {
         return Scaffold(
           backgroundColor: AppColors.page,
           appBar: pageAppBar(
-          title: crop == null ? 'Crop expenses (OPEX)' : '${crop.emoji} ${crop.name}',
+          title: crop == null ? 'Crop expenses (OPEX)' : context.cropName('${crop.emoji} ${crop.name}'),
         ),
           floatingActionButton: crop == null
               ? null

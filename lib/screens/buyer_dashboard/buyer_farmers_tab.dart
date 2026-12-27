@@ -629,7 +629,7 @@ class _CropTypeChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final types = group.cropTypes;
-    final shown = types.take(_maxShown).toList();
+    final shown = types.take(_maxShown).map(context.cropName).toList();
     final extra = types.length - shown.length;
 
     Widget chip(String text) => Container(
@@ -871,8 +871,8 @@ class _CropTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TrText(
-                    crop.buyerTitle,
+                  Text(
+                    context.cropName(crop.buyerTitle),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),

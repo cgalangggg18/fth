@@ -99,6 +99,22 @@ class ListingCalendar {
         deliveryDate: _date(j['delivery_date']),
       );
 
+  /// True when [other] has the same dates and amounts.
+  bool sameAs(ListingCalendar? other) =>
+      other != null &&
+      calendarId == other.calendarId &&
+      landPreparationStart == other.landPreparationStart &&
+      landPreparationEnd == other.landPreparationEnd &&
+      plantingStart == other.plantingStart &&
+      plantingEnd == other.plantingEnd &&
+      harvestingStart == other.harvestingStart &&
+      harvestingEnd == other.harvestingEnd &&
+      packingDurationDays == other.packingDurationDays &&
+      expectedQuantityKg == other.expectedQuantityKg &&
+      actualHarvestedKg == other.actualHarvestedKg &&
+      preorderLeadTimeDays == other.preorderLeadTimeDays &&
+      deliveryDate == other.deliveryDate;
+
   /// True when nothing has been filled in yet.
   bool get isEmpty =>
       plantingStart == null && harvestingStart == null && harvestingEnd == null && expectedQuantityKg == null;
@@ -342,11 +358,9 @@ class ListingManagementService {
 
   // --- Remove listing ---------------------------------------------------
 
-  /// DELETE /api/farmers/listings/{id}/: soft-deletes the listing on the
-  /// server (deleted_at), so it never comes back after logout/login and
-  /// buyers stop seeing it. Orders already placed are kept.
-  /// Needs the backend change that adds this route; until it is deployed the
-  /// server answers 405 and nothing is removed.
+  /// DELETE /api/farmers/listings/{id}/: takes the listing off sale for good.
+  /// It leaves the farmer's list and the buyer marketplace; orders already
+  /// placed and past sales are kept.
   Future<ListingOpResult<void>> deleteListing(String listingId) async {
     final result = await _run<void>(
       () => http.delete(_uri(listingId, ''), headers: AuthService.authenticatedHeaders),
@@ -354,12 +368,9 @@ class ListingManagementService {
       'Couldn\'t remove the listing.',
       okMessage: 'Listing removed.',
     );
-    // DRF answers 405 {"detail": "Method \"DELETE\" not allowed."} before the route exists.
-    if (!result.success && (result.message.contains('405') || result.message.toLowerCase().contains('not allowed'))) {
-      return ListingOpResult(
-        success: false,
-        message: 'The server doesn\'t support removing listings yet. Hide it from buyers instead for now.',
-      );
+    // 404: it was already removed (for example on another phone).
+    if (!result.success && result.message.contains('No MarketplaceListing matches')) {
+      return const ListingOpResult(success: true, message: 'Listing removed.');
     }
     return result;
   }

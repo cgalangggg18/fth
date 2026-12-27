@@ -231,7 +231,7 @@ class _FarmerAnalyticsScreenState extends State<FarmerAnalyticsScreen> {
             for (final c in d.byCrop)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(c.farmName == null ? c.cropName : '${c.cropName} · ${c.farmName}'),
+                title: Text(c.farmName == null ? context.cropName(c.cropName) : '${context.cropName(c.cropName)} · ${c.farmName}'),
                 subtitle: Text(context.trf('{orders} orders · {kg} sold', {'orders': c.figures.orders, 'kg': _kg(c.figures.kgSold)})),
                 trailing: Text(_peso.format(c.figures.revenue), style: const TextStyle(fontWeight: FontWeight.bold)),
               ),

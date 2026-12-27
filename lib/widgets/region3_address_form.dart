@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../localization/app_phrases.dart';
 import '../services/region3_address_service.dart';
 import 'signup_style.dart';
+import '../utils/capitalize_input.dart';
 
 /// One address picked from the backend's Region III list: the province,
 /// city and barangay names, street and ZIP, and a map pin inside the
@@ -229,6 +230,7 @@ class Region3AddressFields extends StatelessWidget {
         SignUpLabeled(
           label: 'House number and street',
           child: TextFormField(
+            inputFormatters: [CapitalizeInput.words],
             controller: form.street,
             textCapitalization: TextCapitalization.words,
             decoration: _decoration(context, 'House number and street', Icons.add_road_outlined, hint: 'e.g. 12 Rizal St.'),

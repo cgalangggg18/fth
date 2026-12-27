@@ -12,6 +12,7 @@ import '../../widgets/address_load_notice.dart';
 import '../../widgets/help_sheet.dart';
 import '../../widgets/sign_up_back_guard.dart';
 import 'upload_documents_screen.dart';
+import '../../utils/capitalize_input.dart';
 
 class FarmDetailsScreen extends StatefulWidget {
   const FarmDetailsScreen({super.key});
@@ -293,8 +294,8 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
               ),
               // Spinner while the lists load; error with "Try again" if they fail.
               AddressLoadNotice(loading: _addressLoading, onRetry: _retryAddressLoad, color: _primaryColor),
-              _buildTextField(l10n.translate('street_address'), _streetController, Icons.add_road_outlined, hint: l10n.translate('street_landmark_hint')),
-              _buildTextField(l10n.translate('house_number_detailed'), _houseNumberController, Icons.home_outlined, hint: l10n.translate('enter_house_number_hint')),
+              _buildTextField(l10n.translate('street_address'), _streetController, Icons.add_road_outlined, hint: l10n.translate('street_landmark_hint'), inputFormatters: [CapitalizeInput.words]),
+              _buildTextField(l10n.translate('house_number_detailed'), _houseNumberController, Icons.home_outlined, hint: l10n.translate('enter_house_number_hint'), inputFormatters: [CapitalizeInput.words]),
               _buildTextField(l10n.translate('postal_code'), _postalCodeController, Icons.markunread_mailbox_outlined, hint: l10n.translate('enter_postal_code_hint'), readOnly: _postalLocked),
               const SizedBox(height: 32),
               ElevatedButton(
@@ -368,6 +369,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
             readOnly: readOnly,
             keyboardType: keyboardType,
             inputFormatters: inputFormatters,
+            textCapitalization: keyboardType == null ? TextCapitalization.words : TextCapitalization.none,
             decoration: SignUpStyle.decoration(accent: _primaryColor, hint: hint == null ? null : context.tr(hint), enabled: !readOnly),
             validator: validator ??
                 (value) => value == null || value.isEmpty ? AppLocalizations.of(context)!.translate('required') : null,

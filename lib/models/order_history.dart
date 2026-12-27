@@ -1,14 +1,21 @@
 /// One status change of a v3 Order (`history` in the v3 order object):
-/// `{"status": "accepted", "by": "farmer", "at": "…", "note": null}`.
+/// `{"type": "status", "status": "accepted", "by": "farmer", "at": "…", "note": null}`.
+/// An entry of another [type] is not a status change; it is named by its type.
 class OrderHistoryStep {
   final String status;
+
+  /// `status` for a change of status, else what happened (for example
+  /// `switched_to_buyer_pickup`).
+  final String type;
 
   /// `buyer`, `farmer`, `mover`, `staff` or `system`.
   final String by;
   final DateTime? at;
   final String? note;
 
-  const OrderHistoryStep({required this.status, required this.by, this.at, this.note});
+  const OrderHistoryStep({required this.status, required this.by, this.at, this.note, this.type = 'status'});
+
+  bool get isStatusChange => type == 'status';
 
   /// Oldest first, as the server sends them; unreadable rows are skipped.
   static List<OrderHistoryStep> listFrom(dynamic json) {
@@ -20,7 +27,9 @@ class OrderHistoryStep {
       if (status is! String || status.isEmpty) continue;
       final at = row['at'];
       final note = row['note'];
+      final type = row['type'];
       steps.add(OrderHistoryStep(
+        type: type is String && type.isNotEmpty ? type : 'status',
         status: status,
         by: row['by'] is String ? row['by'] as String : '',
         at: at is String ? DateTime.tryParse(at)?.toLocal() : null,
@@ -31,7 +40,11 @@ class OrderHistoryStep {
   }
 
   /// "Accepted", "Picked up", …
-  String get label => switch (status) {
+  String get label => isStatusChange ? _statusLabel : _words(type);
+
+  static String _words(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1).replaceAll('_', ' ');
+
+  String get _statusLabel => switch (status) {
         'proposed' => 'Proposed',
         'accepted' => 'Accepted',
         'chosen' => 'Delivery company chosen',
@@ -44,7 +57,7 @@ class OrderHistoryStep {
         'completed' => 'Completed',
         'cancelled' => 'Cancelled',
         'unpaid' => 'Closed as unpaid',
-        _ => status.isEmpty ? status : status[0].toUpperCase() + status.substring(1).replaceAll('_', ' '),
+        _ => _words(status),
       };
 
   /// "by the farmer", … (empty when unknown).
@@ -64,7 +77,7 @@ class OrderHistoryStep {
   static List<OrderHistoryStep> withMover(List<OrderHistoryStep> steps, String? moverName) {
     final name = moverName?.trim();
     if (name == null || name.isEmpty) return steps;
-    final accepted = steps.lastIndexWhere((s) => s.status == 'accepted');
+    final accepted = steps.lastIndexWhere((s) => s.isStatusChange && s.status == 'accepted');
     if (accepted < 0) return steps;
     return [
       ...steps.take(accepted + 1),
@@ -73,5 +86,5 @@ class OrderHistoryStep {
     ];
   }
 
-  bool get isStop => const {'declined', 'withdrawn', 'lapsed', 'cancelled', 'unpaid'}.contains(status);
+  bool get isStop => isStatusChange && const {'declined', 'withdrawn', 'lapsed', 'cancelled', 'unpaid'}.contains(status);
 }

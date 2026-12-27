@@ -122,7 +122,7 @@ class _SavedCropTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TrText(crop.buyerDisplayName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Text(context.cropName(crop.buyerDisplayName), style: const TextStyle(fontWeight: FontWeight.bold)),
                     if (seller.isNotEmpty)
                       TrText(seller, style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 12.5)),
                     const SizedBox(height: 4),

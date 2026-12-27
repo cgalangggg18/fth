@@ -11,6 +11,7 @@ import '../../services/unsent_messages.dart';
 import 'chat_widgets.dart';
 import 'farmer_auto_reply.dart';
 import '../../localization/app_phrases.dart';
+import '../../utils/capitalize_input.dart';
 
 /// The chat screen shared by bulk buyers and farmers: a header, the
 /// messages (mine on the right, theirs on the left, with day lines and
@@ -1075,7 +1076,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                       onSubmitted: (_) => _send(),
                       // Keeps the keyboard open for the next message.
                       onEditingComplete: () {},
-                      inputFormatters: [LengthLimitingTextInputFormatter(ConversationService.maxBodyLength)],
+                      inputFormatters: [CapitalizeInput.sentences, LengthLimitingTextInputFormatter(ConversationService.maxBodyLength)],
                       decoration: InputDecoration(
                         hintText: context.tr('Write a message…'),
                         isDense: true,
@@ -1321,6 +1322,7 @@ class _ReportDialogState extends State<_ReportDialog> {
             const TrText('The FTH team will review this chat. Tell us what went wrong.'),
             const SizedBox(height: 12),
             TextField(
+              inputFormatters: [CapitalizeInput.sentences],
               controller: _reason,
               autofocus: true,
               minLines: 2,

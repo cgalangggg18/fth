@@ -346,6 +346,7 @@ class UpcomingHarvestsStrip extends StatelessWidget {
             itemCount: harvests.length,
             separatorBuilder: (_, _) => const SizedBox(width: 10),
             itemBuilder: (context, i) => _buildCard(
+              context,
               harvests[i],
               width: MediaQuery.textScalerOf(context).scale(150).clamp(150, 220).toDouble(),
             ),
@@ -355,7 +356,7 @@ class UpcomingHarvestsStrip extends StatelessWidget {
     );
   }
 
-  Widget _buildCard(UpcomingHarvest h, {required double width}) {
+  Widget _buildCard(BuildContext context, UpcomingHarvest h, {required double width}) {
     final underway = h.timing.phase == HarvestPhase.now || h.timing.phase == HarvestPhase.started;
     final accent = underway ? _darkGreen : Colors.orange.shade800;
     return SizedBox(
@@ -380,8 +381,8 @@ class UpcomingHarvestsStrip extends StatelessWidget {
                     TrText(h.listing.cropEmoji, style: const TextStyle(fontSize: 22)),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: TrText(
-                        h.listing.title,
+                      child: Text(
+                        context.cropName(h.listing.title),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.text),
@@ -495,7 +496,7 @@ class _RestockDialogState extends State<_RestockDialog> {
   Widget build(BuildContext context) {
     final l = widget.listing;
     final dialog = AlertDialog(
-      title: TrText('Update stock: ${l.title}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      title: TrText('Update stock: {crop}', values: {'crop': context.cropName(l.title)}, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

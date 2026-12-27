@@ -5,6 +5,7 @@ import '../../localization/app_phrases.dart';
 import '../../services/ratings_service.dart';
 import 'rate_orders_screen.dart';
 import '../../widgets/app_header.dart';
+import '../../widgets/ask_text_dialog.dart';
 
 /// Profile > Ratings: my average, Orders I can still rate, Ratings of me
 /// (with "Ask for a review") and Ratings I gave (comments Staff did not show
@@ -67,35 +68,8 @@ class _MyRatingsScreenState extends State<MyRatingsScreen> {
 
   void _say(String text) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: TrText(text)));
 
-  Future<String?> _ask({required String title, required String hint, String initial = '', bool allowEmpty = false}) {
-    final controller = TextEditingController(text: initial);
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: TrText(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 500,
-          maxLines: 4,
-          minLines: 2,
-          decoration: InputDecoration(hintText: context.tr(hint), border: const OutlineInputBorder()),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const TrText('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: _accent),
-            onPressed: () {
-              final text = controller.text.trim();
-              if (text.isEmpty && !allowEmpty) return;
-              Navigator.pop(ctx, text);
-            },
-            child: const TrText('Send'),
-          ),
-        ],
-      ),
-    );
-  }
+  Future<String?> _ask({required String title, required String hint, String initial = '', bool allowEmpty = false}) =>
+      askTextDialog(context, title: title, hint: hint, accent: _accent, initial: initial, allowEmpty: allowEmpty);
 
   Future<void> _askReview(ReceivedRating r) async {
     final reason = await _ask(title: 'Ask for a review', hint: 'Why do you think this Rating is unfair?');

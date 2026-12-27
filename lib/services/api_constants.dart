@@ -27,9 +27,9 @@ class ApiConstants {
   static const String region3PostalCodesPath = '/static/dashboard/region3_postal_codes.json';
 
   // Verification & Registration V1 (logistics only)
-  static const String verifyMailboxEndpoint = '/api/verify-code/';
+  static const String verifyMailboxEndpoint = '/api/farmers/verify-code/';
   // Bulk buyer (business) codes are issued per business request and are only
-  // recognised by this endpoint, not by /api/verify-code/.
+  // recognised by this endpoint, not by /api/farmers/verify-code/.
   static const String verifyBusinessCodeEndpoint = '/api/businesses/verify-code/';
 
   // Asking the FTH team for a new mailed code. Both always answer 202.

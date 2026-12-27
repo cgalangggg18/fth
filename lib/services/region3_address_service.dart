@@ -104,6 +104,26 @@ class Region3Catalogue {
     return found.length == 1 ? found.first : null;
   }
 
+  /// The list's own spelling of a typed place, matched like [pinForNames].
+  /// Null when no single barangay matches.
+  ({String province, String city, String barangay})? officialNames({
+    required String province,
+    required String city,
+    required String barangay,
+  }) {
+    final b = _plain(barangay), c = _plain(city), p = _plain(province);
+    if (b.isEmpty || c.isEmpty) return null;
+    final found = [
+      for (final prov in provinces)
+        if (p.isEmpty || _plain(prov.name) == p)
+          for (final town in prov.cities)
+            if (_plain(town.name) == c)
+              for (final brgy in town.barangays)
+                if (_plain(brgy.name) == b) (province: prov.name, city: town.name, barangay: brgy.name),
+    ];
+    return found.length == 1 ? found.single : null;
+  }
+
   static final RegExp _noise = RegExp(r'\b(brgy|bgy|barangay|city of|city|municipality of|municipality|province of)\b');
 
   /// "Brgy. Sto. Niño (Pob.)" -> "sto nino pob".

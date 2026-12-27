@@ -16,6 +16,7 @@ import '../../widgets/sign_up_back_guard.dart';
 import '../bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
 import '../../widgets/help_sheet.dart';
 import '../../widgets/signup_style.dart';
+import '../../utils/capitalize_input.dart';
 
 /// Logistics (Mover Manager) sign-up on the v2 API
 /// (POST /api/movers/v2/register/upload-urls/, then v2/register/):
@@ -338,7 +339,12 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
       label: label,
       child: TextFormField(
         controller: c,
-        inputFormatters: formatters,
+        inputFormatters: formatters ??
+            switch (caps) {
+              TextCapitalization.words => [CapitalizeInput.words],
+              TextCapitalization.characters => [CapitalizeInput.capitals],
+              _ => null,
+            },
         // A field with a rule says what's wrong while typing.
         autovalidateMode: check == null ? AutovalidateMode.disabled : AutovalidateMode.onUserInteraction,
         keyboardType: keyboard,

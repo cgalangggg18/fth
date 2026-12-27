@@ -149,7 +149,8 @@ void showNewAlertsSnackBar(
       textColor: Colors.white,
       onPressed: () {
         if (!context.mounted) return;
-        if (single != null) {
+        // Strikes and crop requests open from the list, not the dashboard.
+        if (single != null && !single.opensStrikes && !single.opensCropRequests) {
           service.markAsRead(single.id);
           onOpen(single);
         } else {
