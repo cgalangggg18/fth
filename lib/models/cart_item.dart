@@ -17,20 +17,31 @@ class CartItem {
   /// after a timeout cannot create a second order.
   String? idempotencyKey;
 
+  /// The price per kg the buyer offers (v3 Agreed Price), or null to offer
+  /// the farmer's listed price.
+  double? offerPricePerKg;
+
   CartItem({
     required this.crop,
     required this.quantityKg,
     this.deliveryDate,
     this.idempotencyKey,
+    this.offerPricePerKg,
   });
+
+  /// The price per kg this line is ordered at.
+  double get pricePerKg => offerPricePerKg ?? crop.price;
+
+  /// True when the buyer offers a price other than the listed one.
+  bool get hasOwnOffer => offerPricePerKg != null && offerPricePerKg != crop.price;
 
   /// Listing primary key (the cart only accepts listings that have one).
   String get listingId => crop.listingId!;
 
   double get availableKg => crop.availableKg;
 
-  /// Price per kg times kg, from the farmer's listed price.
-  double get subtotal => crop.price * quantityKg;
+  /// Price per kg times kg, at the buyer's offer (else the listed price).
+  double get subtotal => pricePerKg * quantityKg;
 
   /// Kept for older call sites; same as [subtotal].
   double get totalPrice => subtotal;

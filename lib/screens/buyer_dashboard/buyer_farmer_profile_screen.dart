@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../utils/delivery_estimate.dart';
+import 'package:farmm/theme/app_theme.dart';
+import '../../utils/stable_network_image.dart';
 import 'package:provider/provider.dart';
 import '../../models/buyer_farmer_profile.dart';
 import '../../providers/cart_provider.dart';
@@ -7,11 +10,15 @@ import '../../services/buyer_saved_farmers.dart';
 import '../../services/crop_service.dart';
 import '../../utils/crop_status.dart';
 import 'add_to_cart_sheet.dart';
+import 'buyer_blocked_farmers.dart';
 import 'buyer_messages.dart';
 import 'cart_screen.dart';
 import 'crop_details_screen.dart';
 import 'listing_names.dart';
 import 'marketplace_widgets.dart';
+import '../ratings/rate_orders_screen.dart' show RatingCommentsCard, RatingSummaryLine;
+import '../../localization/app_phrases.dart';
+import '../../widgets/app_header.dart';
 
 /// A verified farmer's public profile, as a bulk buyer sees it: who they
 /// are, where they farm, and everything they have for sale.
@@ -139,7 +146,13 @@ class _BuyerFarmerProfileScreenState extends State<BuyerFarmerProfileScreen> {
     final profile = _profile;
 
     final Widget body;
-    if (profile == null && _loading) {
+    if (BlockedFarmers.isBlocked(widget.farmerId)) {
+      body = const MarketplaceMessage(
+        icon: Icons.block,
+        title: 'You blocked this farmer',
+        message: 'Unblock them in Profile → Blocked farmers to see their profile and listings again.',
+      );
+    } else if (profile == null && _loading) {
       body = const MarketplaceLoading(label: 'Loading farmer profile...');
     } else if (profile == null) {
       body = MarketplaceError(
@@ -159,32 +172,36 @@ class _BuyerFarmerProfileScreenState extends State<BuyerFarmerProfileScreen> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F7F8),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
-        surfaceTintColor: Colors.white,
-        elevation: 0,
-        title: const Text('Farmer profile', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        actions: [
+      backgroundColor: AppColors.page,
+      appBar: pageAppBar(
+          title: 'Farmer profile',
+          actions: [
+          if (!BlockedFarmers.isBlocked(widget.farmerId))
+            FarmerSafetyMenu(
+              farmerId: widget.farmerId,
+              farmerName: profile?.name,
+              onBlocked: () {
+                if (mounted) Navigator.of(context).maybePop();
+              },
+            ),
           IconButton(
             tooltip: 'Cart',
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CartScreen())),
             icon: Badge(
               isLabelVisible: cart.itemCount > 0,
-              label: Text('${cart.itemCount}'),
+              label: TrText('${cart.itemCount}'),
               backgroundColor: BuyerColors.orange,
               child: const Icon(Icons.shopping_cart_outlined),
             ),
           ),
         ],
-        bottom: _loading && profile != null
-            ? const PreferredSize(
+          bottom: _loading && profile != null
+            ? PreferredSize(
                 preferredSize: Size.fromHeight(2),
-                child: LinearProgressIndicator(minHeight: 2, color: BuyerColors.orange, backgroundColor: BuyerColors.cream),
+                child: LinearProgressIndicator(minHeight: 2, color: BuyerColors.orange, backgroundColor: AppColors.pale(BuyerColors.cream)),
               )
             : null,
-      ),
+        ),
       body: RefreshIndicator(
         color: BuyerColors.orange,
         onRefresh: () => _load(refreshFeed: true),
@@ -239,22 +256,30 @@ class _ProfileBody extends StatelessWidget {
           const SizedBox(height: 12),
           const _TrustNote(),
         ],
+        // Ratings with the latest comments (the server shows them from 3
+        // revealed Ratings).
+        if (profile.rating != null) ...[
+          const SizedBox(height: 12),
+          RatingCommentsCard(
+            summary: profile.rating,
+          ),
+        ],
         const SizedBox(height: 22),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
               const Flexible(
-                child: Text('Crops for sale', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                child: TrText('Crops for sale', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               ),
               const SizedBox(width: 8),
               if (listings.isNotEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(color: BuyerColors.cream, borderRadius: BorderRadius.circular(10)),
-                  child: Text(
+                  decoration: BoxDecoration(color: AppColors.pale(BuyerColors.cream), borderRadius: BorderRadius.circular(20)),
+                  child: TrText(
                     '${listings.length}',
-                    style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold),
+                    style: const TextStyle(color: BuyerColors.dark, fontWeight: FontWeight.bold),
                   ),
                 ),
             ],
@@ -292,12 +317,16 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final farmName = profile.farms.map((f) => f.name).whereType<String>().firstOrNull;
-    final title = profile.name ?? farmName ?? (profile.isVerified ? 'Verified farmer' : 'Farmer');
-    final subtitle = profile.name != null ? farmName : null;
+    // The farmer's own name. The listings feed sends only the farm's name,
+    // so until the farmer's name is known (from a chat with them or the
+    // server) the title says "Farmer" and the farm name stays on its own line
+    // below, never passed off as the farmer's name.
+    final title = profile.name ?? 'Farmer';
+    final subtitle = farmName;
     final cover = profile.coverPhotoUrl;
 
     return Container(
-      color: Colors.white,
+      color: AppColors.surface,
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -310,8 +339,8 @@ class _Header extends StatelessWidget {
                 width: double.infinity,
                 child: cover == null
                     ? const _CoverFallback()
-                    : Image.network(
-                        cover,
+                    : Image(
+                        image: StableNetworkImage(cover),
                         fit: BoxFit.cover,
                         errorBuilder: (context, error, stackTrace) => const _CoverFallback(),
                       ),
@@ -351,7 +380,7 @@ class _Header extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 4,
                   children: [
-                    Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                    TrText(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                     // Shrinks instead of overflowing at the largest text size.
                     if (profile.isVerified)
                       const FittedBox(fit: BoxFit.scaleDown, child: VerifiedBadge(label: 'Verified farmer')),
@@ -361,6 +390,13 @@ class _Header extends StatelessWidget {
                   const SizedBox(height: 4),
                   _Line(icon: Icons.agriculture_outlined, text: subtitle),
                 ],
+                // The Farmer's Ratings from every Buyer and Mover (server).
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: RatingSummaryLine(
+                    summary: profile.rating,
+                  ),
+                ),
                 const SizedBox(height: 4),
                 _Line(
                   icon: Icons.place_outlined,
@@ -369,7 +405,7 @@ class _Header extends StatelessWidget {
                 ),
                 if (profile.cropTypes.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  _Line(icon: Icons.eco_outlined, text: 'Grows ${profile.cropTypes.take(4).join(', ')}'),
+                  _Line(icon: Icons.eco_outlined, text: context.trf('Grows {crops}', {'crops': profile.cropTypes.take(4).map(context.cropName).join(', ')})),
                 ],
               ],
             ),
@@ -395,7 +431,7 @@ class _CoverFallback extends StatelessWidget {
       ),
       alignment: Alignment.centerRight,
       padding: const EdgeInsets.only(right: 24),
-      child: Icon(Icons.agriculture, size: 84, color: BuyerColors.orange.withValues(alpha: 0.18)),
+      child: Icon(Icons.agriculture, size: 84, color: BuyerColors.dark.withValues(alpha: 0.18)),
     );
   }
 }
@@ -411,13 +447,13 @@ class _Line extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 16, color: Colors.grey[600])),
+        Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 16, color: AppColors.textMuted)),
         const SizedBox(width: 6),
         Expanded(
-          child: Text(
+          child: TrText(
             text,
             style: TextStyle(
-              color: muted ? Colors.grey[500] : Colors.grey[800],
+              color: muted ? Colors.grey[500] : AppColors.text,
               fontStyle: muted ? FontStyle.italic : FontStyle.normal,
               fontSize: 13.5,
             ),
@@ -472,22 +508,22 @@ class _Stat extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
       decoration: BoxDecoration(
-        color: BuyerColors.cream,
+        color: AppColors.pale(BuyerColors.cream),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: BuyerColors.creamBorder),
       ),
       child: Column(
         children: [
-          Icon(icon, size: 20, color: BuyerColors.orange),
+          Icon(icon, size: 20, color: BuyerColors.dark),
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            child: TrText(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           ),
           // One line that shrinks, instead of breaking a word at large text.
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(label, maxLines: 1, style: TextStyle(color: Colors.grey[700], fontSize: 12)),
+            child: TrText(label, maxLines: 1, style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
           ),
         ],
       ),
@@ -506,23 +542,23 @@ class _FarmsCard extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFEDEEF0)),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.agriculture_outlined, size: 19, color: BuyerColors.orange),
+              const Icon(Icons.agriculture_outlined, size: 19, color: BuyerColors.dark),
               const SizedBox(width: 8),
-              Text(farms.length > 1 ? 'Farms' : 'Farm', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              TrText(farms.length > 1 ? 'Farms' : 'Farm', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ],
           ),
           const SizedBox(height: 10),
           if (farms.isEmpty)
-            Text(
+            TrText(
               "Farm details haven't been shared yet.",
               style: TextStyle(color: Colors.grey[500], fontStyle: FontStyle.italic, fontSize: 13),
             )
@@ -532,7 +568,7 @@ class _FarmsCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(farms[i].name ?? 'Farm ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  TrText(farms[i].name ?? 'Farm ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w600)),
                   if (farms[i].location != null) ...[
                     const SizedBox(height: 3),
                     _Line(icon: Icons.place_outlined, text: farms[i].location!),
@@ -562,7 +598,7 @@ class _TrustNote extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: BuyerColors.verified.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -570,8 +606,8 @@ class _TrustNote extends StatelessWidget {
           const Icon(Icons.verified_user_outlined, color: BuyerColors.verified, size: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              "Farm-to-Home checked this farmer's ID and farm documents before they could sell.",
+            child: TrText(
+              "FTH checked this farmer's ID and farm documents before they could sell.",
               style: TextStyle(color: Colors.green[900], fontSize: 12.5, height: 1.35),
             ),
           ),
@@ -590,16 +626,16 @@ class _RefreshErrorBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-      decoration: BoxDecoration(color: Colors.red[50], borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: Colors.red[50], borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
           Icon(Icons.cloud_off, size: 18, color: Colors.red[700]),
           const SizedBox(width: 8),
-          Expanded(child: Text(message, style: TextStyle(color: Colors.red[800], fontSize: 12.5))),
+          Expanded(child: TrText(message, style: TextStyle(color: Colors.red[800], fontSize: 12.5))),
           TextButton(
             onPressed: onRetry,
-            style: TextButton.styleFrom(foregroundColor: BuyerColors.orange),
-            child: const Text('Retry'),
+            style: TextButton.styleFrom(foregroundColor: BuyerColors.dark),
+            child: const TrText('Retry'),
           ),
         ],
       ),
@@ -615,21 +651,21 @@ class _EmptyCrops extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
       child: Column(
         children: [
           Icon(Icons.eco_outlined, size: 44, color: Colors.grey[350]),
           const SizedBox(height: 8),
-          Text(
+          TrText(
             loading ? 'Loading crops...' : 'No crops for sale right now',
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
           if (!loading) ...[
             const SizedBox(height: 4),
-            Text(
+            TrText(
               'Check back later: new harvests show up here when this farmer lists them.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+              style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
             ),
           ],
         ],
@@ -665,31 +701,31 @@ class _CropTile extends StatelessWidget {
     } else if (stage.isNotEmpty) {
       when = 'Stage: $stage';
     } else {
-      when = 'Harvest date not set';
+      when = noHarvestDateLabel(crop);
     }
     final stock = !crop.hasAvailableKg
         ? 'Stock not set'
-        : (crop.availableKg <= 0 ? 'Sold out' : '${BuyerFormat.kg(crop.availableKg)} left');
+        : (crop.availableKg <= 0 ? CartProvider.noKgLabel(crop) : '${BuyerFormat.kg(crop.availableKg)} left');
 
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: highlighted ? BuyerColors.orange : const Color(0xFFEDEEF0),
+              color: highlighted ? BuyerColors.orange : AppColors.line,
               width: highlighted ? 1.5 : 1,
             ),
           ),
           child: Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 child: SizedBox(width: 84, height: 84, child: CropPhoto(crop: crop, iconSize: 34)),
               ),
               const SizedBox(width: 12),
@@ -701,7 +737,7 @@ class _CropTile extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            crop.buyerTitle,
+                            context.cropName(crop.buyerTitle),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
@@ -710,7 +746,7 @@ class _CropTile extends StatelessWidget {
                         if (highlighted) ...[
                           const SizedBox(width: 6),
                           Flexible(
-                            child: Text(
+                            child: TrText(
                               '• viewing',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -722,29 +758,29 @@ class _CropTile extends StatelessWidget {
                     ),
                     // The farmer's own listing title ("White"), when it adds something.
                     if (crop.buyerDescription != null)
-                      Text(
+                      TrText(
                         crop.buyerDescription!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: Colors.grey[600], fontSize: 12.5),
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
                       ),
                     const SizedBox(height: 4),
                     // On sale / Pre-order; shrinks to fit at large text sizes.
                     SaleStatusBadge(crop: crop, compact: true),
                     const SizedBox(height: 5),
-                    Text(
+                    TrText(
                       '$when • $stock',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: unavailable != null ? Colors.red[700] : Colors.grey[700],
+                        color: unavailable != null ? Colors.red[700] : AppColors.textMuted,
                         fontSize: 12,
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    TrText(
                       BuyerFormat.pricePerKg(crop.price),
-                      style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold, fontSize: 14.5),
+                      style: const TextStyle(color: BuyerColors.dark, fontWeight: FontWeight.bold, fontSize: 14.5),
                     ),
                   ],
                 ),
@@ -791,7 +827,7 @@ class _AddButton extends StatelessWidget {
                   ),
                   child: Icon(
                     blocked ? Icons.block : (inCart ? Icons.shopping_cart : Icons.add_shopping_cart),
-                    color: blocked ? Colors.grey : (inCart ? Colors.white : BuyerColors.orange),
+                    color: blocked ? AppColors.grey : (inCart ? BuyerColors.onOrange : BuyerColors.dark),
                     size: 21,
                   ),
                 ),
@@ -799,9 +835,9 @@ class _AddButton extends StatelessWidget {
             ),
           ),
           if (inCart) ...[
-            Text(
+            TrText(
               BuyerFormat.kg(inCartKg),
-              style: const TextStyle(color: BuyerColors.orange, fontSize: 12, fontWeight: FontWeight.bold),
+              style: const TextStyle(color: BuyerColors.dark, fontSize: 12, fontWeight: FontWeight.bold),
             ),
           ],
         ],

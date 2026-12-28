@@ -1,4 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:farmm/theme/app_theme.dart';
+import 'package:http/http.dart' as http;
+import 'services/offline_cache.dart';
+import 'widgets/offline_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -7,13 +11,22 @@ import 'localization/app_localizations.dart';
 import 'providers/locale_provider.dart';
 import 'providers/user_provider.dart';
 import 'providers/farmer_registration_provider.dart';
-import 'providers/logistics_registration_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/order_provider.dart';
-import 'screens/language_selection_screen.dart';
+import 'screens/session_gate.dart';
+import 'screens/ratings/rate_orders_screen.dart';
+import 'screens/notifications_screen.dart';
+import 'screens/buyer_dashboard/buyer_order_notifications.dart' show buyerNotificationPalette;
+import 'services/notification_service.dart';
+import 'services/phone_alerts.dart';
 
-Future<void> main() async {
+// Every request goes through the weak-signal client: when the internet
+// drops, lists show their last saved copy instead of an error. The whole
+// start runs inside it, so Flutter starts and runs in the same zone.
+Future<void> main() => http.runWithClient(_start, OfflineCachingClient.new);
+
+Future<void> _start() async {
   WidgetsFlutterBinding.ensureInitialized();
   silenceLogsInRelease();
   installErrorSafetyNet();
@@ -21,13 +34,16 @@ Future<void> main() async {
   // already uses them.
   final settings = await SettingsProvider.load();
   final localeProvider = await LocaleProvider.load();
+  // New inbox items also show in the phone's notification bar while the
+  // app is open or in the background (no Firebase needed).
+  PhoneAlerts.instance.onTap = _openPhoneAlert;
+  await PhoneAlerts.instance.start();
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: localeProvider),
         ChangeNotifierProvider(create: (_) => UserProvider()),
         ChangeNotifierProvider(create: (_) => FarmerRegistrationProvider()),
-        ChangeNotifierProvider(create: (_) => LogisticsRegistrationProvider()),
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider(create: (_) => CartProvider()),
         ChangeNotifierProvider(create: (_) => OrderProvider()),
@@ -84,7 +100,7 @@ class FriendlyErrorBox extends StatelessWidget {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Container(
-        color: const Color(0xFFF5F5F5),
+        color: AppColors.pale(Color(0xFFF5F5F5)),
         alignment: Alignment.center,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(12),
@@ -111,6 +127,25 @@ class FriendlyErrorBox extends StatelessWidget {
   }
 }
 
+/// The app's Navigator, so screens can be opened from outside a page (the
+/// Ratings Due screen when the server answers `403 ratings_pending`).
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
+/// A tapped phone notification opens the inbox of the role logged in.
+void _openPhoneAlert(String role) {
+  final navigator = appNavigatorKey.currentState;
+  final service = PhoneAlerts.currentService;
+  if (navigator == null || service == null || service.role != role) return;
+  final palette = switch (role) {
+    NotificationService.roleBuyer => buyerNotificationPalette,
+    NotificationService.roleMover => NotificationPalette.logistics,
+    _ => NotificationPalette.farmer,
+  };
+  navigator.push(MaterialPageRoute<void>(
+    builder: (_) => NotificationsScreen(canOpenAlerts: false, service: service, palette: palette),
+  ));
+}
+
 class AgriGrowApp extends StatelessWidget {
   const AgriGrowApp({super.key});
 
@@ -119,13 +154,10 @@ class AgriGrowApp extends StatelessWidget {
     final localeProvider = Provider.of<LocaleProvider>(context);
 
     return MaterialApp(
-      title: 'AgriGrow',
+      navigatorKey: appNavigatorKey,
+      title: 'FTH',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        primarySwatch: Colors.green,
-        scaffoldBackgroundColor: Colors.white,
-        fontFamily: 'Roboto',
-      ),
+      theme: AppTheme.light,
       locale: localeProvider.locale,
       supportedLocales: const [
         Locale('en'),
@@ -150,10 +182,18 @@ class AgriGrowApp extends StatelessWidget {
           data: mediaQuery.copyWith(
             textScaler: settingsProvider.textScalerFor(mediaQuery.textScaler),
           ),
-          child: child ?? const SizedBox.shrink(),
+          // The role's colours, for every page, sheet and dialog.
+          child: Theme(
+            data: AppTheme.forRole(Provider.of<UserProvider>(context).selectedRole),
+            child: RatingsDueListener(
+              navigatorKey: appNavigatorKey,
+              child: OfflineBar(child: child ?? const SizedBox.shrink()),
+            ),
+          ),
         );
       },
-      home: const LanguageSelectionScreen(),
+      // Restores a saved login (stays logged in after closing the app/tab).
+      home: const SessionGate(),
     );
   }
 }

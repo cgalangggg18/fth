@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
 import '../../providers/user_provider.dart';
@@ -33,7 +34,7 @@ class ApprovalSuccessScreen extends StatelessWidget {
     final isBulkBuyer = userProvider.selectedRole == UserRole.bulkBuyer;
 
     final Color primaryColor = isFarmer
-        ? const Color(0xFF4CAF50)
+        ? const Color(0xFF2E7D32)
         : (isBulkBuyer ? const Color(0xFFF57C00) : const Color(0xFF03A9F4));
 
     final Color secondaryColor = isFarmer
@@ -48,7 +49,7 @@ class ApprovalSuccessScreen extends StatelessWidget {
         if (!didPop) AuthenticationScreen.backToLogin(context);
       },
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.page,
         body: SafeArea(
           // Fills the screen, and scrolls only when large text makes it taller.
           child: LayoutBuilder(
@@ -63,11 +64,11 @@ class ApprovalSuccessScreen extends StatelessWidget {
                       const SizedBox(height: 20),
                       Text(
                         l10n?.translate('complete_welcome') ?? 'Registration Submitted',
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.grey),
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.grey),
                       ),
                       Text(
                         isPendingReview ? 'Pending Admin Review' : (l10n?.translate('welcome_title') ?? 'Welcome!'),
-                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Colors.black87),
+                        style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.text),
                       ),
                       const Spacer(),
                       Center(
@@ -90,16 +91,16 @@ class ApprovalSuccessScreen extends StatelessWidget {
                             Text(
                               isPendingReview ? 'Application Pending Review' : (l10n?.translate('account_approved') ?? 'Account Approved!'),
                               textAlign: TextAlign.center,
-                              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Colors.black87),
+                              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: AppColors.text),
                             ),
                             const SizedBox(height: 12),
                             Text(
                               statusMessage ??
                                   (isPendingReview
-                                      ? 'Your application and verification details for $roleName have been received and are currently under review by AgriGrow admin staff.'
+                                      ? 'Your application and verification details for $roleName have been received and are currently under review by FTH admin staff.'
                                       : (l10n == null ? 'Welcome, $roleName! Your account is approved.' : l10n.translate('welcome_farmer').replaceAll('{name}', roleName))),
                               textAlign: TextAlign.center,
-                              style: const TextStyle(fontSize: 14, color: Colors.black54, height: 1.4),
+                              style: TextStyle(fontSize: 14, color: AppColors.textMuted, height: 1.4),
                             ),
                           ],
                         ),
@@ -113,7 +114,7 @@ class ApprovalSuccessScreen extends StatelessWidget {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: primaryColor,
                             minimumSize: const Size(double.infinity, 56),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
                           child: const Text(
                             'Proceed to Log In',

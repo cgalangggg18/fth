@@ -48,7 +48,10 @@ class ConversationService {
   /// Chat for the logged-in farmer.
   static final ConversationService farmer = ConversationService._('/api/farmers');
 
-  /// `/api/businesses` or `/api/farmers`.
+  /// Chat for the logged-in logistics manager (with farmers and buyers).
+  static final ConversationService logistics = ConversationService._('/api/movers');
+
+  /// `/api/businesses`, `/api/farmers` or `/api/logistics`.
   final String basePath;
 
   /// The server sends at most this many messages per request.
@@ -58,7 +61,9 @@ class ConversationService {
   static const int maxPhotos = 5;
   static const int maxBodyLength = 4000;
 
-  static const Duration _timeout = Duration(seconds: 20);
+  /// The free server can be slow, especially while it handles a few requests
+  /// in a row (opening a chat, blocking and reporting).
+  static const Duration _timeout = Duration(seconds: 40);
   static const Duration _uploadTimeout = Duration(seconds: 60);
 
   /// Stops paging after this many pages (10,000 messages) just in case.
@@ -245,9 +250,34 @@ class ConversationService {
   // --- Safety ---
 
   /// POST block/: stops messages both ways. Returns the updated chat.
-  Future<ChatConversation> block(int conversationId) async {
+  ///
+  /// The admin dashboard lists reports, not blocks, so every block also
+  /// files a report (POST report/) starting with "BLOCKED", with [reason]
+  /// when one was given. The block stands even if that report fails.
+  Future<ChatConversation> block(int conversationId, {String? reason}) async {
     final data = await _request('POST', _url('$conversationId/block/'), what: 'block this user');
+    final why = reason?.trim() ?? '';
+    try {
+      await report(
+        conversationId,
+        why.isEmpty ? 'BLOCKED: this user blocked the other person (no reason given).' : 'BLOCKED: $why',
+      );
+    } on ConversationException catch (e) {
+      debugPrint('[Chat] Block report not sent: ${e.message}');
+    }
     return _conversationFrom(data);
+  }
+
+  /// DELETE messages/{id}/: unsends one of this user's own messages (only
+  /// until its `unsend_until`). Returns the message, now unsent.
+  Future<ChatMessage> unsend(int conversationId, int messageId) async {
+    final data = await _request('DELETE', _url('$conversationId/messages/$messageId/'), what: 'unsend the message');
+    if (data is! Map) throw const ConversationException('The server sent an unexpected answer.');
+    try {
+      return ChatMessage.fromJson(Map<String, dynamic>.from(data));
+    } on FormatException {
+      throw const ConversationException('The server sent an unexpected answer.');
+    }
   }
 
   /// DELETE block/: lifts this user's block. Returns the updated chat.

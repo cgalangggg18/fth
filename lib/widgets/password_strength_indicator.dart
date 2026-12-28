@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../utils/password_validator.dart';
 
 class PasswordStrengthIndicator extends StatelessWidget {
   final String password;
-  final String? email;
+
+  /// Only "Change password" passes the account's name; the name rule is
+  /// shown only then.
   final String? name;
 
   const PasswordStrengthIndicator({
     super.key,
     required this.password,
-    this.email,
     this.name,
   });
 
@@ -17,7 +19,7 @@ class PasswordStrengthIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     if (password.isEmpty) return const SizedBox.shrink();
 
-    final result = PasswordValidator.validate(password, email: email, name: name);
+    final result = PasswordValidator.validate(password, name: name);
     final strength = result.strength;
 
     Color strengthColor;
@@ -50,10 +52,10 @@ class PasswordStrengthIndicator extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             // Flexible: the label wraps instead of overflowing with large text.
-            const Flexible(
+            Flexible(
               child: Text(
                 'Password Strength:',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.text),
               ),
             ),
             const SizedBox(width: 8),
@@ -68,7 +70,7 @@ class PasswordStrengthIndicator extends StatelessWidget {
           borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
             value: progress,
-            backgroundColor: Colors.grey.shade200,
+            backgroundColor: AppColors.line,
             valueColor: AlwaysStoppedAnimation<Color>(strengthColor),
             minHeight: 6,
           ),
@@ -77,9 +79,9 @@ class PasswordStrengthIndicator extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: Colors.grey.shade50,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.grey.shade200),
+            color: AppColors.pale(Colors.grey.shade50),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.line),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -90,7 +92,8 @@ class PasswordStrengthIndicator extends StatelessWidget {
               _buildRuleItem('At least 1 number (0-9)', result.hasNumber),
               _buildRuleItem('At least 1 special character (!@#\$%...)', result.hasSpecialChar),
               _buildRuleItem('No spaces', result.hasNoSpaces),
-              _buildRuleItem('Does not contain email or name', result.doesNotContainEmailOrName),
+              if (name != null && name!.trim().isNotEmpty)
+                _buildRuleItem('Does not contain your name', result.doesNotContainName),
             ],
           ),
         ),
@@ -115,7 +118,7 @@ class PasswordStrengthIndicator extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: isMet ? FontWeight.bold : FontWeight.normal,
-                color: isMet ? Colors.green.shade800 : Colors.grey.shade600,
+                color: isMet ? Colors.green.shade800 : AppColors.textMuted,
               ),
             ),
           ),

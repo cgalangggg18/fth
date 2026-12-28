@@ -10,13 +10,21 @@ import 'crop_service.dart';
 class BuyerFarmerService {
   BuyerFarmerService._();
 
+  /// True once the server showed it has no farmer profile route at all (a
+  /// 404/405 that is not a JSON answer). Until the app restarts, profiles are
+  /// then built from the listings without asking again, so the feed and the
+  /// farmer pages don't wait for one failing request per farmer.
+  static bool _endpointMissing = false;
+
   /// `GET /api/businesses/farmers/<id>/` (business login).
   ///
-  /// Returns null when the server has no such profile (HTTP 404, or a server
-  /// that does not have this endpoint yet), so the screen can build the
-  /// profile from the listings instead. Throws [MarketplaceException] when
-  /// the login has expired or the server cannot be reached.
+  /// Returns null when the server does not have this route, so the screen can
+  /// build the profile from the listings instead. Throws
+  /// [MarketplaceException] when the farmer can't be shown (removed, not
+  /// verified, or blocked either way), the login has expired or the server
+  /// cannot be reached.
   static Future<FarmerPublicProfile?> loadProfile(String farmerId) async {
+    if (_endpointMissing) return null;
     final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.businessFarmerProfileEndpoint(farmerId)}');
     final http.Response response;
     try {
@@ -39,7 +47,24 @@ class BuyerFarmerService {
     }
     // 404: unknown/unverified farmer, or a server without this endpoint.
     // 405: the route is missing and caught by another view.
-    if (response.statusCode == 404 || response.statusCode == 405) return null;
+    if (response.statusCode == 404 || response.statusCode == 405) {
+      // A real "farmer not found" from this route is JSON ({"detail": ...});
+      // a missing route is Django's HTML "Not Found" page (or a 405).
+      var isJson = false;
+      try {
+        isJson = jsonDecode(utf8.decode(response.bodyBytes)) is Map;
+      } catch (_) {
+        isJson = false;
+      }
+      if (response.statusCode == 405 || !isJson) {
+        _endpointMissing = true;
+        debugPrint('[FarmerProfile] the server has no farmer profile route; using the listings from now on');
+      }
+      if (isJson && response.statusCode == 404) {
+        throw const MarketplaceException('This farmer isn\'t available right now.');
+      }
+      return null;
+    }
     if (response.statusCode != 200) {
       throw MarketplaceException("Couldn't load this farmer (HTTP ${response.statusCode}).");
     }

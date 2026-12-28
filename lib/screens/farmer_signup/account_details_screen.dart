@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../widgets/phone_taken_notice.dart';
+import '../../services/phone_check.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
@@ -6,6 +9,9 @@ import '../../providers/farmer_registration_provider.dart';
 import '../../utils/password_validator.dart';
 import '../../widgets/password_strength_indicator.dart';
 import '../../widgets/sign_up_back_guard.dart';
+import '../../localization/app_phrases.dart';
+import '../../widgets/help_sheet.dart';
+import '../../widgets/signup_style.dart';
 import 'user_details_screen.dart';
 
 class AccountDetailsScreen extends StatefulWidget {
@@ -16,6 +22,7 @@ class AccountDetailsScreen extends StatefulWidget {
 }
 
 class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
+  static const Color _green = Color(0xFF2E7D32);
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
@@ -24,6 +31,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
   final _confirmPasswordController = TextEditingController();
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  bool _checkingPhone = false;
 
   @override
   void initState() {
@@ -53,10 +61,31 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
     super.dispose();
   }
 
+  /// Asks the server whether the number already has an account, then opens
+  /// the next step. When it can't be checked, the sign-up goes on.
+  Future<void> _continue() async {
+    if (!_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    final phone = _phoneController.text;
+    setState(() => _checkingPhone = true);
+    final used = await PhoneCheck.isUsed('Farmer', phone);
+    if (!mounted) return;
+    setState(() => _checkingPhone = false);
+    // Everything is checked again: a box may have been changed meanwhile.
+    if (!_formKey.currentState!.validate() || used == true || _phoneController.text != phone) return;
+
+    Provider.of<FarmerRegistrationProvider>(context, listen: false).updateAccountDetails(
+      phoneNumber: phone,
+      email: _emailController.text,
+      username: _usernameController.text,
+      password: _passwordController.text,
+    );
+    Navigator.push(context, MaterialPageRoute(builder: (context) => const UserDetailsScreen()));
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final provider = Provider.of<FarmerRegistrationProvider>(context, listen: false);
 
     // First sign-up step: Back leaves the whole sign-up, so it asks first
     // when something was typed.
@@ -65,77 +94,48 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
       title: SignUpBackGuard.leaveSignUpTitle,
       message: SignUpBackGuard.leaveSignUpMessage,
       leaveLabel: 'Leave',
-      color: const Color(0xFF4CAF50),
+      color: _green,
       child: Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFFE8F5E9), Colors.white],
-            stops: [0.0, 0.3],
-          ),
-        ),
-        child: SafeArea(
+      backgroundColor: AppColors.page,
+      appBar: signUpAppBar(
+        context,
+        accent: _green,
+        role: 'Farmer',
+        step: 1,
+        total: 5,
+        onHelp: () => showHelpSheet(context, topic: 'signup'),
+      ),
+      body: SafeArea(
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 8.0, top: 8.0),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: IconButton(
-                    onPressed: () => Navigator.maybePop(context),
-                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                    icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
-                  ),
-                ),
-              ),
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                  padding: const EdgeInsets.all(24.0),
                   child: Form(
                     key: _formKey,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const SizedBox(height: 20),
-                        Container(
-                          height: 120,
-                          width: 120,
-                          decoration: BoxDecoration(
-                            color: Colors.grey.shade200,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(Icons.person, size: 80, color: Color(0xFF4CAF50)),
-                        ),
-                        const SizedBox(height: 20),
-                        Text(
-                          l10n.translate('welcome_caps'),
-                          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: 2),
-                        ),
-                        Text(
-                          l10n.translate('register_manage_farm'),
-                          style: const TextStyle(fontSize: 16, color: Colors.grey),
-                        ),
-                        const SizedBox(height: 30),
+                        const SignUpStepBar(step: 1, total: 5, accent: _green),
+                        const SignUpTitle('Your account', 'Register to manage your farm. You will sign in with these.'),
                         _buildTextField(
                           label: l10n.translate('phone_caps'),
-                          hint: l10n.translate('enter_phone_hint'),
+                          hint: 'e.g. 09171234567',
                           controller: _phoneController,
                           keyboardType: TextInputType.phone,
                           maxLength: 11,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          inputFormatters: SignUpStyle.mobileDigits,
                           validator: (value) {
                             if (value == null || value.isEmpty) return l10n.translate('required');
-                            if (value.length != 11) {
-                              return l10n.translate('invalid_phone');
-                            }
-                            return null;
+                            final problem = SignUpStyle.checkMobile(value);
+                            if (problem != null) return context.tr(problem);
+                            return PhoneCheck.isKnownUsed(value) ? context.tr(PhoneCheck.takenMessage) : null;
                           },
                         ),
+                        PhoneTakenNotice(controller: _phoneController),
                         _buildTextField(
                           label: l10n.translate('email_address'),
-                          hint: l10n.translate('enter_email_hint'),
+                          hint: 'e.g. juan@gmail.com',
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
                           validator: (value) {
@@ -147,13 +147,13 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                         ),
                         _buildTextField(
                           label: l10n.translate('username_caps'),
-                          hint: l10n.translate('enter_username_hint'),
+                          hint: 'e.g. juan_farm',
                           controller: _usernameController,
                           validator: (value) => value == null || value.isEmpty ? l10n.translate('username_required') : null,
                         ),
                         _buildTextField(
                           label: l10n.translate('password_caps'),
-                          hint: l10n.translate('enter_password_hint'),
+                          hint: 'Create a password',
                           controller: _passwordController,
                           obscureText: _obscurePassword,
                           onChanged: (_) => setState(() {}),
@@ -162,21 +162,13 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                             tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                             onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                           ),
-                          validator: (value) => PasswordValidator.validatePasswordString(
-                            value,
-                            email: _emailController.text,
-                            name: _usernameController.text,
-                          ),
+                          validator: (value) => PasswordValidator.validatePasswordString(value),
                         ),
-                        PasswordStrengthIndicator(
-                          password: _passwordController.text,
-                          email: _emailController.text,
-                          name: _usernameController.text,
-                        ),
+                        PasswordStrengthIndicator(password: _passwordController.text),
                         const SizedBox(height: 16),
                         _buildTextField(
                           label: l10n.translate('re_enter_password_caps'),
-                          hint: l10n.translate('re_enter_password_caps'),
+                          hint: 'Type the password again',
                           controller: _confirmPasswordController,
                           obscureText: _obscureConfirmPassword,
                           suffixIcon: IconButton(
@@ -191,35 +183,11 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                         ),
                         const SizedBox(height: 40),
                         ElevatedButton(
-                          // Nothing is sent to the server here, so no loading spinner
-                          // (it stayed on after coming Back to this step).
-                          onPressed: () {
-                            if (_formKey.currentState!.validate()) {
-                              // Skip Email OTP and go to UserDetails
-                              provider.updateAccountDetails(
-                                phoneNumber: _phoneController.text,
-                                email: _emailController.text,
-                                username: _usernameController.text,
-                                password: _passwordController.text,
-                              );
-
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const UserDetailsScreen(),
-                                ),
-                              );
-                            }
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF4CAF50),
-                            minimumSize: const Size(double.infinity, 56),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          child: Text(
-                            l10n.translate('continue_caps'),
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-                          ),
+                          onPressed: _checkingPhone ? null : _continue,
+                          style: SignUpStyle.button(_green),
+                          child: _checkingPhone
+                              ? const CheckingNumber(color: _green)
+                              : const TrText('Continue', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                         ),
                         const SizedBox(height: 20),
                       ],
@@ -230,7 +198,6 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
             ],
           ),
         ),
-      ),
       ),
     );
   }
@@ -248,33 +215,22 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
     String? Function(String?)? validator,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87),
-          ),
-          const SizedBox(height: 8),
-          TextFormField(
+      padding: EdgeInsets.zero,
+      child: SignUpLabeled(
+        label: label,
+        child: TextFormField(
             controller: controller,
             keyboardType: keyboardType,
             obscureText: obscureText,
             maxLength: maxLength,
             inputFormatters: inputFormatters,
             onChanged: onChanged,
-            decoration: InputDecoration(
-              hintText: hint,
-              suffixIcon: suffixIcon,
-              counterText: "",
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            ),
+            decoration: SignUpStyle.decoration(accent: _green, hint: context.tr(hint), suffix: suffixIcon).copyWith(counterText: ''),
             validator: validator,
+            // The number says what's wrong while typing.
+            autovalidateMode:
+                controller == _phoneController ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
           ),
-        ],
       ),
     );
   }

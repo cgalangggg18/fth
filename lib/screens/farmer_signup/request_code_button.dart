@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import '../../widgets/signup_style.dart';
 import '../../localization/app_localizations.dart';
 import '../../services/auth_service.dart';
+import '../../utils/capitalize_input.dart';
 
 /// The message for a failed account request, in the user's language.
 /// Connection problems have their own translated texts; anything else is
@@ -200,9 +203,9 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
   InputDecoration _decoration(String label) {
     return InputDecoration(
       labelText: label,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: widget.color, width: 2),
       ),
       floatingLabelStyle: TextStyle(color: widget.color),
@@ -213,7 +216,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       scrollable: true,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Text(context.loc('request_new_code_title')),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -228,6 +231,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
             ),
             const SizedBox(height: 12),
             TextField(
+              inputFormatters: [CapitalizeInput.words],
               controller: _first,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
@@ -235,6 +239,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
             ),
             const SizedBox(height: 12),
             TextField(
+              inputFormatters: [CapitalizeInput.words],
               controller: _last,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.done,
@@ -255,7 +260,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          style: TextButton.styleFrom(foregroundColor: Colors.grey.shade700, minimumSize: const Size(64, 48)),
+          style: TextButton.styleFrom(foregroundColor: AppColors.textMuted, minimumSize: const Size(64, 48)),
           child: Text(context.loc('cancel')),
         ),
         ElevatedButton(
@@ -264,7 +269,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
             backgroundColor: widget.color,
             foregroundColor: Colors.white,
             minimumSize: const Size(64, 48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
           child: Text(context.loc('send_request')),
         ),
@@ -290,39 +295,19 @@ class SignUpPhoneField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          context.loc('verify_phone_label'),
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black87),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: controller,
-          keyboardType: TextInputType.phone,
-          autofillHints: const [AutofillHints.telephoneNumber],
-          textInputAction: TextInputAction.next,
-          onChanged: onChanged,
-          decoration: InputDecoration(
-            hintText: '09XXXXXXXXX',
-            prefixIcon: Icon(Icons.phone_android, color: color),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Colors.grey.shade300),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Colors.grey.shade300),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: color, width: 2),
-            ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          ),
-        ),
-      ],
+    // Same look as every sign-up field; 11 digits at most (09XXXXXXXXX).
+    return SignUpLabeled(
+      label: context.loc('verify_phone_label'),
+      bottom: 0,
+      child: TextField(
+        controller: controller,
+        keyboardType: TextInputType.phone,
+        autofillHints: const [AutofillHints.telephoneNumber],
+        textInputAction: TextInputAction.next,
+        inputFormatters: SignUpStyle.mobileDigits,
+        onChanged: onChanged,
+        decoration: SignUpStyle.decoration(accent: color, hint: 'e.g. 09171234567'),
+      ),
     );
   }
 }

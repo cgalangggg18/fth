@@ -125,7 +125,7 @@ class OpexService extends ChangeNotifier {
     notifyListeners();
 
     for (final entry in next) {
-      unawaited(_loadEntry(entry, gen));
+      unawaited(_loadEntry(entry, gen, listJustLoaded: true));
     }
   }
 
@@ -140,9 +140,17 @@ class OpexService extends ChangeNotifier {
   /// Takes fresh copies of the farmer's listings (Home reloads them after
   /// every change and each minute), so names, prices, stock and visibility on
   /// the Crops tab and the Expenses screen match Home without a reload. A
-  /// listing not in the cache yet (just published) reloads everything.
-  void syncListings(List<FarmerListingModel> listings) {
+  /// listing not in the cache yet (just published) reloads everything, and so
+  /// does a removed one, which is only known when the list is [complete].
+  void syncListings(List<FarmerListingModel> listings, {bool complete = false}) {
     if (!_hasLoaded || _isLoadingListings) return;
+    if (complete) {
+      final ids = {for (final l in listings) l.listingId};
+      if (_entries.any((e) => !ids.contains(e.listingId))) {
+        unawaited(refresh());
+        return;
+      }
+    }
     var changed = false;
     for (final listing in listings) {
       final entry = entryFor(listing.listingId);
@@ -158,6 +166,11 @@ class OpexService extends ChangeNotifier {
         entry.listing = listing;
         changed = true;
       }
+      final calendar = listing.calendar;
+      if (calendar != null && !calendar.sameAs(entry.calendar)) {
+        _setCalendar(entry, calendar);
+        changed = true;
+      }
     }
     if (changed) notifyListeners();
   }
@@ -171,6 +184,7 @@ class OpexService extends ChangeNotifier {
       a.availableStockKg == b.availableStockKg &&
       a.isActive == b.isActive &&
       a.farmId == b.farmId &&
+      a.farmerDelivers == b.farmerDelivers &&
       a.imageUrl == b.imageUrl;
 
   /// Retries every listing whose expenses couldn't be loaded.
@@ -255,17 +269,28 @@ class OpexService extends ChangeNotifier {
 
   // --- Loading helpers ----------------------------------------------------
 
-  Future<void> _loadEntry(OpexListingEntry entry, int gen) async {
+  /// [listJustLoaded]: the calendar that came with the listing list is new,
+  /// so it isn't asked for again.
+  Future<void> _loadEntry(OpexListingEntry entry, int gen, {bool listJustLoaded = false}) async {
+    final listCalendar = listJustLoaded ? entry.listing.calendar : null;
+    if (listCalendar != null) _setCalendar(entry, listCalendar);
     await Future.wait([
       _fetchExpenses(entry, gen),
       _fetchPricing(entry, gen),
-      _fetchCalendar(entry, gen),
+      if (listCalendar == null) _fetchCalendar(entry, gen),
     ]);
     if (gen != _generation) return;
     if (!entry.initialLoadDone) {
       entry.initialLoadDone = true;
       notifyListeners();
     }
+  }
+
+  /// Uses [calendar] and drops the answer of any older calendar request.
+  static void _setCalendar(OpexListingEntry entry, ListingCalendar calendar) {
+    entry.calendarToken++;
+    entry.calendar = calendar;
+    entry.calendarError = null;
   }
 
   Future<void> _fetchExpenses(OpexListingEntry entry, int gen) async {

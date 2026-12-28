@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
+import '../../localization/crop_names.dart';
 import '../../providers/cart_provider.dart';
 import '../../services/crop_service.dart';
 import 'browse_filters.dart';
@@ -65,29 +67,29 @@ class _ComparisonCardState extends State<_ComparisonCard> {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: BuyerColors.cream,
-        borderRadius: BorderRadius.circular(16),
+        color: AppColors.pale(BuyerColors.cream),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: BuyerColors.creamBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.compare_arrows, color: BuyerColors.orange, size: 22),
+              Icon(Icons.compare_arrows, color: BuyerColors.dark, size: 22),
               SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Compare prices',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.text),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 6),
           Text(
-            comparisonSummary(widget.crop.buyerTitle, rows),
-            style: TextStyle(color: Colors.grey[800], fontSize: 13, height: 1.3),
+            comparisonSummary(context.cropName(widget.crop.buyerTitle), rows),
+            style: TextStyle(color: AppColors.text, fontSize: 13, height: 1.3),
           ),
           const SizedBox(height: 12),
           for (final CropData row in visible)
@@ -105,7 +107,7 @@ class _ComparisonCardState extends State<_ComparisonCard> {
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 onPressed: () => setState(() => _showAll = !_showAll),
-                style: TextButton.styleFrom(foregroundColor: BuyerColors.orange),
+                style: TextButton.styleFrom(foregroundColor: BuyerColors.dark),
                 icon: Icon(_showAll ? Icons.expand_less : Icons.expand_more),
                 label: Text(_showAll ? 'Show fewer' : 'Show all ${rows.length}'),
               ),
@@ -207,19 +209,19 @@ class _ComparisonRow extends StatelessWidget {
         crop.farmerName ?? crop.farmName ?? (crop.farmerVerified ? 'Verified farmer' : 'Farmer');
     final String? description = crop.buyerDescription;
     final String? unavailable = CartProvider.unavailableLabel(crop);
-    final String stock = unavailable ?? '${BuyerFormat.kg(crop.availableKg)} available';
+    final String stock = unavailable ?? BuyerFormat.stock(crop.availableKg, preorder: crop.isPreorder);
     final String price = crop.price > 0 ? BuyerFormat.pricePerKg(crop.price) : 'Price not set';
 
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: isCurrent ? BuyerColors.orange : BuyerColors.creamBorder,
               width: isCurrent ? 1.5 : 1,
@@ -255,7 +257,7 @@ class _ComparisonRow extends StatelessWidget {
                         description,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: Colors.grey[700], fontSize: 12.5),
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
                       ),
                     const SizedBox(height: 4),
                     // Wrap, so price, stock and badges move to a new line
@@ -268,7 +270,7 @@ class _ComparisonRow extends StatelessWidget {
                         Text(
                           price,
                           style: const TextStyle(
-                            color: BuyerColors.orange,
+                            color: BuyerColors.dark,
                             fontWeight: FontWeight.bold,
                             fontSize: 14,
                           ),
@@ -276,7 +278,7 @@ class _ComparisonRow extends StatelessWidget {
                         Text(
                           stock,
                           style: TextStyle(
-                            color: unavailable != null ? Colors.red[700] : Colors.grey[700],
+                            color: unavailable != null ? Colors.red[700] : AppColors.textMuted,
                             fontSize: 12,
                           ),
                         ),
@@ -311,13 +313,13 @@ class _ThisListingBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: BuyerColors.cream,
+        color: AppColors.pale(BuyerColors.cream),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: BuyerColors.orange),
       ),
       child: const Text(
         'This listing',
-        style: TextStyle(color: BuyerColors.orange, fontSize: 12, fontWeight: FontWeight.bold),
+        style: TextStyle(color: BuyerColors.dark, fontSize: 12, fontWeight: FontWeight.bold),
       ),
     );
   }

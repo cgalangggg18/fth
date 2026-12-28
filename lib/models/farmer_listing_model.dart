@@ -1,6 +1,8 @@
+import '../services/listing_management_service.dart' show ListingCalendar;
 import '../utils/crop_icons.dart';
 import '../utils/custom_crop.dart';
 import 'buyer_marketplace_models.dart';
+import 'freshness.dart';
 
 class FarmerListingModel {
   final String listingId;
@@ -24,6 +26,16 @@ class FarmerListingModel {
   final String? imageUrl;
   final List<StagePhoto> stagePhotos;
 
+  /// The current harvest's Freshness (an estimate, not proof of quality).
+  final Freshness? freshness;
+
+  /// Who carries delivered Orders: true when the Farmer does.
+  final bool farmerDelivers;
+
+  /// The crop calendar, sent with the farmer's listing list; null when the
+  /// answer had none (then `listings/{id}/calendar/` has it).
+  final ListingCalendar? calendar;
+
   FarmerListingModel({
     required this.listingId,
     this.cropId,
@@ -40,6 +52,9 @@ class FarmerListingModel {
     required this.isActive,
     this.imageUrl,
     this.stagePhotos = const [],
+    this.freshness,
+    this.farmerDelivers = false,
+    this.calendar,
   });
 
   bool get isSoldOut => availableStockKg <= 0;
@@ -66,6 +81,7 @@ class FarmerListingModel {
     String? imageUrl,
     bool clearImageUrl = false,
     List<StagePhoto>? stagePhotos,
+    bool? farmerDelivers,
   }) {
     final newTitle = title ?? this.title;
     return FarmerListingModel(
@@ -85,6 +101,9 @@ class FarmerListingModel {
       isActive: isActive ?? this.isActive,
       imageUrl: clearImageUrl ? null : (imageUrl ?? this.imageUrl),
       stagePhotos: stagePhotos ?? this.stagePhotos,
+      freshness: freshness,
+      farmerDelivers: farmerDelivers ?? this.farmerDelivers,
+      calendar: calendar,
     );
   }
 
@@ -160,6 +179,11 @@ class FarmerListingModel {
       isActive: isActiveRaw == true || isActiveRaw == 1 || isActiveRaw?.toString().toLowerCase() == 'true',
       imageUrl: text(json['image_url']) ?? text(json['image']),
       stagePhotos: photos,
+      freshness: Freshness.tryParse(json['freshness']),
+      farmerDelivers: json['farmer_delivers'] == true,
+      calendar: calendar is Map && calendar.containsKey('harvesting_start')
+          ? ListingCalendar.fromJson(Map<String, dynamic>.from(calendar))
+          : null,
     );
   }
 

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
+import '../../localization/app_phrases.dart';
+import '../../widgets/signup_style.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../localization/app_localizations.dart';
@@ -10,6 +13,7 @@ import '../../widgets/address_load_notice.dart';
 import '../../widgets/help_sheet.dart';
 import '../../widgets/sign_up_back_guard.dart';
 import 'upload_documents_screen.dart';
+import '../../utils/capitalize_input.dart';
 
 class FarmDetailsScreen extends StatefulWidget {
   const FarmDetailsScreen({super.key});
@@ -30,6 +34,10 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
   final _houseNumberController = TextEditingController();
   final _postalCodeController = TextEditingController();
 
+  /// The postal code comes from the Region III list and can't be changed,
+  /// except for a city with several codes (or none found).
+  bool _postalLocked = true;
+
   final AddressService _addressService = AddressService();
   List<Region> _regions = [];
   List<Province> _provinces = [];
@@ -40,7 +48,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
   String? _selectedProvinceCode;
   String? _selectedMunicipalityCode;
 
-  final Color _primaryColor = const Color(0xFF4CAF50);
+  final Color _primaryColor = const Color(0xFF2E7D32);
 
   @override
   void initState() {
@@ -61,7 +69,8 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
     });
     List<Region> regions = [];
     try {
-      regions = await _addressService.getRegions();
+      // Region III (Central Luzon) only: the app's scope.
+      regions = await _addressService.getCentralLuzon();
     } catch (e) {
       debugPrint('Error loading regions: $e');
     }
@@ -145,10 +154,19 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
       _municipalityController.text = municipality.name;
       _selectedMunicipalityCode = municipality.code;
       _barangayController.clear();
-      _postalCodeController.text = _addressService.getPostalCode(municipality.name);
+      _postalCodeController.clear();
+      _postalLocked = true;
       _barangays = [];
       _addressLoading = true;
       _retryAddressLoad = null;
+    });
+    // The postal code the server checks (editable for a city with several).
+    _addressService.lookupPostalCode(municipality.name, province: _provinceController.text).then((postal) {
+      if (!mounted || _selectedMunicipalityCode != municipality.code) return;
+      setState(() {
+        _postalCodeController.text = postal.code;
+        _postalLocked = postal.locked && postal.code.isNotEmpty;
+      });
     });
     List<Barangay> barangays = [];
     try {
@@ -202,24 +220,13 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
       hasUnsavedInput: _hasTypedSomething,
       color: _primaryColor,
       child: Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.grey),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: Text(
-          '${l10n.translate('step_x_of_y').replaceAll('{current}', '3').replaceAll('{total}', '5')} . ${l10n.translate('farm_details')}',
-          style: TextStyle(color: _primaryColor, fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => showHelpSheet(context, topic: 'signup'),
-            child: Text(l10n.translate('help'), style: TextStyle(color: _primaryColor, fontWeight: FontWeight.bold)),
-          ),
-        ],
+      appBar: signUpAppBar(
+        context,
+        accent: _primaryColor,
+        role: 'Farmer',
+        step: 3,
+        total: 5,
+        onHelp: () => showHelpSheet(context, topic: 'signup'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
@@ -228,24 +235,8 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: List.generate(5, (index) {
-                  return Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(right: index == 4 ? 0 : 4),
-                      child: Divider(
-                        color: index <= 2 ? _primaryColor : const Color(0xFFE0E0E0),
-                        thickness: 4,
-                      ),
-                    ),
-                  );
-                }),
-              ),
-              const SizedBox(height: 24),
-              Text(l10n.translate('farm_details'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              Text(l10n.translate('farm_details_sub'), style: const TextStyle(fontSize: 14, color: Colors.grey)),
-              const SizedBox(height: 24),
+              SignUpStepBar(step: 3, total: 5, accent: _primaryColor),
+              SignUpTitle(l10n.translate('farm_details'), l10n.translate('farm_details_sub')),
               // Numbers only, at most one dot and 2 decimals (same rule as the backend).
               _buildTextField(
                 l10n.translate('farm_size'),
@@ -264,6 +255,8 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
                 itemLabel: (r) => r.name,
                 onChanged: _onRegionChanged,
                 hint: l10n.translate('select_region_hint'),
+                // Set to Central Luzon (Region III); nothing to choose.
+                enabled: false,
               ),
               _buildDropdownField<Province>(
                 l10n.translate('province'),
@@ -302,9 +295,9 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
               ),
               // Spinner while the lists load; error with "Try again" if they fail.
               AddressLoadNotice(loading: _addressLoading, onRetry: _retryAddressLoad, color: _primaryColor),
-              _buildTextField(l10n.translate('street_address'), _streetController, Icons.add_road_outlined, hint: 'e.g. Purok 4'),
-              _buildTextField(l10n.translate('house_number_detailed'), _houseNumberController, Icons.home_outlined, hint: l10n.translate('enter_house_number_hint')),
-              _buildTextField(l10n.translate('postal_code'), _postalCodeController, Icons.markunread_mailbox_outlined, hint: l10n.translate('enter_postal_code_hint'), readOnly: true),
+              _buildTextField(l10n.translate('street_address'), _streetController, Icons.add_road_outlined, hint: l10n.translate('street_landmark_hint'), inputFormatters: [CapitalizeInput.words]),
+              _buildTextField(l10n.translate('house_number_detailed'), _houseNumberController, Icons.home_outlined, hint: l10n.translate('enter_house_number_hint'), inputFormatters: [CapitalizeInput.words]),
+              _buildTextField(l10n.translate('postal_code'), _postalCodeController, Icons.markunread_mailbox_outlined, hint: l10n.translate('enter_postal_code_hint'), readOnly: _postalLocked),
               const SizedBox(height: 32),
               ElevatedButton(
                 onPressed: () {
@@ -330,7 +323,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _primaryColor,
                   minimumSize: const Size(double.infinity, 56),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 child: Text(l10n.translate('continue'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
               ),
@@ -338,7 +331,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
               Center(
                 child: TextButton(
                   onPressed: () => Navigator.maybePop(context),
-                  child: Text(l10n.translate('cancel'), style: const TextStyle(color: Colors.grey)),
+                  child: Text(l10n.translate('cancel'), style: const TextStyle(color: AppColors.grey)),
                 ),
               ),
             ],
@@ -370,22 +363,15 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
+          Text(signUpLabel(label), style: SignUpStyle.labelStyle),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
             readOnly: readOnly,
             keyboardType: keyboardType,
             inputFormatters: inputFormatters,
-            decoration: InputDecoration(
-              prefixIcon: Icon(icon, color: _primaryColor),
-              hintText: hint ?? 'e.g. 15.5',
-              hintStyle: TextStyle(color: Colors.grey.shade400),
-              filled: readOnly,
-              fillColor: readOnly ? Colors.grey.shade100 : null,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-            ),
+            textCapitalization: keyboardType == null ? TextCapitalization.words : TextCapitalization.none,
+            decoration: SignUpStyle.decoration(accent: _primaryColor, hint: hint == null ? null : context.tr(hint), enabled: !readOnly),
             validator: validator ??
                 (value) => value == null || value.isEmpty ? AppLocalizations.of(context)!.translate('required') : null,
           ),
@@ -409,7 +395,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
+          Text(signUpLabel(label), style: SignUpStyle.labelStyle),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
@@ -420,7 +406,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
                     showModalBottomSheet(
                       context: context,
                       shape: const RoundedRectangleBorder(
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                       ),
                       builder: (context) {
                         return Column(
@@ -451,16 +437,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
                     );
                   }
                 : null,
-            decoration: InputDecoration(
-              prefixIcon: Icon(icon, color: enabled ? _primaryColor : Colors.grey),
-              suffixIcon: const Icon(Icons.keyboard_arrow_down, color: Colors.grey),
-              hintText: hint,
-              hintStyle: TextStyle(color: Colors.grey.shade400),
-              filled: !enabled,
-              fillColor: enabled ? null : Colors.grey.shade100,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-            ),
+            decoration: SignUpStyle.decoration(accent: _primaryColor, hint: hint, suffix: const Icon(Icons.keyboard_arrow_down, color: AppColors.grey), enabled: enabled),
             validator: (value) => value == null || value.isEmpty ? AppLocalizations.of(context)!.translate('required') : null,
           ),
         ],

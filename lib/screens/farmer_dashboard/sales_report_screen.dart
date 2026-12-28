@@ -1,22 +1,25 @@
 import 'dart:async';
+import '../../utils/crop_photos.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/farmer_order_model.dart';
 import '../../models/sales_report.dart';
 import '../../services/opex_service.dart';
-import '../../utils/crop_icons.dart';
 import 'farmer_orders_tab.dart';
 import 'opex_screen.dart';
+import '../../localization/app_phrases.dart';
+import '../../widgets/more_info.dart';
+import '../../widgets/app_header.dart';
 
 // Monthly sales report: delivered or paid sales, pending orders, top crops and the
 // month's expenses (OPEX) for the net. It reads the dashboard's shared orders
 // and the shared expenses cache, so opening it doesn't repeat their requests.
 
-const Color _primaryGreen = Color(0xFF4CAF50);
+const Color _primaryGreen = Color(0xFF2E7D32);
 const Color _darkGreen = Color(0xFF2E7D32);
 const Color _lightGreenBg = Color(0xFFE8F5E9);
-const Color _pageBg = Color(0xFFF9FBF9);
 
 final NumberFormat _peso = NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 2);
 final NumberFormat _pesoWhole = NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 0);
@@ -28,12 +31,7 @@ String _kg(double value) => '${_number.format(value)} kg';
 /// "1 order" / "3 orders"
 String _count(int n, String word) => n == 1 ? '1 $word' : '$n ${word}s';
 
-const TextStyle _sectionLabel = TextStyle(
-  fontSize: 12,
-  fontWeight: FontWeight.bold,
-  color: _darkGreen,
-  letterSpacing: 0.8,
-);
+const TextStyle _sectionLabel = TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF1C2A1E));
 
 class SalesReportScreen extends StatefulWidget {
   /// The dashboard's shared orders (the same list as the Orders tab).
@@ -127,13 +125,10 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _pageBg,
-      appBar: AppBar(
-        title: const Text('Monthly sales report', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
-        elevation: 0.5,
-      ),
+      backgroundColor: AppColors.page,
+      appBar: pageAppBar(
+          title: 'Monthly sales report',
+        ),
       body: ListenableBuilder(
         listenable: Listenable.merge([_orders, _opex]),
         builder: (context, _) => RefreshIndicator(
@@ -196,7 +191,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
     Widget box(double height) => Container(
           height: height,
           margin: const EdgeInsets.only(bottom: 12),
-          decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(18)),
+          decoration: BoxDecoration(color: AppColors.line, borderRadius: BorderRadius.circular(18)),
         );
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -211,7 +206,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Text('Loading your sales…', style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+              child: TrText('Loading your sales…', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
             ),
           ],
         ),
@@ -239,27 +234,27 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                   children: [
                     Icon(Icons.cloud_off_rounded, color: Colors.red.shade400, size: 48),
                     const SizedBox(height: 12),
-                    const Text(
+                    TrText(
                       'Couldn\'t load your sales',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.text),
                     ),
                     const SizedBox(height: 6),
-                    Text(
+                    TrText(
                       message,
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                      style: TextStyle(fontSize: 13, color: AppColors.textMuted),
                     ),
                     const SizedBox(height: 16),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _primaryGreen,
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
                       onPressed: _orders.isLoading ? null : _refresh,
                       icon: const Icon(Icons.refresh),
-                      label: Text(
+                      label: TrText(
                         _orders.isLoading ? 'Loading…' : 'Try again',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
@@ -278,21 +273,21 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
-      decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: AppColors.pale(Colors.amber.shade50), borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
-          Icon(Icons.info_outline, size: 16, color: Colors.amber.shade900),
+          Icon(Icons.info_outline, size: 16, color: AppColors.ink(Colors.amber.shade900)),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Couldn\'t refresh your orders. Showing the last loaded ones. $message',
-              style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+              context.trf('Couldn\'t refresh your orders. Showing the last loaded ones. {message}', {'message': message}),
+              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.amber.shade900)),
             ),
           ),
           TextButton(
             onPressed: _orders.isLoading ? null : () => _loadOrders(force: true),
             style: TextButton.styleFrom(foregroundColor: _darkGreen),
-            child: const Text('Retry'),
+            child: const TrText('Retry'),
           ),
         ],
       ),
@@ -309,7 +304,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
       child: Row(
         children: [
           IconButton(
-            tooltip: 'Previous month',
+            tooltip: context.tr('Previous month'),
             color: _darkGreen,
             onPressed: canGoBack ? () => _select(_month.previous) : null,
             icon: const Icon(Icons.chevron_left),
@@ -317,9 +312,9 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
           Expanded(
             child: Semantics(
               button: true,
-              label: 'Choose a month',
+              label: context.tr('Choose a month'),
               child: InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 onTap: () => _pickMonth(first, withSales),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
@@ -332,12 +327,12 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                           Flexible(
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
-                              child: Text(
+                              child: TrText(
                                 _month.label,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 17,
                                   fontWeight: FontWeight.bold,
-                                  color: Colors.black87,
+                                  color: AppColors.text,
                                 ),
                               ),
                             ),
@@ -345,10 +340,10 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                           const Icon(Icons.arrow_drop_down, color: _darkGreen),
                         ],
                       ),
-                      Text(
+                      TrText(
                         _month == _thisMonth ? 'This month • all farms' : 'All farms',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                        style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                       ),
                     ],
                   ),
@@ -357,7 +352,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
             ),
           ),
           IconButton(
-            tooltip: 'Next month',
+            tooltip: context.tr('Next month'),
             color: _darkGreen,
             onPressed: canGoForward ? () => _select(_month.next) : null,
             icon: const Icon(Icons.chevron_right),
@@ -373,7 +368,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('MONTHS WITH SALES', style: _sectionLabel),
+          const TrText('Months with sales', style: _sectionLabel),
           const SizedBox(height: 6),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -383,17 +378,17 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
-                      label: Text(m.shortLabel),
+                      label: TrText(m.shortLabel),
                       selected: m == _month,
                       onSelected: (_) => _select(m),
                       selectedColor: _lightGreenBg,
-                      backgroundColor: Colors.white,
+                      backgroundColor: AppColors.surface,
                       showCheckmark: false,
-                      side: BorderSide(color: m == _month ? _primaryGreen : Colors.grey.shade300),
+                      side: BorderSide(color: m == _month ? _primaryGreen : AppColors.edge),
                       labelStyle: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: m == _month ? _darkGreen : Colors.black54,
+                        color: m == _month ? _darkGreen : AppColors.textMuted,
                       ),
                     ),
                   ),
@@ -425,14 +420,14 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'SALES IN ${r.month.label.toUpperCase()}',
+            context.trf('Sales in {month}', {'month': r.month.label}),
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 0.8),
           ),
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(
+            child: TrText(
               _peso.format(r.revenue),
               style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Colors.white),
             ),
@@ -462,18 +457,18 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Column(
           children: [
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white)),
+              child: TrText(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white)),
             ),
             const SizedBox(height: 2),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white70)),
+              child: TrText(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white70)),
             ),
           ],
         ),
@@ -490,11 +485,11 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
     final String text;
     if (change == null) {
       icon = Icons.remove;
-      color = Colors.grey.shade700;
+      color = AppColors.textMuted;
       text = 'No sales in $prevLabel to compare with';
     } else if (change.abs() < 0.05) {
       icon = Icons.drag_handle;
-      color = Colors.grey.shade700;
+      color = AppColors.textMuted;
       text = 'Same as $prevLabel';
     } else {
       final up = change > 0;
@@ -505,14 +500,14 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 14, color: color),
           const SizedBox(width: 4),
           Flexible(
-            child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
+            child: TrText(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
           ),
         ],
       ),
@@ -536,15 +531,15 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
           Icon(Icons.bar_chart_rounded, size: 44, color: Colors.grey.shade400),
           const SizedBox(height: 10),
           Text(
-            'No completed sales in ${r.month.label}',
+            context.trf('No completed sales in {month}', {'month': r.month.label}),
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.text),
           ),
           const SizedBox(height: 6),
-          Text(
+          TrText(
             hint,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.3),
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.3),
           ),
         ],
       ),
@@ -562,10 +557,10 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
             children: [
               Icon(Icons.schedule, size: 18, color: color),
               const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
+              Expanded(
+                child: TrText(
                   'Pending (not delivered or paid yet)',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black87),
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.text),
                 ),
               ),
             ],
@@ -574,19 +569,19 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(
+            child: TrText(
               _peso.format(r.pendingValue),
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: color),
             ),
           ),
-          Text(
+          TrText(
             '${_count(r.pendingOrders, 'order')} • ${_kg(r.pendingKg)}',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
           const SizedBox(height: 4),
-          Text(
+          TrText(
             'Not counted in sales until delivered or paid.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ],
       ),
@@ -601,7 +596,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('TOP CROPS', style: _sectionLabel),
+          const TrText('Top crops', style: _sectionLabel),
           const SizedBox(height: 12),
           for (var i = 0; i < shown.length; i++) ...[
             if (i > 0) const SizedBox(height: 14),
@@ -609,7 +604,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
           ],
           if (hidden > 0) ...[
             const SizedBox(height: 10),
-            Text('+ ${_count(hidden, 'more crop')}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+            TrText('+ ${_count(hidden, 'more crop')}', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           ],
         ],
       ),
@@ -626,20 +621,20 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        CropIconBox(icon: CropIcons.cropIconFor(c.name), size: 36),
+        CropPicture(names: [c.name], size: 44, radius: 13),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                c.name,
+                context.cropName(c.name),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black87),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.text),
               ),
               const SizedBox(height: 2),
-              Text(details.join(' • '), style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+              TrText(details.join(' • '), style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               const SizedBox(height: 6),
               _Bar(value: share),
             ],
@@ -656,7 +651,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('SALES BY WEEK', style: _sectionLabel),
+          const TrText('Sales by week', style: _sectionLabel),
           const SizedBox(height: 12),
           for (final w in r.weeks)
             Padding(
@@ -665,18 +660,18 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _ValueRow(
-                    label: Text(
+                    label: TrText(
                       w.orders == 0
                           ? '$monthShort ${w.firstDay}–${w.lastDay}'
                           : '$monthShort ${w.firstDay}–${w.lastDay} • ${_count(w.orders, 'order')}',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.black87),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.text),
                     ),
-                    value: Text(
+                    value: TrText(
                       w.orders == 0 ? '—' : _peso.format(w.revenue),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: w.orders == 0 ? Colors.grey : _darkGreen,
+                        color: w.orders == 0 ? AppColors.grey : _darkGreen,
                       ),
                     ),
                   ),
@@ -694,7 +689,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
 
   Widget _buildExpensesAndNet(MonthlySalesReport r) {
     final children = <Widget>[
-      const Text('EXPENSES & NET', style: _sectionLabel),
+      const TrText('Expenses & net', style: _sectionLabel),
       const SizedBox(height: 12),
       _moneyRow('Sales (delivered or paid)', _peso.format(r.revenue), color: _darkGreen),
       const SizedBox(height: 10),
@@ -714,7 +709,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
             child: TextButton.icon(
               onPressed: _opex.refresh,
               icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Try again'),
+              label: const TrText('Try again'),
               style: TextButton.styleFrom(foregroundColor: _darkGreen),
             ),
           ),
@@ -738,12 +733,12 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
         _loadingLine('Loading expenses: $done of ${_count(opex.cropCount, 'crop')} done'),
       ]);
     } else {
-      final netColor = net > 0 ? _darkGreen : (net < 0 ? Colors.red.shade700 : Colors.grey.shade700);
+      final netColor = net > 0 ? _darkGreen : (net < 0 ? Colors.red.shade700 : AppColors.textMuted);
       children.addAll([
         _moneyRow(
           'Expenses (OPEX)',
           opex.total > 0 ? '− ${_peso.format(opex.total)}' : _peso.format(0),
-          color: opex.total > 0 ? Colors.red.shade600 : Colors.grey.shade700,
+          color: opex.total > 0 ? Colors.red.shade600 : AppColors.textMuted,
           sub: opex.cropCount == 0
               ? 'You have no crop listings yet, so there are no expenses.'
               : opex.count == 0
@@ -754,8 +749,8 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
           Padding(
             padding: const EdgeInsets.only(top: 4, left: 12),
             child: _ValueRow(
-              label: Text(c.label, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-              value: Text(_peso.format(c.amount), style: TextStyle(fontSize: 12, color: Colors.grey.shade800)),
+              label: TrText(c.label, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              value: TrText(_peso.format(c.amount), style: TextStyle(fontSize: 12, color: AppColors.text)),
             ),
           ),
         const Divider(height: 24),
@@ -781,7 +776,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
             child: TextButton.icon(
               onPressed: _opex.retryFailedExpenses,
               icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Retry'),
+              label: const TrText('Retry'),
               style: TextButton.styleFrom(foregroundColor: _darkGreen),
             ),
           ),
@@ -798,14 +793,14 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
           '${opex.undatedCount == 1 ? 'has' : 'have'} no date (undated), so '
           '${opex.undatedCount == 1 ? 'it is' : 'they are'} not counted in any month. '
           'Add a date in Expenses & Profit.',
-          Colors.grey.shade700,
+          AppColors.textMuted,
         ),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
             onPressed: _openExpenses,
             icon: const Icon(Icons.receipt_long_outlined, size: 18),
-            label: const Text('Open Expenses'),
+            label: const TrText('Open Expenses'),
             style: TextButton.styleFrom(foregroundColor: _darkGreen),
           ),
         ),
@@ -814,9 +809,9 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
     if (listingsError != null) {
       children.addAll([
         const SizedBox(height: 6),
-        Text(
+        TrText(
           'Couldn\'t refresh your expenses. Showing the last loaded ones.',
-          style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+          style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.amber.shade900)),
         ),
       ]);
     }
@@ -824,8 +819,8 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
       children.addAll([
         const SizedBox(height: 6),
         Text(
-          'Expenses cover your first ${OpexService.listingsLimit} crop listings.',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          context.trf('Expenses cover your first {limit} crop listings.', {'limit': OpexService.listingsLimit}),
+          style: TextStyle(fontSize: 12, color: AppColors.textMuted),
         ),
       ]);
     }
@@ -838,16 +833,16 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
       label: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          TrText(
             label,
-            style: TextStyle(fontSize: big ? 14 : 13, fontWeight: FontWeight.bold, color: Colors.black87),
+            style: TextStyle(fontSize: big ? 14 : 13, fontWeight: FontWeight.bold, color: AppColors.text),
           ),
-          if (sub != null) Text(sub, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+          if (sub != null) TrText(sub, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
         ],
       ),
-      value: Text(
+      value: TrText(
         value,
-        style: TextStyle(fontSize: big ? 20 : 15, fontWeight: FontWeight.w900, color: color ?? Colors.black87),
+        style: TextStyle(fontSize: big ? 20 : 15, fontWeight: FontWeight.w900, color: color ?? AppColors.text),
       ),
     );
   }
@@ -858,7 +853,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
       children: [
         Icon(icon, size: 16, color: color),
         const SizedBox(width: 6),
-        Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: color, height: 1.3))),
+        Expanded(child: TrText(text, style: TextStyle(fontSize: 12, color: color, height: 1.3))),
       ],
     );
   }
@@ -872,7 +867,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
           child: CircularProgressIndicator(strokeWidth: 2, color: _primaryGreen),
         ),
         const SizedBox(width: 8),
-        Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: Colors.grey.shade700))),
+        Expanded(child: TrText(text, style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
       ],
     );
   }
@@ -894,7 +889,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
     return [
       for (final note in notes) ...[
         const SizedBox(height: 8),
-        Text(note, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+        TrText(note, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
       ],
       if (_orders.hasMore) ...[
         const SizedBox(height: 8),
@@ -902,8 +897,8 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
           children: [
             Expanded(
               child: Text(
-                'Based on the ${orders.length} orders loaded so far.',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                context.trf('Based on the {count} orders loaded so far.', {'count': orders.length}),
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
               ),
             ),
             if (_orders.isLoadingMore)
@@ -916,7 +911,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
               TextButton(
                 onPressed: _loadRemainingPages,
                 style: TextButton.styleFrom(foregroundColor: _darkGreen),
-                child: const Text('Load more'),
+                child: const TrText('Load more'),
               ),
           ],
         ),
@@ -931,24 +926,13 @@ class _RuleNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(12)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline, size: 16, color: Colors.grey.shade600),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Delivered or paid orders count as sales. Cancelled orders are left out, and other '
-              'orders are under Pending. An order counts in the month of its delivery date, or '
-              'the day it was placed if it has no delivery date.',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.3),
-            ),
-          ),
-        ],
-      ),
+    return const MoreInfo(
+      summary: 'What counts as a sale',
+      details: [
+        'Delivered or paid orders count as sales. Cancelled orders are left out, and other '
+            'orders are under Pending. An order counts in the month of its delivery date, or '
+            'the day it was placed if it has no delivery date.',
+      ],
     );
   }
 }
@@ -967,9 +951,9 @@ class _Panel extends StatelessWidget {
       width: double.infinity,
       padding: padding,
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: border ?? Colors.grey.shade200),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border ?? AppColors.line),
       ),
       child: child,
     );
@@ -1015,7 +999,7 @@ class _Bar extends StatelessWidget {
         value: value.clamp(0.0, 1.0),
         minHeight: 6,
         color: _primaryGreen,
-        backgroundColor: _lightGreenBg,
+        backgroundColor: AppColors.pale(_lightGreenBg),
       ),
     );
   }
@@ -1047,7 +1031,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       scrollable: true,
-      title: const Text('Choose a month', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      title: const TrText('Choose a month', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
       contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1055,20 +1039,20 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
           Row(
             children: [
               IconButton(
-                tooltip: 'Previous year',
+                tooltip: context.tr('Previous year'),
                 color: _darkGreen,
                 onPressed: _year > widget.first.year ? () => setState(() => _year--) : null,
                 icon: const Icon(Icons.chevron_left),
               ),
               Expanded(
-                child: Text(
+                child: TrText(
                   '$_year',
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               ),
               IconButton(
-                tooltip: 'Next year',
+                tooltip: context.tr('Next year'),
                 color: _darkGreen,
                 onPressed: _year < widget.last.year ? () => setState(() => _year++) : null,
                 icon: const Icon(Icons.chevron_right),
@@ -1088,7 +1072,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
               const _Dot(color: _primaryGreen),
               const SizedBox(width: 6),
               Flexible(
-                child: Text('Has sales', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                child: TrText('Has sales', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               ),
             ],
           ),
@@ -1098,7 +1082,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
         TextButton(
           onPressed: () => Navigator.pop(context),
           style: TextButton.styleFrom(foregroundColor: _darkGreen),
-          child: const Text('Cancel'),
+          child: const TrText('Cancel'),
         ),
       ],
     );
@@ -1108,7 +1092,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
     final enabled = !m.isBefore(widget.first) && !m.isAfter(widget.last);
     final selected = m == widget.selected;
     final hasSales = widget.withSales.contains(m);
-    final textColor = selected ? Colors.white : (enabled ? Colors.black87 : Colors.grey.shade400);
+    final textColor = selected ? Colors.white : (enabled ? AppColors.text : Colors.grey.shade400);
     return Padding(
       padding: const EdgeInsets.all(3),
       child: Semantics(
@@ -1129,7 +1113,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
                 children: [
                   FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(
+                    child: TrText(
                       DateFormat('MMM').format(DateTime(m.year, m.month)),
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: textColor),
                     ),

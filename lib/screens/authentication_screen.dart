@@ -1,5 +1,9 @@
 import 'dart:async';
+import '../widgets/app_header.dart';
+import '../widgets/farm_scenery.dart';
+import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'logistics_signup/logistics_register_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../localization/app_localizations.dart';
@@ -8,11 +12,11 @@ import '../providers/farmer_registration_provider.dart';
 import 'farmer_signup/account_details_screen.dart';
 import 'farmer_signup/mailbox_verification_screen.dart';
 import 'farmer_signup/request_code_button.dart';
-import 'logistics_signup/logistics_account_details_screen.dart';
 import 'buyer_register_screen.dart';
 import 'bulk_buyer_signup/buyer_mailbox_verification_screen.dart';
 import 'farmer_dashboard/farmer_dashboard_screen.dart';
 import 'buyer_dashboard/buyer_dashboard_screen.dart';
+import 'logistics_dashboard/logistics_dashboard_screen.dart';
 import 'forgot_password_screen.dart';
 import '../services/auth_service.dart';
 import '../services/registration_service.dart';
@@ -74,10 +78,8 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     super.initState();
     // Wake the sleeping server while the user types.
     AuthService.warmUpServer();
-    // Fill in the username last used for this role on this phone. The
-    // password is never remembered.
-    final users = Provider.of<UserProvider>(context, listen: false);
-    _identifierController.text = users.lastUsernameFor(users.selectedRole);
+    // The username field starts empty every time: nothing from an earlier
+    // login is filled in, and the password is never remembered.
   }
 
   @override
@@ -92,27 +94,13 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
   }
 
   /// The theme colour of each role's login screen.
-  Color _roleColor(UserRole? role) {
-    if (role == UserRole.farmer) return const Color(0xFF4CAF50);
-    if (role == UserRole.bulkBuyer) return const Color(0xFFF57C00);
-    return const Color(0xFF03A9F4);
-  }
+  Color _roleColor(UserRole? role) => RoleTone.of(role).button;
 
   Future<void> _handleLogin() async {
     final scaffoldMessenger = ScaffoldMessenger.of(context);
     final l10n = AppLocalizations.of(context)!;
     final userProvider = Provider.of<UserProvider>(context, listen: false);
     final role = userProvider.selectedRole;
-
-    // There is no logistics login on the server yet. Sending these users to
-    // the farmer login would open the farmer dashboard for them.
-    if (role == UserRole.logistics) {
-      await _showMessageDialog(
-        title: l10n.translate('not_available_title'),
-        message: l10n.translate('logistics_unavailable'),
-      );
-      return;
-    }
 
     final identifier = _identifierController.text.trim();
     final password = _passwordController.text.trim();
@@ -135,10 +123,12 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     });
 
     final asBusiness = role == UserRole.bulkBuyer;
+    final asLogistics = role == UserRole.logistics;
     final LoginResult result = await _authService.login(
       identifier,
       password,
       asBusiness: asBusiness,
+      asLogistics: asLogistics,
     );
 
     _slowHintTimer?.cancel();
@@ -161,6 +151,18 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     scaffoldMessenger.showSnackBar(
       SnackBar(content: Text(l10n.translate('login_success'))),
     );
+
+    // Logistics managers have their own dashboard (/api/movers/...).
+    if (asLogistics) {
+      unawaited(userProvider.rememberLogin(UserRole.logistics, identifier));
+      userProvider.setRole(UserRole.logistics);
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const LogisticsDashboardScreen()),
+        (route) => false,
+      );
+      return;
+    }
 
     final farmerProvider = Provider.of<FarmerRegistrationProvider>(context, listen: false);
     String? backendRole;
@@ -213,12 +215,47 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     // The code screens need the mobile number; the username can't be used.
     final String? phone = RegistrationService.isPhMobileNumber(identifier) ? identifier : null;
 
+    // Logistics: the server refuses accounts that are not verified yet or
+    // are not logistics accounts; there is no code screen for them.
+    if (result.failure == AuthFailure.forbidden && userProvider.selectedRole == UserRole.logistics) {
+      // The server gives the same answer for "not verified yet" and "not a
+      // logistics account". A new account is verified with the code the
+      // FTH team mails after reviewing it.
+      final choice = await _showChoiceDialog(
+        title: 'Account not verified yet',
+        message: 'New logistics accounts can log in after they are verified. When the FTH team has '
+            'reviewed your registration, they mail you an 8-character verification code. '
+            'Enter it now, or request a new one.\n\nIf this is not a logistics account, choose your role again.',
+        firstChoice: 'Enter my code',
+      );
+      if (choice == 1 && mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => BuyerMailboxVerificationScreen(
+              phoneNumber: phone,
+              username: identifier,
+              password: password,
+              fromLogin: true,
+              forLogistics: true,
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
     if (result.failure == AuthFailure.forbidden && !isBuyerLogin && result.needsVerification) {
       // The farmer's account is waiting for its mailed code.
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (context) => MailboxVerificationScreen(phoneNumber: phone, fromLogin: true),
+          builder: (context) => MailboxVerificationScreen(
+            phoneNumber: phone,
+            fromLogin: true,
+            username: identifier,
+            password: password,
+          ),
         ),
       );
       return;
@@ -324,13 +361,13 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         scrollable: true,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(title),
         content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            style: TextButton.styleFrom(foregroundColor: color, minimumSize: const Size(64, 48)),
+            style: TextButton.styleFrom(foregroundColor: RoleTone.forAccent(color).strong, minimumSize: const Size(64, 48)),
             child: Text(dialogContext.loc('ok_button')),
           ),
         ],
@@ -347,12 +384,12 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     String? secondChoice,
   }) {
     final color = _roleColor(Provider.of<UserProvider>(context, listen: false).selectedRole);
-    final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+    final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
     return showDialog<int>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         scrollable: true,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(title),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -364,7 +401,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
               onPressed: () => Navigator.pop(dialogContext, 1),
               style: ElevatedButton.styleFrom(
                 backgroundColor: color,
-                foregroundColor: Colors.white,
+                foregroundColor: RoleTone.forAccent(color).onButton,
                 minimumSize: const Size(double.infinity, 48),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 shape: buttonShape,
@@ -376,7 +413,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
               OutlinedButton(
                 onPressed: () => Navigator.pop(dialogContext, 2),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: color,
+                  foregroundColor: RoleTone.forAccent(color).strong,
                   side: BorderSide(color: color),
                   minimumSize: const Size(double.infinity, 48),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -389,7 +426,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
               style: TextButton.styleFrom(
-                foregroundColor: Colors.grey.shade700,
+                foregroundColor: AppColors.textMuted,
                 minimumSize: const Size(double.infinity, 48),
               ),
               child: Text(dialogContext.loc('cancel')),
@@ -409,65 +446,67 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
 
     final Color primaryColor = _roleColor(userProvider.selectedRole);
 
-    Color gradientStart;
-    if (isFarmer) {
-      gradientStart = const Color(0xFFE8F5E9);
-    } else if (isBulkBuyer) {
-      gradientStart = const Color(0xFFFFF3E0);
-    } else {
-      gradientStart = const Color(0xFFE1F5FE);
-    }
+    final tone = RoleTone.of(userProvider.selectedRole);
 
     // Back always works, also while logging in (a sleeping server can take
     // up to a minute): the late answer is then ignored, see dispose().
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [gradientStart, Colors.white],
-            stops: const [0.0, 0.3],
-          ),
-        ),
-        child: SafeArea(
+      backgroundColor: tone.page,
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: headerOverlay(tone),
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 8.0, top: 8.0),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: IconButton(
-                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                    onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
-                  ),
-                ),
-              ),
               Expanded(
                 child: SingleChildScrollView(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                  child: Column(
+                    children: [
+                      // The role's colour with the farm, "Welcome" on top.
+                      Container(
+                        width: double.infinity,
+                        constraints: BoxConstraints(minHeight: 262 + MediaQuery.paddingOf(context).top),
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: tone.head,
+                          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+                        ),
+                        child: Stack(
+                          children: [
+                            Positioned(left: 0, right: 0, bottom: 0, height: 150, child: FarmScenery(tone: tone)),
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(12, MediaQuery.paddingOf(context).top + 10, 20, 120),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  BackButton(onPressed: () => Navigator.maybePop(context)),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(8, 8, 0, 0),
+                                    child: Text(
+                                      l10n.translate('welcome_caps'),
+                                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: tone.onHead, height: 1.2),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(8, 4, 0, 0),
+                                    child: Text(
+                                      isFarmer
+                                          ? l10n.translate('farmer')
+                                          : isBulkBuyer
+                                              ? l10n.translate('bulk_buyer')
+                                              : l10n.translate('logistics'),
+                                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: tone.onHead),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
                     child: Column(
                       children: [
-                        const SizedBox(height: 20),
-                        // Character image
-                        Container(
-                          height: 120,
-                          width: 120,
-                          decoration: BoxDecoration(
-                            color: Colors.grey.shade200,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(Icons.person, size: 80, color: primaryColor),
-                        ),
-                        const SizedBox(height: 20),
-                        Text(
-                          l10n.translate('welcome_caps'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: 2),
-                        ),
-                        const SizedBox(height: 40),
+                        const SizedBox(height: 26),
                         // AutofillGroup: the phone's password manager can
                         // fill in and save the username and password.
                         AutofillGroup(
@@ -510,27 +549,28 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                             style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                             child: Text(
                               l10n.translate('forgot_password'),
-                              style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.w500),
+                              style: TextStyle(color: tone.strong, fontWeight: FontWeight.bold, fontSize: 15),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 40),
+                        const SizedBox(height: 14),
                         ElevatedButton(
                           onPressed: _isLoading ? null : _handleLogin,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: primaryColor,
+                            foregroundColor: tone.onButton,
                             minimumSize: const Size(double.infinity, 56),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
                           child: _isLoading
-                              ? const SizedBox(
+                              ? SizedBox(
                                   height: 20,
                                   width: 20,
-                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                  child: CircularProgressIndicator(color: tone.onButton, strokeWidth: 2),
                                 )
                               : Text(
                                   l10n.translate('login_caps'),
-                                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: tone.onButton),
                                 ),
                         ),
                         if (_showSlowHint) ...[
@@ -541,7 +581,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                             child: Text(
                               l10n.translate('login_slow_hint'),
                               textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.black54, fontSize: 13),
+                              style: TextStyle(color: AppColors.textMuted, fontSize: 13),
                             ),
                           ),
                         ],
@@ -562,9 +602,10 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                                     MaterialPageRoute(builder: (context) => const AccountDetailsScreen()),
                                   );
                                 } else if (userProvider.selectedRole == UserRole.logistics) {
+                                  // v2 sign-up: the 7 documents are uploaded first.
                                   Navigator.push(
                                     context,
-                                    MaterialPageRoute(builder: (context) => const LogisticsAccountDetailsScreen()),
+                                    MaterialPageRoute(builder: (context) => const LogisticsRegisterScreen()),
                                   );
                                 } else if (userProvider.selectedRole == UserRole.bulkBuyer) {
                                   Navigator.push(
@@ -578,7 +619,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                                 padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
                                 child: Text(
                                   l10n.translate('sign_up'),
-                                  style: TextStyle(color: primaryColor, fontWeight: FontWeight.bold),
+                                  style: TextStyle(color: tone.strong, fontWeight: FontWeight.bold),
                                 ),
                               ),
                             ),
@@ -588,11 +629,12 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                       ],
                     ),
                   ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
-        ),
       ),
     );
   }
@@ -613,7 +655,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
       children: [
         Text(
           label,
-          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87, fontSize: 12),
+          style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.text, fontSize: 14),
         ),
         const SizedBox(height: 8),
         TextField(
@@ -628,9 +670,11 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
           decoration: InputDecoration(
             hintText: hint,
             hintMaxLines: 2,
+            filled: true,
+            fillColor: Colors.white,
             suffixIcon: suffixIcon,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: AppColors.edge, width: 1.5)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: AppColors.edge, width: 1.5)),
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           ),
         ),

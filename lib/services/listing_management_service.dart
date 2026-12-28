@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'crop_service.dart' show ReferencePrice;
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -74,6 +75,15 @@ class ListingCalendar {
     this.deliveryDate,
   });
 
+  /// The server's rule: a Crop with no stock takes Preorders when its
+  /// calendar has an expected harvest above 0 and both harvesting dates.
+  bool get setsUpPreorders =>
+      (expectedQuantityKg ?? 0) > 0 && harvestingStart != null && harvestingEnd != null;
+
+  /// Buyers may pre-order at most 80% of the expected harvest (before
+  /// subtracting Preorders already accepted). Null when no Preorders.
+  double? get preorderLimitKg => setsUpPreorders ? expectedQuantityKg! * 0.8 : null;
+
   factory ListingCalendar.fromJson(Map<String, dynamic> j) => ListingCalendar(
         calendarId: _int(j['calendar_id']),
         landPreparationStart: _date(j['land_preparation_start']),
@@ -89,6 +99,22 @@ class ListingCalendar {
         deliveryDate: _date(j['delivery_date']),
       );
 
+  /// True when [other] has the same dates and amounts.
+  bool sameAs(ListingCalendar? other) =>
+      other != null &&
+      calendarId == other.calendarId &&
+      landPreparationStart == other.landPreparationStart &&
+      landPreparationEnd == other.landPreparationEnd &&
+      plantingStart == other.plantingStart &&
+      plantingEnd == other.plantingEnd &&
+      harvestingStart == other.harvestingStart &&
+      harvestingEnd == other.harvestingEnd &&
+      packingDurationDays == other.packingDurationDays &&
+      expectedQuantityKg == other.expectedQuantityKg &&
+      actualHarvestedKg == other.actualHarvestedKg &&
+      preorderLeadTimeDays == other.preorderLeadTimeDays &&
+      deliveryDate == other.deliveryDate;
+
   /// True when nothing has been filled in yet.
   bool get isEmpty =>
       plantingStart == null && harvestingStart == null && harvestingEnd == null && expectedQuantityKg == null;
@@ -103,12 +129,17 @@ class ListingPricing {
   /// Why there is no suggestion, e.g. "no_expenses" or "missing_quantity".
   final String? unavailableReason;
 
+  /// Staff's latest Reference Price for the crop type (a reference, not a
+  /// set price; capstone ticket 03), or null.
+  final ReferencePrice? referencePrice;
+
   const ListingPricing({
     required this.markupPerKg,
     this.totalExpenses,
     this.expectedQuantityKg,
     this.suggestedPricePerKg,
     this.unavailableReason,
+    this.referencePrice,
   });
 
   factory ListingPricing.fromJson(Map<String, dynamic> j) => ListingPricing(
@@ -117,6 +148,7 @@ class ListingPricing {
         expectedQuantityKg: _num(j['expected_quantity_kg']),
         suggestedPricePerKg: _num(j['suggested_price_per_kg']),
         unavailableReason: j['unavailable_reason']?.toString(),
+        referencePrice: ReferencePrice.tryParse(j['reference_price']),
       );
 
   /// Plain-language reason the suggested price is missing, or null.
@@ -323,6 +355,25 @@ class ListingManagementService {
         'Couldn\'t update the expense.',
         okMessage: 'Expense updated.',
       );
+
+  // --- Remove listing ---------------------------------------------------
+
+  /// DELETE /api/farmers/listings/{id}/: takes the listing off sale for good.
+  /// It leaves the farmer's list and the buyer marketplace; orders already
+  /// placed and past sales are kept.
+  Future<ListingOpResult<void>> deleteListing(String listingId) async {
+    final result = await _run<void>(
+      () => http.delete(_uri(listingId, ''), headers: AuthService.authenticatedHeaders),
+      (_) {},
+      'Couldn\'t remove the listing.',
+      okMessage: 'Listing removed.',
+    );
+    // 404: it was already removed (for example on another phone).
+    if (!result.success && result.message.contains('No MarketplaceListing matches')) {
+      return const ListingOpResult(success: true, message: 'Listing removed.');
+    }
+    return result;
+  }
 
   Future<ListingOpResult<void>> deleteExpense(String listingId, int expenseId) => _run(
         () => http.delete(_uri(listingId, 'expenses/$expenseId/'), headers: AuthService.authenticatedHeaders),

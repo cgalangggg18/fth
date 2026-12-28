@@ -1,4 +1,5 @@
 import '../services/crop_service.dart';
+import '../services/ratings_service.dart' show RatingSummary;
 import '../utils/custom_crop.dart';
 
 /// One farm of a farmer, as a buyer may see it (no street or GPS).
@@ -34,6 +35,9 @@ class FarmerPublicProfile {
   final List<CropData> listings;
   final bool fromServer;
 
+  /// The profile's own rating summary (null below 3 revealed Ratings).
+  final RatingSummary? serverRating;
+
   const FarmerPublicProfile({
     required this.farmerId,
     this.name,
@@ -43,7 +47,12 @@ class FarmerPublicProfile {
     this.farms = const [],
     this.listings = const [],
     this.fromServer = false,
+    this.serverRating,
   });
+
+  /// The farmer's rating: the profile's own, else the one on their listings.
+  RatingSummary? get rating =>
+      serverRating ?? listings.map((l) => l.farmerRating).whereType<RatingSummary>().firstOrNull;
 
   /// The first farm photo, then the first crop photo: used as the cover.
   String? get coverPhotoUrl {
@@ -112,7 +121,7 @@ class FarmerPublicProfile {
 
     // The endpoint only returns verified farmers (404 otherwise), so a
     // missing flag means verified; the backend sends true or 1.
-    final rawVerified = json['is_verified'];
+    final rawVerified = json['verified'] ?? json['is_verified'];
     final isVerified = rawVerified == null || rawVerified == true || rawVerified == 1 || '$rawVerified'.toLowerCase() == 'true';
 
     final listings = <CropData>[];
@@ -145,6 +154,7 @@ class FarmerPublicProfile {
       farms: farms.where((f) => !f.isEmpty).toList(),
       listings: listings,
       fromServer: true,
+      serverRating: RatingSummary.tryParse(json['farmer_rating']),
     );
   }
 

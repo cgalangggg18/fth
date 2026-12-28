@@ -1,4 +1,5 @@
 import '../../services/crop_service.dart';
+import '../../localization/crop_names.dart';
 import '../../utils/custom_crop.dart';
 
 /// How a marketplace listing is named on buyer screens.
@@ -39,6 +40,8 @@ extension BuyerListingNames on CropData {
   String get buyerSearchText {
     final List<String?> parts = <String?>[
       cropTypeName,
+      // "talong" finds Eggplant too.
+      ...cropLocalNames(cropTypeName),
       name,
       farmerName,
       farmName,

@@ -90,6 +90,13 @@ class ConversationInbox extends ChangeNotifier {
   int get unreadTotal => _conversations.fold(0, (sum, c) => sum + c.unreadCount);
 
   /// Reloads the list. Calls made while one is running share it.
+  /// Refreshes that failed one after another (any success resets it).
+  int _failuresInARow = 0;
+
+  /// Failed background refreshes in a row before the error is shown over
+  /// chats that are already loaded.
+  static const int _failuresBeforeBanner = 2;
+
   Future<void> refresh() {
     final running = _inFlight;
     if (running != null) return running;
@@ -111,9 +118,17 @@ class ConversationInbox extends ChangeNotifier {
       _conversations = List.unmodifiable(list);
       _hasLoaded = true;
       _error = null;
+      _failuresInARow = 0;
     } on ConversationException catch (e) {
       if (generation != _generation) return;
-      _error = e;
+      _failuresInARow++;
+      // One slow background check (the free server is busy, e.g. right after
+      // a block) is not worth a red banner over chats that are already on
+      // screen: show it when nothing is loaded yet, when the login is over,
+      // or when checks keep failing.
+      if (!_hasLoaded || e.needsLogin || _failuresInARow >= _failuresBeforeBanner) {
+        _error = e;
+      }
     } finally {
       if (generation == _generation) {
         _loading = false;
@@ -152,6 +167,7 @@ class ConversationInbox extends ChangeNotifier {
   void reset() {
     _generation++;
     _inFlight = null;
+    _failuresInARow = 0;
     _conversations = const [];
     _hasLoaded = false;
     _loading = false;

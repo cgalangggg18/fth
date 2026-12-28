@@ -5,9 +5,16 @@ class ApiConstants {
   // Auth routes
   static const String loginEndpoint = '/api/farmers/login/';
   static const String loginBusinessEndpoint = '/api/businesses/login/';
+  // Logistics companies are "Movers" on the server; /api/movers/ is the
+  // old, deprecated name of the same routes.
+  static const String loginLogisticsEndpoint = '/api/movers/login/';
+  static const String logisticsMeEndpoint = '/api/movers/me/';
+  static const String verifyLogisticsCodeEndpoint = '/api/movers/verify-code/';
+  static const String logisticsCodeRequestsEndpoint = '/api/movers/code-requests/';
   static const String businessMeEndpoint = '/api/businesses/me/';
   // Buyer-facing feed of farmer listings (crop + calendar). Needs a business token.
-  static const String businessListingsEndpoint = '/api/businesses/listings/';
+  // v3 feed: also has Preorder listings, farmer_delivers and farm_area.
+  static const String businessListingsEndpoint = '/api/businesses/v3/listings/';
 
   /// Buyer view of one verified farmer: `GET /api/businesses/farmers/<id>/`
   static String businessFarmerProfileEndpoint(String farmerId) =>
@@ -20,10 +27,9 @@ class ApiConstants {
   static const String region3PostalCodesPath = '/static/dashboard/region3_postal_codes.json';
 
   // Verification & Registration V1 (logistics only)
-  static const String registerLogisticsEndpoint = '/api/register/';
-  static const String verifyMailboxEndpoint = '/api/verify-code/';
+  static const String verifyMailboxEndpoint = '/api/farmers/verify-code/';
   // Bulk buyer (business) codes are issued per business request and are only
-  // recognised by this endpoint, not by /api/verify-code/.
+  // recognised by this endpoint, not by /api/farmers/verify-code/.
   static const String verifyBusinessCodeEndpoint = '/api/businesses/verify-code/';
 
   // Asking the FTH team for a new mailed code. Both always answer 202.
@@ -39,6 +45,15 @@ class ApiConstants {
   static const String businessV2UploadUrlsEndpoint = '/api/businesses/v2/register/upload-urls/';
   static const String farmerV2RegisterEndpoint = '/api/farmers/v2/register/';
   static const String businessV2RegisterEndpoint = '/api/businesses/v2/register/';
+  static const String moverV2UploadUrlsEndpoint = '/api/movers/v2/register/upload-urls/';
+  static const String moverV2RegisterEndpoint = '/api/movers/v2/register/';
+  static const String moverV2ReapplyEndpoint = '/api/movers/v2/reapply/';
+
+  // Old (V1) registration, used only by PhoneCheck to ask whether a mobile
+  // number already has an account. Never used to register.
+  static const String farmerV1RegisterEndpoint = '/api/farmers/register/';
+  static const String businessV1RegisterEndpoint = '/api/businesses/register/';
+  static const String moverV1RegisterEndpoint = '/api/movers/register/';
 
   // Farmers Crops & Listings routes from backend resolver
   static const String cropTypesEndpoint = '/api/farmers/crop-types/';

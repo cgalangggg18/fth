@@ -1,7 +1,18 @@
 import 'package:flutter/material.dart';
+import 'buyer_dashboard/buyer_strikes_screen.dart';
+import 'farmer_dashboard/crop_proposals_screen.dart';
+import 'logistics_dashboard/logistics_strikes_screen.dart';
+import 'ratings/my_ratings_screen.dart';
+import 'ratings/rate_orders_screen.dart' show openRateOrder;
+import '../services/map_pins_service.dart';
+import '../services/ratings_service.dart' show RatingsDue;
+import 'package:farmm/theme/app_theme.dart';
+import '../widgets/chat/chat_widgets.dart' show ChatRoleStyle;
 import 'package:intl/intl.dart';
 import '../models/notification_model.dart';
 import '../services/notification_service.dart';
+import '../localization/app_phrases.dart';
+import '../widgets/app_header.dart';
 
 /// Colours of the notifications screen and bell: the farmer green by
 /// default; the bulk buyer screens pass their orange and cream.
@@ -27,10 +38,18 @@ class NotificationPalette {
 
   /// The farmer dashboard's green theme.
   static const NotificationPalette farmer = NotificationPalette(
-    accent: Color(0xFF4CAF50),
+    accent: Color(0xFF2E7D32),
     dark: Color(0xFF2E7D32),
     light: Color(0xFFE8F5E9),
     background: Color(0xFFF9FBF9),
+  );
+
+  /// The logistics dashboard's blue theme.
+  static const NotificationPalette logistics = NotificationPalette(
+    accent: Color(0xFF03A9F4),
+    dark: Color(0xFF0277BD),
+    light: Color(0xFFE1F5FE),
+    background: Color(0xFFF5FAFD),
   );
 }
 
@@ -64,10 +83,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   NotificationPalette get _palette => widget.palette;
   bool get _isBuyer => _service.role == NotificationService.roleBuyer;
+  bool get _isMover => _service.role == NotificationService.roleMover;
 
   Future<void> _refresh() async {
-    final handler = _service.refreshHandler;
-    if (handler == null || _isRefreshing) return;
+    final Future<void> Function() handler = _service.refreshHandler ?? _service.syncServer;
+    if (_isRefreshing) return;
     setState(() => _isRefreshing = true);
     try {
       await handler();
@@ -91,8 +111,53 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   /// pop again (which would close the dashboard underneath).
   bool _leaving = false;
 
+  /// Kinds that open their own screen instead of the orders list: rating
+  /// requests (capstone tickets 37, 39, 40) and the missing map pin (48).
+  Future<bool> _openSpecial(NotificationModel alert) async {
+    final kind = alert.kind ?? '';
+    if (kind == 'rating.due' || kind == 'order.rate_requested') {
+      await _service.markAsRead(alert.id);
+      if (!mounted) return true;
+      final orderId = int.tryParse(alert.orderId ?? '');
+      if (orderId != null) {
+        await openRateOrder(context, orderId);
+      } else {
+        await RatingsDue.check(force: true);
+      }
+      return true;
+    }
+    if (kind == 'rating.comment_not_shown' || kind == 'rating.reviewed') {
+      await _service.markAsRead(alert.id);
+      if (!mounted) return true;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const MyRatingsScreen()));
+      return true;
+    }
+    if ((alert.opensStrikes && (_isBuyer || _isMover)) || (alert.opensCropRequests && !_isBuyer && !_isMover)) {
+      await _service.markAsRead(alert.id);
+      if (!mounted) return true;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => alert.opensCropRequests
+              ? const CropProposalsScreen()
+              : (_isBuyer ? const BuyerStrikesScreen() : const LogisticsStrikesScreen()),
+        ),
+      );
+      return true;
+    }
+    if (kind == 'map_pin.missing') {
+      // The "Add your map pin" banner is on Home.
+      await _service.markAsRead(alert.id);
+      await MapPinsService.refresh();
+      if (mounted && ModalRoute.isCurrentOf(context) == true) Navigator.pop(context);
+      return true;
+    }
+    return false;
+  }
+
   Future<void> _open(NotificationModel alert) async {
     if (_leaving) return;
+    if (await _openSpecial(alert)) return;
     final opens = widget.canOpenAlerts && (alert.opensOrders || alert.opensListing);
     if (opens) _leaving = true;
     await _service.markAsRead(alert.id);
@@ -106,39 +171,42 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _palette.background,
-      appBar: AppBar(
-        title: const Text('Notifications', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
-        elevation: 0.5,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 20),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        actions: [
+      backgroundColor: AppColors.page,
+      appBar: pageAppBar(
+          title: 'Notifications',
+          actions: [
           AnimatedBuilder(
             animation: _service,
             builder: (context, _) {
               if (_service.unreadCount == 0) return const SizedBox.shrink();
               return TextButton(
                 onPressed: _service.markAllAsRead,
-                child: Text(
+                child: TrText(
                   'Mark all read',
-                  style: TextStyle(color: _palette.dark, fontWeight: FontWeight.bold, fontSize: 12),
+                  style: TextStyle(color: RoleTone.current.onHead, fontWeight: FontWeight.bold, fontSize: 13),
                 ),
               );
             },
           ),
+          AnimatedBuilder(
+            animation: _service,
+            builder: (context, _) {
+              if (_service.notifications.isEmpty) return const SizedBox.shrink();
+              return IconButton(
+                tooltip: context.tr('Delete all'),
+                icon: Icon(Icons.delete_sweep_outlined, color: RoleTone.current.onHead),
+                onPressed: _confirmDeleteAll,
+              );
+            },
+          ),
         ],
-      ),
+        ),
       body: AnimatedBuilder(
         animation: _service,
         builder: (context, _) {
           final items = _service.notifications;
           final errors = _service.sourceErrors;
-          final canRefresh = _service.refreshHandler != null;
+          const canRefresh = true;
 
           final list = ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -149,38 +217,82 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 _buildEmptyState()
               else
                 for (final item in items) ...[
-                  _buildNotificationCard(item),
+                  // Swipe either way to delete it from this phone.
+                  Dismissible(
+                    key: ValueKey('notification-${item.id}'),
+                    background: _deleteBackground(Alignment.centerLeft),
+                    secondaryBackground: _deleteBackground(Alignment.centerRight),
+                    onDismissed: (_) {
+                      _service.delete([item.id]);
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(SnackBar(content: TrText('Notification deleted')));
+                    },
+                    child: _buildNotificationCard(item),
+                  ),
                   const SizedBox(height: 8),
                 ],
             ],
           );
 
-          if (!canRefresh) return list;
           return RefreshIndicator(color: _palette.dark, onRefresh: _refresh, child: list);
         },
       ),
     );
   }
 
+  Widget _deleteBackground(Alignment alignment) => Container(
+        alignment: alignment,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(color: Colors.red.shade600, borderRadius: BorderRadius.circular(14)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.delete_outline, color: Colors.white),
+            const SizedBox(width: 6),
+            TrText('Delete', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
+
+  Future<void> _confirmDeleteAll() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const TrText('Delete all notifications?'),
+        content: const TrText('They will be removed from this phone. New notifications still come in.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: TrText('Delete all', style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (sure == true) await _service.deleteAll();
+  }
+
   Widget _buildErrorBanner(List<String> errors, bool canRefresh) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: AppColors.pale(Colors.amber.shade50), borderRadius: BorderRadius.circular(10)),
       child: Row(
         children: [
-          Icon(Icons.info_outline, size: 16, color: Colors.amber.shade900),
+          Icon(Icons.info_outline, size: 16, color: AppColors.ink(Colors.amber.shade900)),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              'Some alerts may be missing. ${errors.toSet().join(' ')}',
-              style: TextStyle(fontSize: 11, color: Colors.amber.shade900),
+            child: TrText(
+              'Some alerts may be missing. {details}',
+              values: {'details': errors.toSet().join(' ')},
+              style: TextStyle(fontSize: 11, color: AppColors.ink(Colors.amber.shade900)),
             ),
           ),
           if (canRefresh)
             TextButton(
               onPressed: _isRefreshing ? null : _refresh,
-              child: Text(_isRefreshing ? 'Loading…' : 'Retry'),
+              child: TrText(_isRefreshing ? 'Loading…' : 'Retry'),
             ),
         ],
       ),
@@ -197,7 +309,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               // A cream circle wouldn't show on the cream buyer background.
-              color: _palette.light == _palette.background ? Colors.white : _palette.light,
+              color: _palette.light == _palette.background ? AppColors.surface : AppColors.pale(_palette.light),
               shape: BoxShape.circle,
             ),
             child: Icon(
@@ -207,16 +319,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          Text(
+          TrText(
             checked ? 'You\'re all caught up' : 'No alerts yet',
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.text),
           ),
           const SizedBox(height: 6),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text(
+            child: TrText(
               _emptyHint(checked),
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
+              style: const TextStyle(fontSize: 12, color: AppColors.grey),
               textAlign: TextAlign.center,
             ),
           ),
@@ -226,6 +338,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   String _emptyHint(bool checked) {
+    if (_isMover) {
+      return checked
+          ? 'Chosen, withdrawn and completed deliveries, payouts and messages will show up here.'
+          : 'Notifications appear once they have loaded.';
+    }
     if (_isBuyer) {
       return checked
           ? 'Order confirmations, delivery trips, deliveries and cancellations will show up here.'
@@ -239,6 +356,42 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   ({IconData icon, Color color}) _styleFor(NotificationModel n) {
+    // Inbox items from the server: in the colour of whoever caused them
+    // (green farmer, orange buyer, blue logistics), else by their kind.
+    final sender = n.senderRole;
+    if (sender != null) {
+      final style = ChatRoleStyle.ofRole(sender);
+      return (icon: style.icon, color: style.color);
+    }
+    final kind = n.kind;
+    if (kind != null && kind.isNotEmpty) {
+      if (n.opensStrikes) {
+        return (
+          icon: Icons.flag_rounded,
+          color: kind == 'strike.recorded' ? Colors.red.shade600 : Colors.amber.shade800,
+        );
+      }
+      if (kind == 'crop_type.matched') return (icon: Icons.eco_rounded, color: const Color(0xFF2E7D32));
+      if (kind == 'load.ready') return (icon: Icons.local_shipping_rounded, color: Colors.blue.shade700);
+      if (kind.endsWith('cancelled') || kind.endsWith('declined') || kind.endsWith('withdrawn') ||
+          kind.endsWith('lapsed') || kind.endsWith('unpaid') || kind.endsWith('rejected') || kind == 'order.payment_overdue') {
+        return (icon: Icons.cancel_rounded, color: Colors.red.shade600);
+      }
+      if (kind == 'order.completed' || kind == 'payout.sent' || kind.endsWith('approved') || kind == 'account.verified') {
+        return (icon: Icons.check_circle_rounded, color: const Color(0xFF2E7D32));
+      }
+      if (kind.startsWith('order.payment') || kind.startsWith('payout')) {
+        return (icon: Icons.payments_rounded, color: Colors.orange.shade800);
+      }
+      if (kind.startsWith('delivery.') || kind.startsWith('trip.') || kind == 'order.picked_up') {
+        return (icon: Icons.local_shipping_rounded, color: Colors.blue.shade700);
+      }
+      if (kind == 'order.problem' || kind == 'order.problem_settled' || kind == 'preorder.short') {
+        return (icon: Icons.report_problem_rounded, color: Colors.amber.shade800);
+      }
+      if (kind == 'message.received') return (icon: Icons.chat_bubble_rounded, color: _palette.dark);
+      if (kind.startsWith('order.')) return (icon: Icons.shopping_bag_rounded, color: Colors.orange.shade800);
+    }
     // Order updates: the id ends with the status they report.
     if (n.type == AlertType.order) {
       if (n.id.endsWith(':cancelled')) return (icon: Icons.cancel_rounded, color: Colors.red.shade600);
@@ -265,33 +418,32 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final bool isUnread = !notification.isRead;
     final style = _styleFor(notification);
     final time = _formatTimestamp(notification.createdAt);
-    final canOpen = widget.canOpenAlerts && (notification.opensOrders || notification.opensListing);
+    final ownPage = notification.opensStrikes || notification.opensCropRequests;
+    final canOpen = ownPage || (widget.canOpenAlerts && (notification.opensOrders || notification.opensListing));
 
     return Material(
-      color: isUnread ? Colors.white : Colors.white.withValues(alpha: 0.7),
-      borderRadius: BorderRadius.circular(16),
+      color: isUnread ? AppColors.surface : AppColors.surface.withValues(alpha: 0.7),
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         onTap: () => _open(notification),
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isUnread ? style.color.withValues(alpha: 0.5) : Colors.grey.shade200,
-              width: isUnread ? 1.5 : 1.0,
-            ),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 padding: const EdgeInsets.all(10),
+                // Read items keep a soft tint of the colour, so who it came
+                // from still shows.
                 decoration: BoxDecoration(
-                  color: isUnread ? style.color : Colors.grey.shade100,
+                  color: isUnread ? style.color : style.color.withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(style.icon, color: isUnread ? Colors.white : Colors.grey.shade600, size: 20),
+                child: Icon(style.icon, color: isUnread ? Colors.white : style.color, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -302,22 +454,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: Text(
+                          child: TrText(
                             notification.title,
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
-                              color: isUnread ? Colors.black87 : Colors.grey.shade800,
+                              color: isUnread ? AppColors.text : AppColors.text,
                             ),
                           ),
                         ),
                         if (time != null) ...[
                           const SizedBox(width: 8),
-                          Text(
+                          TrText(
                             time,
                             style: TextStyle(
-                              fontSize: 10,
-                              color: isUnread ? _palette.dark : Colors.grey,
+                              fontSize: 12,
+                              color: isUnread ? _palette.dark : AppColors.grey,
                               fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
                             ),
                           ),
@@ -325,18 +477,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    TrText(
                       notification.message,
                       style: TextStyle(
                         fontSize: 12,
-                        color: isUnread ? Colors.black87 : Colors.grey.shade700,
+                        color: isUnread ? AppColors.text : AppColors.textMuted,
                         height: 1.3,
                       ),
                     ),
                     if (canOpen) ...[
                       const SizedBox(height: 6),
-                      Text(
-                        notification.opensOrders
+                      TrText(
+                        notification.opensStrikes
+                            ? 'View Violations ›'
+                            : notification.opensCropRequests
+                            ? 'View crop requests ›'
+                            : notification.opensOrders
                             ? (notification.orderId != null ? 'View order ›' : 'View orders ›')
                             : 'Open listing ›',
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: _palette.dark),
