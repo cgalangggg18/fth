@@ -28,8 +28,9 @@ int? _idAfter(String prefix, String? raw) {
   if (raw == null) return null;
   final text = raw.trim();
   if (!text.startsWith(prefix)) return null;
-  final id = int.tryParse(text.substring(prefix.length));
-  return id != null && id > 0 ? id : null;
+  final digits = text.substring(prefix.length);
+  if (!RegExp(r'^[1-9][0-9]*$').hasMatch(digits)) return null;
+  return int.tryParse(digits);
 }
 
 String deliveryQrData(int orderId) => '$_prefix$orderId';
@@ -106,30 +107,24 @@ Future<void> _showQr(
   );
 }
 
-/// How the driver's check ended.
-enum DeliveryQrCheck {
-  /// The buyer's QR is for this order.
-  matched,
-
-  /// The buyer couldn't show a QR and the driver confirmed it is the right buyer.
-  skipped,
-}
-
-/// Driver: scans the buyer's QR for [orderId]. Null when the driver goes back.
-Future<DeliveryQrCheck?> scanDeliveryQr(BuildContext context, {required int orderId, required Color accent}) {
-  return Navigator.push<DeliveryQrCheck>(
+/// Driver: scans the buyer's QR for [orderId]. True only when that order's QR
+/// was scanned; there is no way around it. False when the driver goes back.
+Future<bool> scanDeliveryQr(BuildContext context, {required int orderId, required Color accent}) async {
+  final matched = await Navigator.push<bool>(
     context,
     MaterialPageRoute(builder: (_) => _ScanScreen(orderId: orderId, accent: accent)),
   );
+  return matched ?? false;
 }
 
 /// Driver: scans the farmer's pickup QR for [orderId] before Picked up.
-/// Null when the driver goes back.
-Future<DeliveryQrCheck?> scanPickupQr(BuildContext context, {required int orderId, required Color accent}) {
-  return Navigator.push<DeliveryQrCheck>(
+/// False when the driver goes back.
+Future<bool> scanPickupQr(BuildContext context, {required int orderId, required Color accent}) async {
+  final matched = await Navigator.push<bool>(
     context,
     MaterialPageRoute(builder: (_) => _ScanScreen(orderId: orderId, accent: accent, atFarm: true)),
   );
+  return matched ?? false;
 }
 
 class _ScanScreen extends StatefulWidget {
@@ -164,12 +159,14 @@ class _ScanScreenState extends State<_ScanScreen> {
   void _onDetect(BarcodeCapture capture) {
     if (_done) return;
     for (final code in capture.barcodes) {
+      // Only a real QR counts, never a barcode or other code.
+      if (code.format != BarcodeFormat.qrCode) continue;
       final raw = code.rawValue;
       if (raw == null) continue;
       final id = widget.atFarm ? orderIdFromPickupQr(raw) : orderIdFromQr(raw);
       if (id == widget.orderId) {
         _done = true;
-        Navigator.pop(context, DeliveryQrCheck.matched);
+        Navigator.pop(context, true);
         return;
       }
       setState(() {
@@ -187,32 +184,6 @@ class _ScanScreenState extends State<_ScanScreen> {
           _problemValues = {'other': id, 'order': widget.orderId};
         }
       });
-    }
-  }
-
-  Future<void> _skip() async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const TrText('Continue without the QR?'),
-        content: TrText(
-          widget.atFarm
-              ? 'Only do this if the farmer can\'t show the QR and you are sure this is the produce of Order #{order}.'
-              : 'Only do this if the buyer can\'t show the QR and you are sure this is the buyer of Order #{order}.',
-          values: {'order': widget.orderId},
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Cancel')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: TrText('Yes, continue', style: TextStyle(color: widget.accent, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-    if (sure == true && mounted) {
-      _done = true;
-      Navigator.pop(context, DeliveryQrCheck.skipped);
     }
   }
 
@@ -234,7 +205,26 @@ class _ScanScreenState extends State<_ScanScreen> {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                MobileScanner(controller: _controller, onDetect: _onDetect),
+                MobileScanner(
+                  controller: _controller,
+                  onDetect: _onDetect,
+                  // The scan can't be skipped, so say how to get the camera back.
+                  errorBuilder: (context, error) => ColoredBox(
+                    color: Colors.black,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(48),
+                        child: TrText(
+                          error.errorCode == MobileScannerErrorCode.permissionDenied
+                              ? 'Allow the camera for FTH in your phone\'s Settings, then open this page again.'
+                              : 'The camera couldn\'t open. Go back and try again.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white, fontSize: 15),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 // Where to hold the code.
                 IgnorePointer(
                   child: Container(
@@ -242,7 +232,7 @@ class _ScanScreenState extends State<_ScanScreen> {
                     height: 240,
                     decoration: BoxDecoration(
                       border: Border.all(color: Colors.white, width: 3),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(20),
                     ),
                   ),
                 ),
@@ -255,7 +245,7 @@ class _ScanScreenState extends State<_ScanScreen> {
                       liveRegion: true,
                       child: Container(
                         padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(color: const Color(0xFFC62828), borderRadius: BorderRadius.circular(12)),
+                        decoration: BoxDecoration(color: const Color(0xFFC62828), borderRadius: BorderRadius.circular(14)),
                         child: TrText(
                           _problem!,
                           values: _problemValues,
@@ -280,12 +270,6 @@ class _ScanScreenState extends State<_ScanScreen> {
                         : 'Ask the buyer to open the order and tap "Show delivery QR".',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white70),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: _skip,
-                    style: TextButton.styleFrom(foregroundColor: Colors.white, minimumSize: const Size(48, 48)),
-                    child: TrText(widget.atFarm ? 'The farmer can\'t show a QR' : 'The buyer can\'t show a QR'),
                   ),
                 ],
               ),

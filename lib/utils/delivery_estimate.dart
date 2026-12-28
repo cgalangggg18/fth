@@ -9,8 +9,8 @@ import 'crop_status.dart';
 // crop is still growing, or an order's listing is unknown, there is no
 // estimate (null).
 
-/// The buffer added after the harvest (or after ordering) when the buyer
-/// did not pick a delivery date. Change these two numbers to change every
+/// The buffer added after ordering a crop that is already harvested. (A
+/// crop still growing is delivered on a harvest day: see [harvestDelivery].) Change these two numbers to change every
 /// estimate in the app.
 class DeliveryBuffer {
   DeliveryBuffer._();
@@ -72,17 +72,25 @@ DateTime? harvestEndOf(CropData crop) {
   return end.isAfter(start) ? end : start;
 }
 
-/// The last delivery date a buyer may pick for [crop]: the end of the
-/// harvest window (or harvest start when no end date is set) plus
-/// [DeliveryBuffer.maxDays] for packing and travel, and never earlier than
-/// [earliestDeliveryDate] + [DeliveryBuffer.maxDays].
-DateTime latestDeliveryDate(CropData crop, {DateTime? now}) {
-  final earliest = earliestDeliveryDate(crop, now: now);
-  final minLatest = DateTime(earliest.year, earliest.month, earliest.day + DeliveryBuffer.maxDays);
+/// True when [crop] is delivered on one of its harvest days: a Preorder, or
+/// a harvest that is still ahead. The server then only accepts a delivery
+/// date inside the harvesting dates.
+bool deliversOnHarvestDay(CropData crop, {DateTime? now}) {
+  final today = serverToday(now: now);
   final end = harvestEndOf(crop);
-  if (end == null) return minLatest;
-  final harvestLatest = DateTime(end.year, end.month, end.day + DeliveryBuffer.maxDays);
-  return harvestLatest.isAfter(minLatest) ? harvestLatest : minLatest;
+  if (end == null || end.isBefore(today)) return false;
+  if (crop.isPreorder) return true;
+  final start = harvestStartOf(crop);
+  return start != null && start.isAfter(today);
+}
+
+/// The last day [crop] can be delivered: the end of the harvest when it is
+/// [deliversOnHarvestDay], else [DeliveryBuffer.maxDays] from today.
+DateTime latestDeliveryDate(CropData crop, {DateTime? now}) {
+  final end = harvestEndOf(crop);
+  if (end != null && deliversOnHarvestDay(crop, now: now)) return end;
+  final earliest = earliestDeliveryDate(crop, now: now);
+  return DateTime(earliest.year, earliest.month, earliest.day + DeliveryBuffer.maxDays);
 }
 
 /// True when [date] is after [latestDeliveryDate] (outside the crop's
@@ -108,11 +116,15 @@ class DeliveryEstimate {
   /// counted from today or the order date instead.
   final DateTime? harvestStart;
 
+  /// The window is the harvest itself (a crop not harvested yet).
+  final bool onHarvestDay;
+
   const DeliveryEstimate({
     required this.from,
     required this.to,
     this.chosenByBuyer = false,
     this.harvestStart,
+    this.onHarvestDay = false,
   });
 
   /// The date the buyer picked.
@@ -128,6 +140,20 @@ class DeliveryEstimate {
       from: DateTime(day.year, day.month, day.day + DeliveryBuffer.minDays),
       to: DateTime(day.year, day.month, day.day + DeliveryBuffer.maxDays),
       harvestStart: harvestStart,
+    );
+  }
+
+  /// Delivered on a harvest day: from [start] (or [earliest], when the
+  /// harvest is already under way) until [end].
+  factory DeliveryEstimate.onHarvestDay(DateTime start, DateTime end, {required DateTime earliest}) {
+    final first = _dateOnly(start);
+    final last = _dateOnly(end);
+    final day = _dateOnly(earliest);
+    return DeliveryEstimate(
+      from: day.isAfter(first) && !day.isAfter(last) ? day : first,
+      to: last.isBefore(first) ? first : last,
+      harvestStart: first,
+      onHarvestDay: true,
     );
   }
 
@@ -148,6 +174,7 @@ class DeliveryEstimate {
   /// One plain line on where the date comes from.
   String get basis {
     if (chosenByBuyer) return 'The delivery date you picked.';
+    if (onHarvestDay) return 'Delivered on a harvest day.';
     const days = '${DeliveryBuffer.minDays}–${DeliveryBuffer.maxDays} days';
     if (harvestStart != null) {
       return 'About $days after the harvest starts (${_full.format(harvestStart!)}), for packing and travel.';
@@ -159,21 +186,31 @@ class DeliveryEstimate {
   bool isPastDue({DateTime? now}) => to.isBefore(_dateOnly(now ?? DateTime.now()));
 }
 
-/// True when the farmer set no harvest date, so nobody knows yet when the
-/// crop can be harvested or delivered.
-bool _noHarvestDateYet(CropData crop) => !crop.hasHarvestDate;
+/// True when [crop] is still growing and the farmer set no harvest date, so
+/// nobody knows yet when it can be delivered. A crop on sale without a
+/// harvest date was already harvested (often before the farmer used the
+/// app): it is delivered a few days after ordering.
+bool _growingWithNoDate(CropData crop, {DateTime? now}) =>
+    !crop.hasHarvestDate && (crop.isPreorder || SaleStatusResolver.of(crop, now: now) == SaleStatus.preOrder);
+
+/// Said in place of a missing harvest date: a crop on sale was already
+/// harvested, one still growing has no date yet.
+String noHarvestDateLabel(CropData crop) => _growingWithNoDate(crop) ? 'Harvest date not set' : 'Already harvested';
 
 /// The estimate for ordering [crop] now: the buyer's [chosenDate] when set
-/// and inside `[earliestDeliveryDate, latestDeliveryDate]`, else 2–4 days
-/// after the later of today and the harvest start. A chosen date outside the
-/// allowed window is not used; the cart asks the buyer to change it. Null
-/// when the farmer set no harvest date.
+/// and inside `[earliestDeliveryDate, latestDeliveryDate]`, else the harvest
+/// days of a crop not harvested yet, else 2–4 days from today. A chosen
+/// date outside the allowed window is not used. Null when the crop is still
+/// growing and has no harvest date.
 DeliveryEstimate? estimateForCrop(CropData crop, {DateTime? chosenDate, DateTime? now}) {
-  if (_noHarvestDateYet(crop)) return null;
+  if (_growingWithNoDate(crop, now: now)) return null;
   if (chosenDate != null && !isOutsideDeliveryWindow(crop, chosenDate, now: now)) {
     return DeliveryEstimate.chosen(chosenDate);
   }
   final today = serverToday(now: now);
+  if (deliversOnHarvestDay(crop, now: now)) {
+    return DeliveryEstimate.onHarvestDay(crop.harvestDate, harvestEndOf(crop)!, earliest: today);
+  }
   final harvest = harvestStartOf(crop);
   final fromHarvest = harvest != null && !harvest.isBefore(today);
   return DeliveryEstimate.after(fromHarvest ? harvest : today, harvestStart: fromHarvest ? harvest : null);
@@ -396,8 +433,9 @@ bool orderOnTheWay(BuyerOrder order) {
 }
 
 /// The estimate for an order that is still on its way: the delivery date
-/// the buyer picked; else 2–4 days after the later of the order date and
-/// the harvest start of its listing (found in [listings], by default
+/// that was set; else the harvest days of a crop not harvested yet when it
+/// was ordered, else 2–4 days after the order date. The harvest is read from
+/// its listing (found in [listings], by default
 /// [knownListingForOrder]). Null for finished orders, for a growing crop
 /// with no harvest date, and when the listing is unknown: without it
 /// nothing says whether the crop is harvested yet, so no date is guessed.
@@ -408,10 +446,18 @@ DeliveryEstimate? estimateForOrder(BuyerOrder order, {List<CropData>? listings, 
   if (picked != null) return DeliveryEstimate.chosen(picked);
 
   final crop = listings != null ? listingForOrder(order, listings) : knownListingForOrder(order);
-  if (crop == null || _noHarvestDateYet(crop)) return null;
   final placed = order.createdAt == null ? null : _dateOnly(order.createdAt!.toLocal());
   final base = placed ?? serverToday(now: now);
+  if (crop == null) {
+    // The server says it isn't a Preorder: the stock was on hand.
+    return order.isV3 && !order.isPreorder ? DeliveryEstimate.after(base) : null;
+  }
+  if (_growingWithNoDate(crop, now: now)) return null;
   final harvest = harvestStartOf(crop);
+  if (crop.hasHarvestDate && (order.isPreorder || (harvest != null && harvest.isAfter(base)))) {
+    final today = serverToday(now: now);
+    return DeliveryEstimate.onHarvestDay(crop.harvestDate, harvestEndOf(crop)!, earliest: today.isAfter(base) ? today : base);
+  }
   final fromHarvest = harvest != null && !harvest.isBefore(base);
   return DeliveryEstimate.after(fromHarvest ? harvest : base, harvestStart: fromHarvest ? harvest : null);
 }

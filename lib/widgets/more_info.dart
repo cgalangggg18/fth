@@ -133,7 +133,7 @@ class _MoreInfoState extends State<MoreInfo> {
       padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
       decoration: BoxDecoration(
         color: AppColors.pale(color.withValues(alpha: 0.08)),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
       child: content,

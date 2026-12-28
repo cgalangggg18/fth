@@ -173,7 +173,7 @@ class FarmerSafetyMenu extends StatelessWidget {
             value: 'unblock',
             child: ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.lock_open_outlined, color: BuyerColors.orange),
+              leading: Icon(Icons.lock_open_outlined, color: BuyerColors.dark),
               title: TrText('Unblock farmer'),
             ),
           )
@@ -304,7 +304,7 @@ class _BlockedFarmersScreenState extends State<BlockedFarmersScreen> {
                 child: TrText(
                   inbox.error?.message ?? 'You haven\'t blocked any farmers.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: AppColors.ink(Colors.grey.shade700)),
+                  style: TextStyle(color: AppColors.textMuted),
                 ),
               ),
             );
@@ -314,7 +314,7 @@ class _BlockedFarmersScreenState extends State<BlockedFarmersScreen> {
             children: [
               for (final c in blocked)
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   child: ListTile(
                     leading: const Icon(Icons.block, color: Colors.red),
                     title: TrText(c.participant.name, style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -327,7 +327,7 @@ class _BlockedFarmersScreenState extends State<BlockedFarmersScreen> {
                               await BlockedFarmers.unblock(context, c);
                               if (mounted) setState(() => _busy.remove(c.id));
                             },
-                            child: const TrText('Unblock', style: TextStyle(color: BuyerColors.orange)),
+                            child: const TrText('Unblock', style: TextStyle(color: BuyerColors.dark)),
                           ),
                   ),
                 ),
@@ -383,7 +383,7 @@ class _BlockFarmerDialogState extends State<_BlockFarmerDialog> {
               decoration: InputDecoration(
                 labelText: context.tr('Why are you blocking? (optional)'),
                 helperText: context.tr('Sent to the FTH team with the block.'),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
               ),
             ),
           ],

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../widgets/farm_scenery.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../localization/app_localizations.dart';
@@ -34,35 +36,38 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
     final l10n = AppLocalizations.of(context)!;
     final localeProvider = Provider.of<LocaleProvider>(context, listen: false);
 
+    const tone = RoleTone.farmer;
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFFE8F5E9), Colors.white],
-            stops: [0.0, 0.3],
-          ),
-        ),
-        child: SafeArea(
+      backgroundColor: tone.page,
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-                child: Row(
+              // The green top with the farm; the back button only when there
+              // is a screen to go back to.
+              Container(
+                height: 236 + MediaQuery.paddingOf(context).top,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: tone.head,
+                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+                ),
+                child: Stack(
                   children: [
-                    // This is usually the first screen, with nothing to close
-                    // back to, so the X only shows when it can go back.
+                    const Positioned(left: 0, right: 0, bottom: 0, height: 190, child: FarmScenery()),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 26, 20, 0),
+                      child: const Align(
+                        alignment: Alignment.topLeft,
+                        child: Text(
+                          'FTH',
+                          textScaler: TextScaler.noScaling,
+                          style: TextStyle(fontSize: 44, fontWeight: FontWeight.w900, letterSpacing: 1, color: Colors.white, height: 1),
+                        ),
+                      ),
+                    ),
                     if (Navigator.canPop(context))
-                      IconButton(
-                        onPressed: () => Navigator.maybePop(context),
-                        icon: const Icon(Icons.close, color: Colors.grey),
-                      )
-                    else
-                      const SizedBox(width: 48, height: 48),
-                    // (The fixed progress bar that was here is removed: two
-                    // short screens come before login, so it showed nothing.)
-                    const Spacer(),
+                      Positioned(top: MediaQuery.paddingOf(context).top + 8, right: 8, child: const BackButton()),
                   ],
                 ),
               ),
@@ -70,24 +75,19 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                 // ListView: the welcome text and the options scroll when the
                 // text size is very large (on a short phone they don't fit).
                 child: ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                  padding: const EdgeInsets.symmetric(horizontal: 20.0),
                   children: [
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 24),
                     Text(
                       l10n.translate('welcome'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: tone.ink),
                     ),
                     const SizedBox(height: 8),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                      child: Text(
-                        l10n.translate('choose_language'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 16, color: Colors.grey),
-                      ),
+                    Text(
+                      l10n.translate('choose_language'),
+                      style: TextStyle(fontSize: 16, color: tone.muted, height: 1.4),
                     ),
-                    const SizedBox(height: 30),
+                    const SizedBox(height: 22),
                     _buildLanguageOption(
                       context,
                       'fil',
@@ -114,8 +114,9 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.all(24.0),
+              SafeArea(
+                top: false,
+                minimum: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                 child: ElevatedButton(
                   onPressed: () {
                     localeProvider.setLocale(Locale(_selectedLang));
@@ -125,9 +126,9 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                     );
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF4CAF50),
+                    backgroundColor: const Color(0xFF2E7D32),
                     minimumSize: const Size(double.infinity, 56),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   child: Text(
                     l10n.translate('continue'),
@@ -137,7 +138,6 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
               ),
             ],
           ),
-        ),
       ),
     );
   }
@@ -150,27 +150,19 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected ? const Color(0xFF4CAF50) : Colors.grey.shade300,
+            color: isSelected ? const Color(0xFF2E7D32) : AppColors.surface,
             width: 2,
           ),
-          boxShadow: [
-            if (isSelected)
-              BoxShadow(
-                color: Colors.green.withValues(alpha: 0.1),
-                blurRadius: 8,
-                offset: const Offset(0, 4),
-              ),
-          ],
         ),
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(11),
               decoration: BoxDecoration(
                 color: iconBg,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(14),
               ),
               child: Icon(icon, color: AppColors.text),
             ),
@@ -178,13 +170,13 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
             Expanded(
               child: Text(
                 title,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.text),
               ),
             ),
             if (isSelected)
-              const Icon(Icons.check_circle, color: Color(0xFF4CAF50))
+              const Icon(Icons.check_circle, color: Color(0xFF2E7D32))
             else
-              const Icon(Icons.circle_outlined, color: Colors.grey),
+              const Icon(Icons.circle_outlined, color: AppColors.grey),
           ],
         ),
       ),

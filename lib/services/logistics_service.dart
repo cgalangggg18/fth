@@ -159,7 +159,7 @@ class LogisticsDelivery {
   /// v3: until when giving it back is free, as the server says.
   DateTime? get giveBackFreeUntil => actions?['give_back']?.deadlineAt;
 
-  /// v3: giving it back now records a Strike: less than 24 hours before the
+  /// v3: giving it back now records a Violation: less than 24 hours before the
   /// start of its pickup date, i.e. from midnight (Philippine time) at the
   /// start of the day before.
   bool releaseGivesStrike({DateTime? now}) {
@@ -488,7 +488,7 @@ class OpenDelivery {
   final double? deliveryFee;
   final String? routeAttribution;
 
-  /// The buyer's record (they pay on arrival): Strikes, completed orders.
+  /// The buyer's record (they pay on arrival): Violations, completed orders.
   final int? buyerStrikes;
   final int? buyerCompletedOrders;
 
@@ -563,7 +563,7 @@ class OpenDelivery {
   }
 }
 
-/// One Strike against the company: `late_release` (gave a delivery back less
+/// One Violation against the company: `late_release` (gave a delivery back less
 /// than 24 hours before pickup) or `no_show`.
 typedef MoverStrike = AccountStrike;
 
@@ -575,6 +575,9 @@ class LogisticsResult<T> {
   /// The login is over (the user must log in again).
   final bool authExpired;
 
+  /// The server couldn't be reached: the phone has no (or a weak) signal.
+  final bool unreachable;
+
   /// Field name -> server message, for forms.
   final Map<String, String> fieldErrors;
 
@@ -584,10 +587,16 @@ class LogisticsResult<T> {
   const LogisticsResult.ok(this.data)
       : message = '',
         code = null,
+        unreachable = false,
         authExpired = false,
         fieldErrors = const {};
 
-  const LogisticsResult.failed(this.message, {this.authExpired = false, this.fieldErrors = const {}, this.code}) : data = null;
+  const LogisticsResult.failed(this.message, {
+    this.authExpired = false,
+    this.unreachable = false,
+    this.fieldErrors = const {},
+    this.code,
+  }) : data = null;
 
   bool get success => message.isEmpty;
 }
@@ -626,10 +635,10 @@ class LogisticsService {
         return request.timeout(_timeout);
       });
     } on TimeoutException {
-      return LogisticsResult.failed('The server took too long to $what. Please try again.');
+      return LogisticsResult.failed('The server took too long to $what. Please try again.', unreachable: true);
     } catch (e) {
       debugPrint('[Logistics] $method $path failed: ${e.runtimeType}');
-      return LogisticsResult.failed('Couldn\'t reach the server to $what. Check your connection and try again.');
+      return LogisticsResult.failed('Couldn\'t reach the server to $what. Check your connection and try again.', unreachable: true);
     }
 
     debugPrint('[Logistics] $method $path -> ${response.statusCode}');
@@ -816,7 +825,7 @@ class LogisticsService {
     final r = await _send('POST', 'v3/deliveries/$orderId/picked-up/', what: 'mark it picked up');
     if (!r.success) {
       final message = r.message.contains('on a Trip first') ? 'Put this delivery on a trip first.' : r.message;
-      return LogisticsResult.failed(message, authExpired: r.authExpired);
+      return LogisticsResult.failed(message, authExpired: r.authExpired, unreachable: r.unreachable);
     }
     final d = LogisticsDelivery.tryParse(r.data);
     return d == null ? const LogisticsResult.failed('The server did not send the delivery back.') : LogisticsResult.ok(d);
@@ -839,7 +848,9 @@ class LogisticsService {
         body: {'content_type': contentType, 'size': bytes.length},
         what: 'start the photo upload',
       );
-      if (!slot.success) return LogisticsResult.failed(slot.message, authExpired: slot.authExpired);
+      if (!slot.success) {
+        return LogisticsResult.failed(slot.message, authExpired: slot.authExpired, unreachable: slot.unreachable);
+      }
       final data = slot.data;
       final uploadUrl = data is Map ? data['upload_url']?.toString() : null;
       final token = data is Map ? data['upload_token']?.toString() : null;
@@ -855,12 +866,12 @@ class LogisticsService {
         return const LogisticsResult.failed('The photo couldn\'t be uploaded. Please try again.');
       }
       final r = await _send('POST', 'v3/deliveries/$orderId/arrived/', body: {'photo': token}, what: 'mark it arrived');
-      if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
+      if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired, unreachable: r.unreachable);
       final d = LogisticsDelivery.tryParse(r.data);
       return d == null ? const LogisticsResult.failed('The server did not send the delivery back.') : LogisticsResult.ok(d);
     } catch (e) {
       debugPrint('[Logistics] arrival photo failed: ${e.runtimeType}');
-      return const LogisticsResult.failed('Couldn\'t send the photo. Check your connection and try again.');
+      return const LogisticsResult.failed('Couldn\'t send the photo. Check your connection and try again.', unreachable: true);
     }
   }
 
@@ -874,16 +885,16 @@ class LogisticsService {
     return const LogisticsResult.failed('The server sent no photo link.');
   }
 
-  /// GET strikes/: the company's own Strikes, newest first.
+  /// GET strikes/: the company's own Violations, newest first.
   Future<LogisticsResult<List<MoverStrike>>> fetchStrikes() async {
-    final r = await _send('GET', 'strikes/', what: 'load your Strikes');
+    final r = await _send('GET', 'strikes/', what: 'load your Violations');
     if (!r.success) return LogisticsResult.failed(r.message, authExpired: r.authExpired);
     final data = r.data;
     final rows = data is Map ? data['strikes'] : data;
     return LogisticsResult.ok(_list(rows, MoverStrike.tryParse));
   }
 
-  /// POST strikes/{id}/review/: asks Staff to look at a Strike again (once,
+  /// POST strikes/{id}/review/: asks Staff to look at a Violation again (once,
   /// within 30 days of it).
   Future<LogisticsResult<bool>> askStrikeReview(int strikeId, String reason) async {
     final r = await _send('POST', 'strikes/$strikeId/review/', body: {'reason': reason}, what: 'ask for a review');

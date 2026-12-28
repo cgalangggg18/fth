@@ -168,8 +168,8 @@ class _RoutePlanScreenState extends State<RoutePlanScreen> {
           if (_changed)
             TextButton.icon(
               onPressed: _bestOrder,
-              icon: const Icon(Icons.auto_fix_high_rounded, color: LogisticsColors.dark),
-              label: const TrText('Best order', style: TextStyle(color: LogisticsColors.dark, fontWeight: FontWeight.bold)),
+              icon: const Icon(Icons.auto_fix_high_rounded, color: Colors.white),
+              label: const TrText('Best order', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             ),
         ],
         ),
@@ -187,7 +187,7 @@ class _RoutePlanScreenState extends State<RoutePlanScreen> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: LogisticsColors.light,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: LogisticsColors.border),
               ),
               child: Column(
@@ -318,7 +318,7 @@ class _RoutePlanScreenState extends State<RoutePlanScreen> {
               backgroundColor: LogisticsColors.dark,
               foregroundColor: Colors.white,
               minimumSize: const Size(48, 52),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
           ),
         ),
@@ -368,11 +368,11 @@ class _Notice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: const Color(0xFFFFF8E1), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: const Color(0xFFFFF8E1), borderRadius: BorderRadius.circular(14)),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: const Color(0xFFE65100)),
+            Icon(icon, color: const Color(0xFFA33B00)),
             const SizedBox(width: 10),
             Expanded(child: TrText(text, values: values, style: TextStyle(color: AppColors.text, height: 1.35))),
           ],
@@ -501,8 +501,8 @@ class _RouteSketch extends StatelessWidget {
         height: 220,
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.grey.shade300),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.edge),
         ),
         child: CustomPaint(painter: _SketchPainter(stops), size: Size.infinite),
       ),

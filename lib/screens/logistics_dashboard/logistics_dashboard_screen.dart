@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'package:provider/provider.dart';
+import '../../providers/settings_provider.dart';
+import '../../widgets/language_picker.dart';
+import '../../widgets/profile_card.dart';
+import '../../widgets/app_header.dart';
 import '../sms_settings_screen.dart';
 import '../../widgets/signup_style.dart';
 import '../ratings/my_ratings_screen.dart';
@@ -48,6 +53,7 @@ class _LogisticsDashboardScreenState extends State<LogisticsDashboardScreen> wit
   @override
   void initState() {
     super.initState();
+    RoleTone.current = RoleTone.logistics;
     // Ratings Due: rate or skip first (opens the rating screen when due).
     RatingsDue.check(force: true);
     // Order updates in the phone's notification bar (asks once).
@@ -150,43 +156,29 @@ class _LogisticsDashboardScreenState extends State<LogisticsDashboardScreen> wit
           builder: (context, _) {
             final waiting = LogisticsController.instance.waiting.length;
             final unread = LogisticsMessagesController.instance.unreadTotal;
-            return BottomNavigationBar(
-              currentIndex: _index,
-              onTap: _select,
-              type: BottomNavigationBarType.fixed,
-              backgroundColor: AppColors.surface,
-              selectedItemColor: LogisticsColors.dark,
-              unselectedItemColor: Colors.grey.shade500,
-              selectedFontSize: 12,
-              unselectedFontSize: 12,
-              selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700),
+            return RoleNavBar(
+              index: _index,
+              onSelected: _select,
               items: [
-                BottomNavigationBarItem(
-                  icon: Badge(
-                    isLabelVisible: waiting > 0,
-                    label: TrText('$waiting'),
-                    backgroundColor: const Color(0xFFE65100),
-                    child: const Icon(Icons.inventory_2_outlined),
-                  ),
-                  activeIcon: const Icon(Icons.inventory_2),
-                  label: context.tr('Deliveries'),
+                RoleNavItem(
+                  icon: Icons.inventory_2_outlined,
+                  activeIcon: Icons.inventory_2_rounded,
+                  label: 'Deliveries',
+                  count: waiting,
                 ),
-                BottomNavigationBarItem(icon: const Icon(Icons.route_outlined), activeIcon: const Icon(Icons.route), label: context.tr('Trips')),
-                BottomNavigationBarItem(
-                  icon: const Icon(Icons.local_shipping_outlined),
-                  activeIcon: const Icon(Icons.local_shipping),
-                  label: context.tr('Vehicles'),
+                const RoleNavItem(icon: Icons.route_outlined, activeIcon: Icons.route, label: 'Trips'),
+                const RoleNavItem(
+                  icon: Icons.local_shipping_outlined,
+                  activeIcon: Icons.local_shipping_rounded,
+                  label: 'Vehicles',
                 ),
-                BottomNavigationBarItem(
-                  icon: Badge(
-                    isLabelVisible: unread > 0,
-                    label: TrText(unread > 99 ? '99+' : '$unread'),
-                    child: const Icon(Icons.chat_bubble_outline),
-                  ),
-                  activeIcon: const Icon(Icons.chat_bubble),
-                  label: context.tr('Messages'),
+                RoleNavItem(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  activeIcon: Icons.chat_bubble_rounded,
+                  label: 'Messages',
+                  count: unread,
                 ),
-                BottomNavigationBarItem(icon: const Icon(Icons.person_outline), activeIcon: const Icon(Icons.person), label: context.tr('Profile')),
+                const RoleNavItem(icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
               ],
             );
           },
@@ -266,15 +258,15 @@ class _VehiclesTab extends StatelessWidget {
                     elevation: 0,
                     margin: const EdgeInsets.only(bottom: 12),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: Colors.grey.shade200),
+                      borderRadius: BorderRadius.circular(20),
+                      side: BorderSide(color: AppColors.line),
                     ),
                     child: ListTile(
                       contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
                       onTap: () => _edit(context, v),
                       leading: Container(
                         padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(color: AppColors.pale(LogisticsColors.light), borderRadius: BorderRadius.circular(12)),
+                        decoration: BoxDecoration(color: AppColors.pale(LogisticsColors.light), borderRadius: BorderRadius.circular(14)),
                         child: const Icon(Icons.local_shipping, color: LogisticsColors.dark),
                       ),
                       title: TrText('${v.model} • ${v.plateNumber}', style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -298,8 +290,8 @@ class _VehiclesTab extends StatelessWidget {
                   children: [
                     Expanded(
                       child: TrText(
-                        'DRIVERS',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.8, color: AppColors.textMuted),
+                        'Drivers',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.text),
                       ),
                     ),
                     TextButton.icon(
@@ -326,8 +318,8 @@ class _VehiclesTab extends StatelessWidget {
                     elevation: 0,
                     margin: const EdgeInsets.only(bottom: 10),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: Colors.grey.shade200),
+                      borderRadius: BorderRadius.circular(20),
+                      side: BorderSide(color: AppColors.line),
                     ),
                     child: ListTile(
                       contentPadding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
@@ -474,7 +466,7 @@ class _DriverSheetState extends State<_DriverSheet> {
             ? null
             : context.tr(_fieldErrors[key]!).replaceAll('licence', 'license').replaceAll('Licence', 'License'),
         prefixIcon: icon == null ? null : Icon(icon),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
       );
 
   @override
@@ -555,7 +547,7 @@ class _DriverSheetState extends State<_DriverSheet> {
                   backgroundColor: LogisticsColors.dark,
                   foregroundColor: Colors.white,
                   minimumSize: const Size(48, 50),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 child: _saving
                     ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
@@ -684,9 +676,9 @@ class _VehicleSheetState extends State<_VehicleSheet> {
         labelText: label,
         suffixText: suffix,
         errorText: _fieldErrors[field],
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: LogisticsColors.dark),
         ),
       );
@@ -771,7 +763,7 @@ class _VehicleSheetState extends State<_VehicleSheet> {
                   backgroundColor: LogisticsColors.dark,
                   foregroundColor: Colors.white,
                   minimumSize: const Size(48, 50),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 child: _saving
                     ? const SizedBox(
@@ -832,7 +824,7 @@ class _MessagesTab extends StatelessWidget {
             return ListView.separated(
               physics: const AlwaysScrollableScrollPhysics(),
               itemCount: chats.length,
-              separatorBuilder: (_, _) => Divider(height: 1, indent: 76, color: Colors.grey.shade200),
+              separatorBuilder: (_, _) => Divider(height: 1, indent: 76, color: AppColors.line),
               itemBuilder: (context, i) {
                 final c = chats[i];
                 return ConversationTile(
@@ -929,103 +921,37 @@ class _ProfileTabState extends State<_ProfileTab> {
 
         return Scaffold(
           backgroundColor: AppColors.page,
-          appBar: logisticsAppBar(title: 'Profile', subtitle: 'Your logistics account'),
+          appBar: logisticsAppBar(title: 'Profile', subtitle: 'Your logistics account', flat: true),
           body: RefreshIndicator(
             color: LogisticsColors.dark,
             onRefresh: _refresh,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              padding: const EdgeInsets.only(bottom: 28),
               children: [
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: LogisticsColors.dark,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 58,
-                            height: 58,
-                            decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
-                            child: const Icon(Icons.local_shipping, color: LogisticsColors.dark, size: 30),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const TrText(
-                                  'LOGISTICS',
-                                  style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1),
-                                ),
-                                TrText(
-                                  company ?? (_loadingProfile ? 'Loading…' : 'Logistics company'),
-                                  style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      for (final (icon, value) in lines)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Row(
-                            children: [
-                              Icon(icon, size: 15, color: Colors.white),
-                              const SizedBox(width: 8),
-                              Expanded(child: TrText(value, style: const TextStyle(color: Colors.white, fontSize: 13))),
-                            ],
-                          ),
-                        ),
-                      if (missing && !_loadingProfile)
-                        const TrText(
-                          'Your account details didn\'t load. Pull down to try again.',
-                          style: TextStyle(color: Colors.white, fontSize: 13),
-                        ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: () => _openSheet(const _EditProfileSheet(), 'Your profile was updated.'),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: const TrText('Edit profile', style: TextStyle(fontWeight: FontWeight.bold)),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: LogisticsColors.dark,
-                            backgroundColor: AppColors.surface,
-                            side: BorderSide.none,
-                            minimumSize: const Size(48, 46),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    _Stat(value: '${data.vehicles.length}', label: 'Vehicles', onTap: () => widget.onOpenTab(2)),
-                    const SizedBox(width: 10),
-                    _Stat(value: '$activeTrips', label: 'Active trips', onTap: () => widget.onOpenTab(1)),
-                    const SizedBox(width: 10),
-                    _Stat(value: '${data.delivered.length}', label: 'Delivered', onTap: () => widget.onOpenTab(0)),
+                ProfileCard(
+                  name: company ?? context.tr(_loadingProfile ? 'Loading…' : 'Logistics company'),
+                  initials: '',
+                  icon: Icons.local_shipping_rounded,
+                  lines: lines,
+                  notice: missing && !_loadingProfile
+                      ? const TrText('Your account details didn\'t load. Pull down to try again.')
+                      : null,
+                  stats: [
+                    (value: '${data.vehicles.length}', label: 'Vehicles', onTap: () => widget.onOpenTab(2)),
+                    (value: '$activeTrips', label: 'Active trips', onTap: () => widget.onOpenTab(1)),
+                    (value: '${data.delivered.length}', label: 'Delivered', onTap: () => widget.onOpenTab(0)),
                   ],
+                  onEdit: () => _openSheet(const _EditProfileSheet(), 'Your profile was updated.'),
                 ),
                 const SizedBox(height: 22),
                 Padding(
-                  padding: const EdgeInsets.only(left: 4, bottom: 8),
-                  child: TrText(
-                    'ACCOUNT & SETTINGS',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(Colors.grey.shade600), letterSpacing: 1),
-                  ),
-                ),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                const SectionTitle('Account & settings'),
+                const SizedBox(height: 10),
                 _MenuCard(rows: [
                   _MenuRow(
                     icon: Icons.person_outline,
@@ -1039,7 +965,7 @@ class _ProfileTabState extends State<_ProfileTab> {
                   ),
                   _MenuRow(
                     icon: Icons.flag_outlined,
-                    title: 'Strikes',
+                    title: 'Violations',
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(builder: (_) => const LogisticsStrikesScreen()),
@@ -1076,8 +1002,15 @@ class _ProfileTabState extends State<_ProfileTab> {
                     ),
                   ),
                   _MenuRow(
+                    icon: Icons.language,
+                    title: 'Language',
+                    value: currentLanguageName(context),
+                    onTap: () => showLanguagePicker(context),
+                  ),
+                  _MenuRow(
                     icon: Icons.text_fields,
-                    title: 'Language & font size',
+                    title: 'Font size',
+                    value: context.watch<SettingsProvider>().fontSizeOption.label,
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(builder: (_) => const SettingsScreen(forLogistics: true)),
@@ -1098,6 +1031,9 @@ class _ProfileTabState extends State<_ProfileTab> {
                     onTap: () => confirmLogoutLogistics(context),
                   ),
                 ]),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -1107,47 +1043,15 @@ class _ProfileTabState extends State<_ProfileTab> {
   }
 }
 
-class _Stat extends StatelessWidget {
-  final String value;
-  final String label;
-  final VoidCallback onTap;
-  const _Stat({required this.value, required this.label, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Material(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.grey.shade200),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TrText(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                TrText(label, style: TextStyle(fontSize: 11.5, color: AppColors.ink(Colors.grey.shade600))),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _MenuRow {
   final IconData icon;
   final String title;
+
+  /// The choice in use, shown on the right.
+  final String? value;
   final VoidCallback onTap;
   final bool danger;
-  const _MenuRow({required this.icon, required this.title, required this.onTap, this.danger = false});
+  const _MenuRow({required this.icon, required this.title, required this.onTap, this.value, this.danger = false});
 }
 
 class _MenuCard extends StatelessWidget {
@@ -1159,14 +1063,14 @@ class _MenuCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.line),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) Divider(height: 1, indent: 60, color: Colors.grey.shade200),
+            if (i > 0) Divider(height: 1, indent: 60, color: AppColors.line),
             Material(
               color: Colors.transparent,
               child: InkWell(
@@ -1178,10 +1082,10 @@ class _MenuCard extends StatelessWidget {
                     child: Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(8),
+                          padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: rows[i].danger ? Colors.red.shade50 : AppColors.pale(LogisticsColors.light),
-                            borderRadius: BorderRadius.circular(10),
+                            color: rows[i].danger ? Colors.red.shade50 : AppColors.soft,
+                            borderRadius: BorderRadius.circular(13),
                           ),
                           child: Icon(rows[i].icon, size: 20, color: rows[i].danger ? Colors.red.shade600 : LogisticsColors.dark),
                         ),
@@ -1190,12 +1094,17 @@ class _MenuCard extends StatelessWidget {
                           child: TrText(
                             rows[i].title,
                             style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
                               color: rows[i].danger ? Colors.red.shade600 : AppColors.text,
                             ),
                           ),
                         ),
+                        if (rows[i].value != null) ...[
+                          const SizedBox(width: 8),
+                          TrText(rows[i].value!, style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                          const SizedBox(width: 4),
+                        ],
                         if (!rows[i].danger) Icon(Icons.chevron_right, color: Colors.grey.shade400),
                       ],
                     ),
@@ -1217,9 +1126,9 @@ InputDecoration _field(String label, {String? error, Widget? suffix}) => InputDe
       errorText: error,
       errorMaxLines: 3,
       suffixIcon: suffix,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: LogisticsColors.dark),
       ),
     );
@@ -1265,7 +1174,7 @@ Widget _sheetFrame(
                 backgroundColor: LogisticsColors.dark,
                 foregroundColor: Colors.white,
                 minimumSize: const Size(48, 50),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               child: saving
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
@@ -1432,7 +1341,7 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
   Widget build(BuildContext context) {
     final eye = IconButton(
       tooltip: _show ? 'Hide password' : 'Show password',
-      icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: Colors.grey),
+      icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: AppColors.grey),
       onPressed: () => setState(() => _show = !_show),
     );
     return _sheetFrame(
@@ -1445,7 +1354,7 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
       fields: [
         TrText(
           'You stay logged in on this phone. Use the new password the next time you log in.',
-          style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700)),
+          style: TextStyle(fontSize: 13, color: AppColors.textMuted),
         ),
         const SizedBox(height: 12),
         TextField(

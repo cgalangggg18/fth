@@ -131,7 +131,7 @@ class CropOpexScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
           OpexTotalBanner(
-            title: 'TOTAL EXPENSES (OPEX) FOR THIS CROP',
+            title: 'Total expenses (OPEX) for this crop',
             total: crop.totalOpex ?? 0,
             caption: !crop.expensesLoaded
                 ? (crop.error ?? 'Loading expenses…')
@@ -140,7 +140,7 @@ class CropOpexScreen extends StatelessWidget {
                 ? null
                 : Container(
                     padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+                    decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
                     child: CropStageChip(stage: crop.stage!),
                   ),
           ),
@@ -193,13 +193,13 @@ class CropOpexScreen extends StatelessWidget {
     if (expenses.isEmpty) {
       return TrText(
         'Log seeds, fertilizer, inputs, fuel and labor to see what this crop costs you.',
-        style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700)),
+        style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
       );
     }
     return Column(
       children: [
         for (int i = 0; i < expenses.length; i++) ...[
-          if (i > 0) Divider(height: 1, color: Colors.grey.shade200),
+          if (i > 0) Divider(height: 1, color: AppColors.line),
           OpexExpenseTile(
             expense: expenses[i],
             onEdit: saving ? null : () => _edit(context, expenses[i]),
@@ -222,7 +222,7 @@ class _RetryCard extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: AppColors.pale(Colors.red.shade50),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(color: Colors.red.shade100),
         ),
         child: Row(

@@ -29,8 +29,11 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
     final l10n = AppLocalizations.of(context)!;
     final userProvider = Provider.of<UserProvider>(context, listen: false);
 
+    // The button takes the colour of the role that is ticked.
+    final tone = RoleTone.of(_selectedRole);
+
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: RoleTone.farmer.page,
       body: SafeArea(
         child: Column(
           children: [
@@ -38,11 +41,7 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
               child: Row(
                 children: [
-                  IconButton(
-                    onPressed: () => Navigator.maybePop(context),
-                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                    icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
-                  ),
+                  const BackButton(),
                   // (The fixed progress bar that was here is removed.)
                   const Spacer(),
                 ],
@@ -54,37 +53,34 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 20.0),
                 children: [
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 8),
                   Text(
                     l10n.translate('how_use'),
-                    textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 28,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w900,
                       color: AppColors.text,
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                    padding: EdgeInsets.zero,
                     child: Text(
                       l10n.translate('pick_role'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        color: Colors.grey,
+                        style: const TextStyle(
+                        fontSize: 16,
+                        color: AppColors.grey,
                         height: 1.4,
                       ),
                     ),
                   ),
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 26),
                   _buildRoleOption(
                     UserRole.farmer,
                     l10n.translate('farmer'),
                     l10n.translate('farmer_desc'),
                     Icons.agriculture,
-                    const Color(0xFFE8F5E9),
-                    const Color(0xFF4CAF50),
+                    RoleTone.farmer,
                   ),
                   const SizedBox(height: 16),
                   _buildRoleOption(
@@ -92,8 +88,7 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                     l10n.translate('logistics'),
                     l10n.translate('logistics_desc'),
                     Icons.local_shipping,
-                    const Color(0xFFE3F2FD),
-                    const Color(0xFF2196F3),
+                    RoleTone.logistics,
                   ),
                   const SizedBox(height: 16),
                   _buildRoleOption(
@@ -101,8 +96,7 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                     l10n.translate('bulk_buyer'),
                     l10n.translate('bulk_buyer_desc'),
                     Icons.storefront,
-                    const Color(0xFFFFF3E0),
-                    const Color(0xFFF57C00),
+                    RoleTone.buyer,
                   ),
                 ],
               ),
@@ -118,10 +112,11 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                         Navigator.push(context, AuthenticationScreen.route());
                       },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF4CAF50),
-                  disabledBackgroundColor: Colors.grey.shade300,
+                  backgroundColor: tone.button,
+                  foregroundColor: tone.onButton,
+                  disabledBackgroundColor: AppColors.edge,
                   minimumSize: const Size(double.infinity, 56),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   elevation: 0,
                 ),
                 child: Text(
@@ -129,7 +124,6 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
-                    color: Colors.white,
                   ),
                 ),
               ),
@@ -140,7 +134,7 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
     );
   }
 
-  Widget _buildRoleOption(UserRole role, String title, String description, IconData icon, Color iconBg, Color iconColor) {
+  Widget _buildRoleOption(UserRole role, String title, String description, IconData icon, RoleTone tone) {
     bool isSelected = _selectedRole == role;
     return GestureDetector(
       onTap: () => setState(() => _selectedRole = role),
@@ -149,10 +143,10 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected ? const Color(0xFF4CAF50) : const Color(0xFFE0E0E0),
-            width: isSelected ? 2 : 1,
+            color: isSelected ? tone.button : AppColors.surface,
+            width: 2,
           ),
         ),
         child: Row(
@@ -160,10 +154,10 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: iconBg,
-                borderRadius: BorderRadius.circular(12),
+                color: tone.mid,
+                borderRadius: BorderRadius.circular(18),
               ),
-              child: Icon(icon, color: iconColor, size: 32),
+              child: Icon(icon, color: tone.strong, size: 32),
             ),
             const SizedBox(width: 20),
             Expanded(
@@ -183,7 +177,7 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
                     description,
                     style: TextStyle(
                       fontSize: 14,
-                      color: AppColors.ink(Colors.grey.shade600),
+                      color: AppColors.textMuted,
                       height: 1.3,
                     ),
                   ),
@@ -192,9 +186,9 @@ class _UserTypeSelectionScreenState extends State<UserTypeSelectionScreen> {
             ),
             const SizedBox(width: 8),
             if (isSelected)
-              const Icon(Icons.check_circle, color: Color(0xFF4CAF50), size: 28)
+              Icon(Icons.check_circle, color: tone.button, size: 28)
             else
-              Icon(Icons.circle_outlined, color: Colors.grey.shade300, size: 28),
+              Icon(Icons.circle_outlined, color: AppColors.edge, size: 28),
           ],
         ),
       ),

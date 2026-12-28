@@ -75,7 +75,7 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
     if (p.isPaidOut) return (widget.accent, Icons.check_circle_rounded);
     if (p.status == 'failed' || p.status == 'cancelled') return (Colors.red.shade700, Icons.error_outline);
     if (p.needsNumber) return (Colors.orange.shade800, Icons.phone_android);
-    return (Colors.grey.shade700, Icons.schedule);
+    return (AppColors.textMuted, Icons.schedule);
   }
 
   @override
@@ -104,7 +104,7 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
               Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(14)),
                 child: Row(
                   children: [
                     Icon(Icons.error_outline, color: AppColors.ink(Colors.red.shade700)),
@@ -120,8 +120,8 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: number?.gcashNumber == null ? Colors.orange.shade300 : Colors.grey.shade200),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: number?.gcashNumber == null ? Colors.orange.shade300 : AppColors.line),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -188,15 +188,15 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
                 children: [
                   Expanded(child: _total('Received', summary.paidOutTotal, widget.accent)),
                   const SizedBox(width: 10),
-                  Expanded(child: _total('Not yet received', summary.upcomingTotal, Colors.grey.shade700)),
+                  Expanded(child: _total('Not yet received', summary.upcomingTotal, AppColors.textMuted)),
                 ],
               ),
               const SizedBox(height: 18),
               Padding(
                 padding: const EdgeInsets.only(left: 4, bottom: 8),
                 child: TrText(
-                  'PAYOUTS',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(Colors.grey.shade600), letterSpacing: 1),
+                  'Payouts',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.text),
                 ),
               ),
               if (summary.payouts.isEmpty)
@@ -219,7 +219,7 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
                     margin: const EdgeInsets.only(bottom: 8),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(color: Colors.grey.shade200),
+                      side: BorderSide(color: AppColors.line),
                     ),
                     child: ListTile(
                       leading: Icon(icon, color: color),
@@ -253,8 +253,8 @@ class _PayoutsScreenState extends State<PayoutsScreen> {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.grey.shade200),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.line),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,7 +353,7 @@ class _NumberSheetState extends State<_NumberSheet> {
                   hintText: '09171234567',
                   errorText: _error == null ? null : context.tr(_error!),
                   prefixIcon: const Icon(Icons.phone_android),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 onSubmitted: (_) => _save(),
               ),
@@ -364,7 +364,7 @@ class _NumberSheetState extends State<_NumberSheet> {
                   backgroundColor: widget.accent,
                   foregroundColor: Colors.white,
                   minimumSize: const Size(48, 50),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 child: _saving
                     ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))

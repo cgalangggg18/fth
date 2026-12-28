@@ -41,7 +41,7 @@ class ForgotPasswordScreen extends StatefulWidget {
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   // Farmer theme colours (the same greens as the rest of the farmer screens).
-  static const Color primaryGreen = Color(0xFF4CAF50);
+  static const Color primaryGreen = Color(0xFF2E7D32);
   static const Color darkGreen = Color(0xFF2E7D32);
   static const Color lightGreen = Color(0xFFE8F5E9);
 
@@ -120,7 +120,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         scrollable: true,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(context.loc('fp_request_sent_title')),
         content: Text(context.loc('fp_request_sent')),
         actions: [
@@ -225,7 +225,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       hasUnsavedInput: () => _step == _Step.password,
       color: darkGreen,
       child: Scaffold(
-        backgroundColor: AppColors.surface,
+        backgroundColor: AppColors.page,
         appBar: pageAppBar(
           title: context.loc('fp_title'),
         ),
@@ -340,7 +340,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: lightGreen,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -396,15 +396,15 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             counterText: '',
             suffixIcon: suffix,
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: AppColors.edge),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: AppColors.edge),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
               borderSide: const BorderSide(color: primaryGreen, width: 2),
             ),
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -431,7 +431,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       margin: const EdgeInsets.only(bottom: 20),
       decoration: BoxDecoration(
         color: AppColors.pale(Colors.red.shade50),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.red.shade200),
       ),
       child: Row(
@@ -456,7 +456,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         backgroundColor: primaryGreen,
         minimumSize: const Size(double.infinity, 56),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       child: _busy
           ? const SizedBox(

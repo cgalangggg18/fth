@@ -282,7 +282,7 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
     final deleting = photo.id != null && photo.id == _deletingId;
     final date = formatServerDate(photo.takenOn);
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
       onTap: deleting ? null : () => _openViewer(photo),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -294,14 +294,14 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
               fit: StackFit.expand,
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   child: _StagePhotoImage(url: resolveMediaUrl(photo.photoUrl), fit: BoxFit.cover),
                 ),
                 if (deleting)
                   Container(
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                     child: const Center(child: ButtonSpinner()),
                   ),
@@ -319,7 +319,7 @@ class _CropStagePhotosSectionState extends State<CropStagePhotosSection> {
             date ?? 'No date',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ],
       ),
@@ -390,7 +390,7 @@ class _PhotoViewerDialog extends StatelessWidget {
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -421,7 +421,7 @@ class _PhotoViewerDialog extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   TrText(date == null ? 'Date not recorded' : 'Taken {date}', values: {'date': date},
-                      style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
+                      style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                   if (photo.caption != null) ...[
                     const SizedBox(height: 8),
                     TrText(photo.caption!, style: const TextStyle(fontSize: 13)),
@@ -430,7 +430,7 @@ class _PhotoViewerDialog extends StatelessWidget {
                     const SizedBox(height: 8),
                     TrText(
                       'This photo can\'t be deleted from the app because the server did not send its id.',
-                      style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+                      style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                     ),
                   ],
                 ],
@@ -532,7 +532,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
       initialDate: clampDay(_takenOn, first, last),
       firstDate: first,
       lastDate: last,
-      helpText: context.tr('DATE TAKEN'),
+      helpText: context.tr('Date taken'),
     );
     if (picked != null && mounted) setState(() => _takenOn = dayOf(picked));
   }
@@ -593,13 +593,13 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const TrText(
-                'ADD GROWTH PHOTO',
+                'Add growth photo',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kSheetGreenDark),
               ),
               const SizedBox(height: 14),
               if (_localPath != null)
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   child: AspectRatio(
                     aspectRatio: 16 / 10,
                     child: Image.file(
@@ -619,7 +619,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                   width: double.infinity,
                   decoration: BoxDecoration(
                     color: AppColors.pale(kSheetGreenLight),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: kSheetGreen.withValues(alpha: 0.5)),
                   ),
                   alignment: Alignment.center,
@@ -657,7 +657,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                 initialValue: _stage,
                 decoration: InputDecoration(
                   labelText: context.tr('Growth stage'),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 items: [
                   for (final entry in StagePhoto.stageLabels.entries)
@@ -671,13 +671,13 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
               ),
               const SizedBox(height: 12),
               InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 onTap: _uploading ? null : _pickDate,
                 child: InputDecorator(
                   decoration: InputDecoration(
                     labelText: context.tr('Date taken'),
                     suffixIcon: const Icon(Icons.calendar_month, color: kSheetGreen),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   child: TrText(formatSheetDate(_takenOn)),
                 ),
@@ -692,7 +692,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                 decoration: InputDecoration(
                   labelText: context.tr('Caption (optional)'),
                   hintText: context.tr('e.g. First fertilizer application'),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                 ),
               ),
               if (_error != null) ...[
@@ -708,7 +708,7 @@ class _StagePhotoUploadSheetState extends State<_StagePhotoUploadSheet> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: kSheetGreen,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   child: _uploading
                       ? const ButtonSpinner()

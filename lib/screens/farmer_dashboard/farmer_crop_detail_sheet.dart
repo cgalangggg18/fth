@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
+import '../../utils/crop_photos.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import '../../widgets/regional_calendar_card.dart';
 import '../../widgets/freshness_chip.dart';
 import 'package:farmm/theme/app_theme.dart';
-import '../../utils/stable_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../models/farmer_listing_model.dart';
 import '../../services/farmer_service.dart';
 import '../../services/opex_service.dart' show OpexService;
-import '../../utils/crop_icons.dart';
 import '../../utils/custom_crop.dart';
 import '../../utils/number_input.dart';
 import 'crop_calendar_editor.dart';
@@ -402,7 +401,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                 width: 40,
                 height: 4,
                 margin: const EdgeInsets.only(top: 10, bottom: 8),
-                decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
+                decoration: BoxDecoration(color: AppColors.edge, borderRadius: BorderRadius.circular(2)),
               ),
               _buildHeader(),
               const Divider(height: 1),
@@ -470,7 +469,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
         onTap: () => setState(() => _open = open ? null : section),
         child: Container(
           padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Colors.grey.shade200))),
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.line))),
           child: Row(
             children: [
               Icon(icon, color: kSheetGreenDark, size: 22),
@@ -485,7 +484,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                         summary,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+                        style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                       ),
                   ],
                 ),
@@ -534,7 +533,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
         children: [
           _ListingThumbnail(
             imageUrl: _listing.imageUrl,
-            crop: _listing.cropIcon,
+            names: [_listing.cropTypeName, _listing.cropName, _listing.title],
             busy: _photoBusy,
             onTap: _changePhoto,
           ),
@@ -554,7 +553,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                 ),
               ],
             ),
@@ -585,7 +584,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
           if (_refreshing) ...[
             const LinearProgressIndicator(color: kSheetGreen, minHeight: 2),
             const SizedBox(height: 6),
-            TrText('Checking for the latest details…', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
+            TrText('Checking for the latest details…', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
             const SizedBox(height: 10),
           ],
           if (_refreshError != null) ...[
@@ -593,7 +592,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
               padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
               decoration: BoxDecoration(
                 color: AppColors.pale(Colors.amber.shade50),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: Colors.amber.shade200),
               ),
               child: Row(
@@ -628,7 +627,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                           ? _stat(
                               'Pre-order (estimated)',
                               context.trf('Up to {kg}', {'kg': formatKg(preorderKg)}),
-                              const Color(0xFFE65100),
+                              const Color(0xFFA33B00),
                             )
                           : _stat(
                               soldOut ? 'Sold out' : 'Available stock',
@@ -658,7 +657,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                     backgroundColor: kSheetGreen,
                     foregroundColor: Colors.white,
                     minimumSize: const Size(0, 46),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   icon: const Icon(Icons.edit_outlined),
                   label: const TrText('Edit title, price & stock', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -692,7 +691,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
                     value: listing.isActive,
                     onChanged: _togglingActive ? null : _toggleVisibility,
                   ),
-                  Divider(height: 1, color: Colors.grey.shade200),
+                  Divider(height: 1, color: AppColors.line),
                   ListTile(
                     leading: _tileIcon(Icons.add_a_photo_outlined),
                     title: const TrText('Crop photo', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
@@ -717,7 +716,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
               foregroundColor: Colors.red.shade700,
               side: BorderSide(color: Colors.red.shade200),
               minimumSize: const Size(0, 46),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
             icon: _removing ? const ButtonSpinner(color: Colors.red) : const Icon(Icons.delete_outline),
             label: const TrText('Remove listing', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -731,7 +730,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
   Widget _stat(String label, String value, Color color) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TrText(label, style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700))),
+          TrText(label, style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
           const SizedBox(height: 2),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -755,7 +754,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
         children: [
           SizedBox(
             width: 110,
-            child: TrText(label, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade600))),
+            child: TrText(label, style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
           ),
           Expanded(
             child: TrText(
@@ -763,7 +762,7 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: value == 'Not set' ? Colors.grey.shade500 : AppColors.text,
+                color: value == 'Not set' ? AppColors.textMuted : AppColors.text,
               ),
             ),
           ),
@@ -777,21 +776,15 @@ class _FarmerCropDetailSheetState extends State<FarmerCropDetailSheet> {
 /// spinner covers it while a change is being saved.
 class _ListingThumbnail extends StatelessWidget {
   final String? imageUrl;
-  final CropIconData crop;
+  final List<String?> names;
   final bool busy;
   final VoidCallback onTap;
 
-  const _ListingThumbnail({required this.imageUrl, required this.crop, required this.busy, required this.onTap});
+  const _ListingThumbnail({required this.imageUrl, required this.names, required this.busy, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final url = resolveMediaUrl(imageUrl);
-    // No photo: the crop's emoji on its own tint (same as the other screens).
-    final fallback = Container(
-      color: crop.color.withValues(alpha: 0.12),
-      alignment: Alignment.center,
-      child: TrText(crop.emoji, style: const TextStyle(fontSize: 30)),
-    );
     return Tooltip(
       message: 'Change photo',
       child: InkWell(
@@ -800,16 +793,7 @@ class _ListingThumbnail extends StatelessWidget {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: SizedBox(
-                width: 58,
-                height: 58,
-                child: url == null
-                    ? fallback
-                    : Image(image: StableNetworkImage(url), fit: BoxFit.cover, errorBuilder: (context, error, stack) => fallback),
-              ),
-            ),
+            CropPicture(url: url, names: names, size: 58, radius: 16),
             if (busy)
               Positioned.fill(
                 child: Container(
@@ -962,7 +946,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
       suffixText: suffix,
       hintText: hint == null ? null : context.tr(hint),
       errorMaxLines: 2,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
     );
   }
 
@@ -976,9 +960,9 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(Icons.lock_outline, size: 16, color: AppColors.ink(Colors.grey.shade600)),
+        Icon(Icons.lock_outline, size: 16, color: AppColors.textMuted),
         const SizedBox(width: 6),
-        Expanded(child: TrText(text, values: {'type': context.cropName(cropType)}, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)))),
+        Expanded(child: TrText(text, values: {'type': context.cropName(cropType)}, style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
       ],
     );
   }
@@ -1005,7 +989,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const TrText(
-                  'EDIT LISTING',
+                  'Edit listing',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kSheetGreenDark),
                 ),
                 const SizedBox(height: 16),
@@ -1085,7 +1069,7 @@ class _ListingEditSheetState extends State<_ListingEditSheet> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: kSheetGreen,
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                     child: _saving
                         ? const ButtonSpinner()

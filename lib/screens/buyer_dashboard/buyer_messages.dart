@@ -150,7 +150,7 @@ class MessageFarmerButton extends StatelessWidget {
             onPressed: onPressed,
             icon: icon,
             style: IconButton.styleFrom(
-              foregroundColor: BuyerColors.orange,
+              foregroundColor: BuyerColors.dark,
               side: const BorderSide(color: BuyerColors.orange),
             ),
           );
@@ -160,10 +160,10 @@ class MessageFarmerButton extends StatelessWidget {
           icon: icon,
           label: TrText(label, maxLines: 1, overflow: TextOverflow.ellipsis),
           style: OutlinedButton.styleFrom(
-            foregroundColor: BuyerColors.orange,
+            foregroundColor: BuyerColors.dark,
             side: const BorderSide(color: BuyerColors.orange),
             minimumSize: Size(64, minHeight),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
         );
       },
@@ -308,7 +308,7 @@ class _RefreshErrorBanner extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.all(12),
       padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-      decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
           Icon(Icons.cloud_off_rounded, color: Colors.red[700], size: 20),
@@ -329,29 +329,6 @@ class _RefreshErrorBanner extends StatelessWidget {
 
 /// The Messages icon for the bottom bar, with the unread count.
 /// Use `BuyerMessagesNavIcon(selected: true)` as the active icon.
-class BuyerMessagesNavIcon extends StatelessWidget {
-  final bool selected;
-
-  const BuyerMessagesNavIcon({super.key, this.selected = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final inbox = BuyerMessagesController.instance;
-    return ListenableBuilder(
-      listenable: inbox,
-      builder: (context, _) {
-        final count = inbox.unreadTotal;
-        return Badge(
-          isLabelVisible: count > 0,
-          backgroundColor: Colors.red,
-          label: TrText(count > 99 ? '99+' : '$count'),
-          child: Icon(selected ? Icons.chat_bubble : Icons.chat_bubble_outline),
-        );
-      },
-    );
-  }
-}
-
 /// Keeps the unread count fresh while the buyer dashboard is open: it
 /// refreshes on open, when the app comes back to the foreground and every
 /// 45 seconds (not while the app is in the background or logged out).

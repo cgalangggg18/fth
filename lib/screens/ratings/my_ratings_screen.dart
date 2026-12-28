@@ -1,4 +1,5 @@
 import 'package:farmm/theme/app_theme.dart';
+import '../../services/auth_service.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import '../../localization/app_phrases.dart';
@@ -37,6 +38,19 @@ class _MyRatingsScreenState extends State<MyRatingsScreen> {
   }
   List<ReceivedRating> _received = const [];
   List<MyRating> _given = const [];
+
+  /// Only ratings from (or of) this role: `buyer`, `farmer` or `mover`;
+  /// null shows them all.
+  String? _role;
+
+  /// Your own role is left out: nobody rates someone of the same role.
+  static List<String> get _roles => [
+        if (AuthService.isBusinessSession || AuthService.isLogisticsSession) 'farmer',
+        if (!AuthService.isBusinessSession) 'buyer',
+        if (!AuthService.isLogisticsSession) 'mover',
+      ];
+
+  static String _roleName(String role) => switch (role) { 'farmer' => 'Farmers', 'buyer' => 'Buyers', _ => 'Logistics' };
 
   Color get _accent => ratingAccent();
 
@@ -104,9 +118,10 @@ class _MyRatingsScreenState extends State<MyRatingsScreen> {
         appBar: pageAppBar(
           title: 'Ratings',
           bottom: TabBar(
-            labelColor: accent,
-            indicatorColor: accent,
-            unselectedLabelColor: AppColors.textMuted,
+            labelColor: RoleTone.current.onHead,
+            unselectedLabelColor: RoleTone.current.onHead.withValues(alpha: 0.8),
+            indicatorColor: RoleTone.current.onHead,
+            dividerColor: Colors.transparent,
             tabs: [
               Tab(text: context.tr('About me')),
               Tab(text: context.tr('I gave')),
@@ -120,6 +135,7 @@ class _MyRatingsScreenState extends State<MyRatingsScreen> {
                 : Column(
                     children: [
                       _header(accent),
+                      _roleFilter(),
                       Expanded(
                         child: TabBarView(
                           children: [
@@ -163,7 +179,7 @@ class _MyRatingsScreenState extends State<MyRatingsScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.star_rounded, color: avg == null ? Colors.grey : Colors.amber.shade700, size: 30),
+              Icon(Icons.star_rounded, color: avg == null ? AppColors.grey : Colors.amber.shade700, size: 30),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -191,7 +207,7 @@ class _MyRatingsScreenState extends State<MyRatingsScreen> {
                   if (mounted) _load();
                 },
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: accent,
+                  foregroundColor: AppColors.strong,
                   side: BorderSide(color: accent),
                   minimumSize: const Size(0, 48),
                 ),
@@ -204,6 +220,31 @@ class _MyRatingsScreenState extends State<MyRatingsScreen> {
       ),
     );
   }
+
+  Widget _roleFilter() => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: Wrap(
+          spacing: 8,
+          children: [
+            for (final role in [null, ..._roles])
+              ChoiceChip(
+                  label: TrText(role == null ? 'All' : _roleName(role)),
+                  selected: _role == role,
+                  showCheckmark: false,
+                  selectedColor: RoleTone.current.button,
+                  backgroundColor: AppColors.surface,
+                  side: BorderSide(color: _role == role ? RoleTone.current.button : AppColors.edge),
+                  labelStyle: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: _role == role ? RoleTone.current.onButton : AppColors.text,
+                  ),
+                  onSelected: (_) => setState(() => _role = role),
+              ),
+          ],
+        ),
+      );
 
   Widget _stars(int? stars, {double size = 20}) => Row(
         mainAxisSize: MainAxisSize.min,
@@ -226,18 +267,20 @@ class _MyRatingsScreenState extends State<MyRatingsScreen> {
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          border: Border.all(color: Colors.grey.shade300),
-          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.edge),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
       );
 
   Widget _receivedList() {
     if (_received.isEmpty) return _empty('No ratings of you are shown yet. A Rating shows once you both rate, or 7 days after the Order.');
+    final shown = [for (final r in _received) if (_role == null || r.fromRole == _role) r];
+    if (shown.isEmpty) return _empty('No ratings here yet.');
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        for (final r in _received)
+        for (final r in shown)
           _card(children: [
             Row(
               children: [
@@ -296,10 +339,12 @@ class _MyRatingsScreenState extends State<MyRatingsScreen> {
 
   Widget _givenList() {
     if (_given.isEmpty) return _empty('You have not rated anyone yet.');
+    final shown = [for (final r in _given) if (_role == null || r.rated == _role) r];
+    if (shown.isEmpty) return _empty('No ratings here yet.');
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        for (final r in _given)
+        for (final r in shown)
           _card(children: [
             Row(
               children: [

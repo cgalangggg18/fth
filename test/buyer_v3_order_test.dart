@@ -66,7 +66,7 @@ void main() {
     expect(orderAwaitsPayment(reported), isFalse);
   });
 
-  test('withdrawing late gives a Strike', () {
+  test('withdrawing late gives a Violation', () {
     final accepted = BuyerOrder.fromJson(_v3('accepted', extra: {'withdraw_free_until': '2026-12-19T00:00:00+08:00'}));
     expect(accepted.withdrawGivesStrike(now: DateTime.parse('2026-12-18T12:00:00+08:00')), isFalse);
     expect(accepted.withdrawGivesStrike(now: DateTime.parse('2026-12-19T01:00:00+08:00')), isTrue);
@@ -103,7 +103,7 @@ void main() {
   });
 
   test('new phrases are in the phrase map, not the date words', () {
-    for (final english in ['Accept this order?', 'Send these orders?', 'Waiting for the farmer to accept', 'Strikes']) {
+    for (final english in ['Accept this order?', 'Send these orders?', 'Waiting for the farmer to accept', 'Violations']) {
       expect(appPhrases['fil']!.containsKey(english), isTrue, reason: english);
       expect(appPhrases['pam']!.containsKey(english), isTrue, reason: english);
     }

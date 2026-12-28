@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:farmm/theme/app_theme.dart';
 import '../localization/app_phrases.dart';
+import 'app_header.dart';
 
 // --- Needs attention -------------------------------------------------------
 
@@ -75,52 +76,85 @@ class _NeedsAttentionSectionState extends State<NeedsAttentionSection> {
     final shown = _expanded || hidden <= 0 ? items : items.take(widget.collapsedCount).toList();
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            TrText(
-              'Needs attention',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.text),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(color: AppColors.pale(Colors.orange.shade50), borderRadius: BorderRadius.circular(20)),
-              child: TrText(
-                '${items.length}',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(Colors.orange.shade800)),
-              ),
-            ),
-          ],
-        ),
+        SectionTitle('To do now', count: items.length),
         const SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.grey.shade200),
-          ),
-          child: Column(
-            children: [
-              for (var i = 0; i < shown.length; i++) ...[
-                if (i > 0) Divider(height: 1, color: Colors.grey.shade200),
-                _buildRow(shown[i]),
-              ],
-              if (hidden > 0) ...[
-                Divider(height: 1, color: Colors.grey.shade200),
-                TextButton(
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  child: TrText(
-                    _expanded ? 'Show less' : 'Show $hidden more',
-                    style: TextStyle(color: widget.accent, fontWeight: FontWeight.bold, fontSize: 12),
+        _buildFirst(shown.first),
+        if (shown.length > 1 || hidden > 0) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
+            child: Column(
+              children: [
+                for (var i = 1; i < shown.length; i++) ...[
+                  if (i > 1) Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.line),
+                  _buildRow(shown[i]),
+                ],
+                if (hidden > 0) ...[
+                  if (shown.length > 1) Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.line),
+                  TextButton(
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    child: TrText(
+                      _expanded ? 'Show less' : 'Show $hidden more',
+                      style: TextStyle(color: AppColors.strong, fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
+        ],
       ],
+    );
+  }
+
+  /// The first thing to do, larger, with a full-width button.
+  Widget _buildFirst(AttentionItem item) {
+    final busy = _busy.contains(item.key);
+    final tone = RoleTone.current;
+    // The farmer's green has nothing that stands out, so the box is orange;
+    // the other roles use their own colour.
+    final farmer = identical(tone, RoleTone.farmer);
+    final button = farmer ? const Color(0xFFC24A00) : tone.button;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: farmer ? const Color(0xFFFFF1E6) : AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: farmer ? null : Border.all(color: tone.button, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TrText(
+            item.title,
+            values: item.values,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.text),
+          ),
+          const SizedBox(height: 3),
+          TrText(
+            item.subtitle,
+            style: TextStyle(fontSize: 14, height: 1.35, color: farmer ? const Color(0xFF5B4636) : AppColors.textMuted),
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton(
+            onPressed: busy ? null : () => _run(item),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: button,
+              foregroundColor: farmer ? Colors.white : tone.onButton,
+            ),
+            child: busy
+                ? SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: widget.accent),
+                  )
+                : TrText(item.actionLabel, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
     );
   }
 
@@ -130,11 +164,6 @@ class _NeedsAttentionSectionState extends State<NeedsAttentionSection> {
     // name in the title is not squeezed to "Sold out: Yel...".
     final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
 
-    final icon = Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(color: item.color.withValues(alpha: 0.12), shape: BoxShape.circle),
-      child: Icon(item.icon, size: 18, color: item.color),
-    );
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -143,10 +172,10 @@ class _NeedsAttentionSectionState extends State<NeedsAttentionSection> {
           values: item.values,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.text),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.text),
         ),
         const SizedBox(height: 2),
-        TrText(item.subtitle, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700), height: 1.25)),
+        TrText(item.subtitle, style: TextStyle(fontSize: 13, color: AppColors.textMuted, height: 1.3)),
       ],
     );
     // At least 48 px tall, so it is easy to hit with a thumb.
@@ -164,14 +193,13 @@ class _NeedsAttentionSectionState extends State<NeedsAttentionSection> {
                 ),
               ),
             )
-          : OutlinedButton(
+          : ElevatedButton(
               onPressed: () => _run(item),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: item.color,
-                side: BorderSide(color: item.color.withValues(alpha: 0.6)),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                minimumSize: const Size(64, 48),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.soft,
+                foregroundColor: AppColors.strong,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                minimumSize: const Size(64, 46),
               ),
               child: TrText(
                 item.actionLabel,
@@ -183,14 +211,11 @@ class _NeedsAttentionSectionState extends State<NeedsAttentionSection> {
 
     if (largeText) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [icon, const SizedBox(width: 10), Expanded(child: text)],
-            ),
+            text,
             const SizedBox(height: 8),
             action,
           ],
@@ -198,11 +223,9 @@ class _NeedsAttentionSectionState extends State<NeedsAttentionSection> {
       );
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+      padding: const EdgeInsets.fromLTRB(16, 9, 12, 9),
       child: Row(
         children: [
-          icon,
-          const SizedBox(width: 10),
           Expanded(child: text),
           const SizedBox(width: 6),
           // The button never takes more than about a third of the row.

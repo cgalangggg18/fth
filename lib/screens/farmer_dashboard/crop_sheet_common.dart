@@ -16,7 +16,7 @@ import '../../services/farmer_service.dart';
 import '../../services/listing_management_service.dart';
 import '../../localization/app_phrases.dart';
 
-const Color kSheetGreen = Color(0xFF4CAF50);
+const Color kSheetGreen = Color(0xFF2E7D32);
 const Color kSheetGreenDark = Color(0xFF2E7D32);
 const Color kSheetGreenLight = Color(0xFFE8F5E9);
 
@@ -233,7 +233,7 @@ class SheetErrorState extends StatelessWidget {
       padding: EdgeInsets.all(compact ? 14 : 20),
       decoration: BoxDecoration(
         color: AppColors.pale(Colors.red.shade50),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.red.shade100),
       ),
       child: Column(
@@ -276,8 +276,8 @@ class SheetEmptyState extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppColors.page,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.line),
       ),
       child: Column(
         children: [
@@ -286,7 +286,7 @@ class SheetEmptyState extends StatelessWidget {
           TrText(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           if (message != null) ...[
             const SizedBox(height: 4),
-            TrText(message!, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
+            TrText(message!, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           ],
           if (action != null) ...[
             const SizedBox(height: 12),
@@ -312,8 +312,8 @@ class SheetCard extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.line),
       ),
       child: child,
     );
@@ -401,7 +401,7 @@ class SheetStepHeader extends StatelessWidget {
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: kSheetGreenDark),
                 ),
                 if (optional)
-                  TrText('(optional)', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
+                  TrText('(optional)', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               ],
             ),
           ),

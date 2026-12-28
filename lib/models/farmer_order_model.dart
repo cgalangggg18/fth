@@ -189,7 +189,7 @@ class FarmerOrderModel {
   final String? moverName;
   final String? moverUserId;
 
-  /// The Buyer's record, shown before accepting: Strikes and completed Orders.
+  /// The Buyer's record, shown before accepting: Violations and completed Orders.
   final int? buyerStrikes;
   final int? buyerCompletedOrders;
 

@@ -380,7 +380,7 @@ class NotifyWhenReadyButton extends StatelessWidget {
       listenable: HarvestAlerts.instance,
       builder: (context, _) {
         final watching = HarvestAlerts.instance.isWatching(crop.listingId);
-        final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+        final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
         const padding = EdgeInsets.symmetric(horizontal: 16, vertical: 10);
 
         if (watching) {
@@ -392,7 +392,7 @@ class NotifyWhenReadyButton extends StatelessWidget {
               label: const TrText('You\'ll be notified', textAlign: TextAlign.center),
               style: FilledButton.styleFrom(
                 backgroundColor: BuyerColors.orange,
-                foregroundColor: Colors.white,
+                foregroundColor: BuyerColors.onOrange,
                 minimumSize: const Size(0, 44),
                 padding: padding,
                 shape: shape,
@@ -405,7 +405,7 @@ class NotifyWhenReadyButton extends StatelessWidget {
           icon: const Icon(Icons.notifications_none, size: 20),
           label: const TrText('Notify me when on sale', textAlign: TextAlign.center),
           style: OutlinedButton.styleFrom(
-            foregroundColor: BuyerColors.orange,
+            foregroundColor: BuyerColors.dark,
             side: const BorderSide(color: BuyerColors.orange),
             minimumSize: const Size(0, 44),
             padding: padding,

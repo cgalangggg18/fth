@@ -81,6 +81,7 @@ flutter:
     - assets/data/region3_pins.json
     # The AniHatid logo (welcome, role and login screens).
     - assets/images/
+    - assets/images/crops/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

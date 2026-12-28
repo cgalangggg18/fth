@@ -18,7 +18,7 @@ import '../../localization/app_phrases.dart';
 /// Orange and cream notification colours for bulk buyers.
 const NotificationPalette buyerNotificationPalette = NotificationPalette(
   accent: BuyerColors.orange,
-  dark: BuyerColors.orange,
+  dark: BuyerColors.dark,
   light: BuyerColors.cream,
   background: BuyerColors.cream,
 );

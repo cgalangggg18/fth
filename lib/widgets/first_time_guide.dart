@@ -63,7 +63,7 @@ class FirstTimeGuide {
 
   static ({Color dark, Color light}) colorsOf(GuideRole role) => switch (role) {
         GuideRole.farmer => (dark: const Color(0xFF2E7D32), light: const Color(0xFFE8F5E9)),
-        GuideRole.buyer => (dark: const Color(0xFFF57C00), light: const Color(0xFFFFF5E6)),
+        GuideRole.buyer => (dark: const Color(0xFF8A3400), light: const Color(0xFFFFF5E6)),
         GuideRole.logistics => (dark: const Color(0xFF0277BD), light: const Color(0xFFE1F5FE)),
       };
 
@@ -216,7 +216,7 @@ class _GuideDialogState extends State<_GuideDialog> {
                     backgroundColor: dark,
                     foregroundColor: Colors.white,
                     minimumSize: const Size.fromHeight(54),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   child: TrText(
                     _last ? 'Start using FTH' : 'Next',

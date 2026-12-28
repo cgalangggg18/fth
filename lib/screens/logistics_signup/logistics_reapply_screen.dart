@@ -100,7 +100,7 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
     return PopScope(
       canPop: !_sending,
       child: Scaffold(
-        backgroundColor: AppColors.surface,
+        backgroundColor: AppColors.page,
         appBar: signUpAppBar(
           context,
           accent: _blue,
@@ -150,8 +150,8 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
                       elevation: 0,
                       margin: const EdgeInsets.only(bottom: 10),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: _paths[i] != null ? _blue : Colors.grey.shade300, width: _paths[i] != null ? 2 : 1),
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: _paths[i] != null ? _blue : AppColors.edge, width: _paths[i] != null ? 2 : 1),
                       ),
                       child: ListTile(
                         onTap: _sending ? null : () => _pick(i),
@@ -171,7 +171,7 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
                         subtitle: TrText(_paths[i] == null ? docs[i].hint : 'Added. Tap to change.'),
                         trailing: Icon(
                           _paths[i] == null ? Icons.chevron_right : Icons.check_circle,
-                          color: _paths[i] == null ? Colors.grey : Colors.green,
+                          color: _paths[i] == null ? AppColors.grey : Colors.green,
                         ),
                       ),
                     ),
@@ -179,7 +179,7 @@ class _LogisticsReapplyScreenState extends State<LogisticsReapplyScreen> {
                     Container(
                       margin: const EdgeInsets.only(top: 6, bottom: 10),
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
+                      decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(14)),
                       child: TrText(_error!, style: TextStyle(color: AppColors.ink(Colors.red.shade800))),
                     ),
                   const SizedBox(height: 10),

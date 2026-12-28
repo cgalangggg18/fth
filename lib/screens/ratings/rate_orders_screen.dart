@@ -166,7 +166,7 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
       context: context,
       builder: (ctx) {
         ButtonStyle style() => OutlinedButton.styleFrom(
-              foregroundColor: _accent,
+              foregroundColor: AppColors.strong,
               side: BorderSide(color: _accent),
               minimumSize: const Size(0, 48),
             );
@@ -268,7 +268,7 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
                             child: OutlinedButton(
                               onPressed: _skippingAll ? null : _skipAll,
                               style: OutlinedButton.styleFrom(
-                                foregroundColor: accent,
+                                foregroundColor: AppColors.strong,
                                 side: BorderSide(color: accent),
                                 minimumSize: const Size(0, 48),
                               ),
@@ -310,8 +310,8 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.edge),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -345,9 +345,9 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
               onPressed: saving ? null : () => _save(o),
               style: ElevatedButton.styleFrom(
                 backgroundColor: accent,
-                foregroundColor: Colors.white,
+                foregroundColor: RoleTone.current.onButton,
                 minimumSize: const Size(double.infinity, 48),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               child: saving
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
@@ -426,9 +426,9 @@ class _RateOrdersScreenState extends State<RateOrdersScreen> {
                     hintText: context.tr('Comment (optional)'),
                     counterText: '',
                     isDense: true,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                     focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide(color: accent, width: 1.6),
                     ),
                   ),
@@ -503,7 +503,7 @@ class RatingSummaryLine extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(Icons.star_rounded, size: 17, color: avg == null ? Colors.grey : Colors.amber.shade700),
+        Icon(Icons.star_rounded, size: 17, color: avg == null ? AppColors.grey : Colors.amber.shade700),
         const SizedBox(width: 4),
         Flexible(
           child: Text(
@@ -532,8 +532,8 @@ class RatingCommentsCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -95,7 +95,7 @@ class _SheetHandle extends StatelessWidget {
           width: 40,
           height: 4,
           margin: const EdgeInsets.only(bottom: 16),
-          decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
+          decoration: BoxDecoration(color: AppColors.edge, borderRadius: BorderRadius.circular(2)),
         ),
       );
 }
@@ -128,7 +128,7 @@ class _QuickActionTile extends StatelessWidget {
                   children: [
                     TrText(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     const SizedBox(height: 2),
-                    TrText(subtitle, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700))),
+                    TrText(subtitle, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                   ],
                 ),
               ),

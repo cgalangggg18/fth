@@ -1,4 +1,5 @@
 import 'dart:async' show unawaited;
+import '../../utils/crop_photos.dart';
 import '../../widgets/freshness_chip.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, mapEquals;
@@ -11,7 +12,6 @@ import '../../providers/order_provider.dart';
 import '../../services/buyer_order_service.dart';
 import '../../services/conversation_service.dart';
 import '../../services/crop_service.dart' show CropData, CropService, MarketplaceException;
-import '../../utils/crop_icons.dart';
 import '../../utils/delivery_estimate.dart';
 import 'buy_again.dart';
 import 'buyer_order_notifications.dart';
@@ -195,7 +195,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         message: 'Orders you place from your cart will appear here. Pull down to refresh.',
         action: TextButton(
           onPressed: () => BuyerSession.requestedTab.value = BuyerSession.browseTab,
-          child: const TrText('Browse crops', style: TextStyle(color: BuyerColors.orange)),
+          child: const TrText('Browse crops', style: TextStyle(color: BuyerColors.dark)),
         ),
       );
     }
@@ -214,7 +214,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(14)),
             child: Row(
               children: [
                 Icon(Icons.cloud_off_rounded, color: Colors.red[700], size: 20),
@@ -258,12 +258,12 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           Center(
             child: TextButton.icon(
               onPressed: () => setState(() => _filter = _OrderFilter.cancelled),
-              icon: Icon(Icons.inventory_2_outlined, size: 18, color: AppColors.ink(Colors.grey.shade600)),
+              icon: Icon(Icons.inventory_2_outlined, size: 18, color: AppColors.textMuted),
               label: TrText(
                 '{count} ended orders (cancelled or declined) are hidden. See them in their tabs.',
                 values: {'count': orders.where(orderStopped).length},
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700)),
+                style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
               ),
             ),
           ),
@@ -329,7 +329,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
               _query = '';
               _dates = null;
             }),
-            child: const TrText('Show all orders', style: TextStyle(color: BuyerColors.orange)),
+            child: const TrText('Show all orders', style: TextStyle(color: BuyerColors.dark)),
           ),
         ],
       ),
@@ -471,7 +471,7 @@ class _CancelOrderDialogState extends State<_CancelOrderDialog> {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(10)),
               child: TrText(
-                'It is less than 24 hours before the delivery date, so withdrawing now adds a Strike to your account.',
+                'It is less than 24 hours before the delivery date, so withdrawing now adds a Violation to your account.',
                 style: TextStyle(color: AppColors.ink(Colors.red.shade800), fontWeight: FontWeight.w600, fontSize: 13),
               ),
             ),
@@ -489,10 +489,10 @@ class _CancelOrderDialogState extends State<_CancelOrderDialog> {
                   selected: _picked == reason,
                   showCheckmark: false,
                   selectedColor: BuyerColors.cream,
-                  side: BorderSide(color: _picked == reason ? BuyerColors.orange : Colors.grey.shade300),
+                  side: BorderSide(color: _picked == reason ? BuyerColors.orange : AppColors.edge),
                   labelStyle: TextStyle(
                     fontSize: 13,
-                    color: _picked == reason ? BuyerColors.orange : AppColors.text,
+                    color: _picked == reason ? BuyerColors.dark : AppColors.text,
                     fontWeight: _picked == reason ? FontWeight.bold : FontWeight.normal,
                   ),
                   onSelected: (on) => setState(() => _picked = on ? reason : null),
@@ -511,9 +511,9 @@ class _CancelOrderDialogState extends State<_CancelOrderDialog> {
             decoration: InputDecoration(
               hintText: context.tr('Add a note for the farmer'),
               isDense: true,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 borderSide: const BorderSide(color: BuyerColors.orange),
               ),
             ),
@@ -522,7 +522,7 @@ class _CancelOrderDialogState extends State<_CancelOrderDialog> {
             _reasonText.isEmpty
                 ? (v3 ? 'The farmer will see that the order was withdrawn.' : 'The farmer will see that the order was cancelled.')
                 : 'The farmer will get your reason as a chat message.',
-            style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ],
       ),
@@ -592,7 +592,7 @@ Future<void> showBuyerOrderSheet(BuildContext context, int orderId) async {
                   ),
                 TextButton(
                   onPressed: () => Navigator.pop(sheetContext),
-                  child: const TrText('See all orders', style: TextStyle(color: BuyerColors.orange)),
+                  child: const TrText('See all orders', style: TextStyle(color: BuyerColors.dark)),
                 ),
               ],
             ),
@@ -627,7 +627,7 @@ class _OrderCard extends StatelessWidget {
   static (Color, Color) _statusColors(BuyerOrder order) {
     const orange = (BuyerColors.dark, BuyerColors.cream);
     final red = (Colors.red.shade700, Colors.red.shade50);
-    final grey = (Colors.grey.shade700, Colors.grey.shade200);
+    final grey = (AppColors.textMuted, AppColors.line);
 
     if (orderStopped(order)) return red;
     switch (buyerOrderStep(order)) {
@@ -667,14 +667,18 @@ class _OrderCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
+                flex: 2,
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: OrderNumberBadge(label: 'Order ${order.displayCode}', color: BuyerColors.orange),
                 ),
               ),
               const SizedBox(width: 8),
-              OrderStatusTag(label: buyerOrderStatusLabel(order), color: statusColor, background: statusBg),
-              if (!inSheet) DropArrow(open: open, color: BuyerColors.orange),
+              Flexible(
+                flex: 3,
+                child: Align(alignment: Alignment.centerRight, child: OrderStatusTag(label: buyerOrderStatusLabel(order), color: statusColor, background: statusBg)),
+              ),
+              if (!inSheet) DropArrow(open: open, color: BuyerColors.dark),
             ],
           ),
           if (order.createdAt != null)
@@ -682,7 +686,7 @@ class _OrderCard extends StatelessWidget {
               padding: const EdgeInsets.only(top: 4),
               child: TrText(
                 DateFormat('MMM d, y • h:mm a').format(order.createdAt!),
-                style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
+                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
               ),
             ),
           const SizedBox(height: 8),
@@ -690,7 +694,7 @@ class _OrderCard extends StatelessWidget {
             children: [
               // The crop's icon, the same one the marketplace and cart show.
               if (order.title != null || order.cropTypeName != null) ...[
-                CropIconBox(icon: CropIcons.cropIconForAny([names.title, names.description]), size: 26, radius: 7),
+                CropPicture(names: [names.title, names.description], size: 48, radius: 14),
                 const SizedBox(width: 8),
               ],
               Expanded(
@@ -709,7 +713,7 @@ class _OrderCard extends StatelessWidget {
                         names.description!,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 13),
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 13),
                       ),
                   ],
                 ),
@@ -729,7 +733,7 @@ class _OrderCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: seller.isNotEmpty ? AppColors.text : Colors.grey,
+                    color: seller.isNotEmpty ? AppColors.text : AppColors.grey,
                   ),
                 ),
               ),
@@ -739,7 +743,7 @@ class _OrderCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: order.total != null ? 17 : 12,
                   fontWeight: FontWeight.w900,
-                  color: order.total != null ? BuyerColors.orange : Colors.grey,
+                  color: order.total != null ? BuyerColors.dark : AppColors.grey,
                 ),
               ),
             ],
@@ -750,18 +754,18 @@ class _OrderCard extends StatelessWidget {
               padding: const EdgeInsets.only(top: 8),
               child: Row(
                 children: [
-                  const Icon(Icons.touch_app_outlined, size: 16, color: Color(0xFFE65100)),
+                  const Icon(Icons.touch_app_outlined, size: 16, color: Color(0xFF8A3400)),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       !orderAwaitsPayment(order)
                           ? context.tr('No Mover chose this delivery yet')
                           : order.payBy != null && order.paymentOverdueAt == null
-                              ? context.trf('Pay by {time}, or you get a Strike.', {
+                              ? context.trf('Pay by {time}, or you get a Violation.', {
                                   'time': DateFormat('MMM d, h:mm a').format(order.payBy!),
                                 })
                               : context.tr('Please pay for this order. Tap to open.'),
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF8A3400)),
                     ),
                   ),
                 ],
@@ -828,8 +832,8 @@ class _OrderCard extends StatelessWidget {
                   orderLabel: '${context.tr('Order')} ${order.displayCode}',
                   accent: BuyerColors.orange,
                 ),
-                icon: const Icon(Icons.qr_code_2_rounded, color: BuyerColors.orange),
-                label: const TrText('Show delivery QR', style: TextStyle(color: BuyerColors.orange)),
+                icon: const Icon(Icons.qr_code_2_rounded, color: BuyerColors.dark),
+                label: const TrText('Show delivery QR', style: TextStyle(color: BuyerColors.dark)),
               ),
             ),
           // v3: what happens next (the farmer's answer, pickup, paying).
@@ -848,7 +852,7 @@ class _OrderCard extends StatelessWidget {
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(0, 48),
                   side: BorderSide(color: Colors.red.shade400),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 onPressed: cancelling ? null : onCancel,
                 child: cancelling
@@ -872,7 +876,7 @@ class _OrderCard extends StatelessWidget {
 }
 
 /// Order Placed -> Stock Reserved -> Delivery Scheduled -> In Transit ->
-/// Delivered ([buyerOrderSteps]): a dot per step with its name under it.
+/// Delivered ([buyerOrderSteps]): a bar per step with its name under it.
 /// Steps already reached are orange, the others grey.
 class _OrderProgress extends StatelessWidget {
   final BuyerOrder order;
@@ -885,7 +889,7 @@ class _OrderProgress extends StatelessWidget {
     final steps = buyerOrderStepsFor(order);
     // The step the order is at now: 0 to 4.
     final int current = _currentStep(order);
-    Color colorOf(int step) => step <= current ? BuyerColors.orange : Colors.grey.shade300;
+    Color colorOf(int step) => step <= current ? BuyerColors.orange : AppColors.line;
 
     return Semantics(
       container: true,
@@ -895,35 +899,18 @@ class _OrderProgress extends StatelessWidget {
           children: [
             Row(
               children: [
-                for (var i = 0; i < steps.length; i++)
+                for (var i = 0; i < steps.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 6),
                   Expanded(
-                    child: Row(
-                      children: [
-                        // The line from the step before (hidden on the first).
-                        Expanded(child: Container(height: 3, color: i == 0 ? Colors.transparent : colorOf(i))),
-                        Container(
-                          width: 22,
-                          height: 22,
-                          decoration: BoxDecoration(color: colorOf(i), shape: BoxShape.circle),
-                          child: Icon(
-                            i < current || current == steps.length - 1 ? Icons.check : Icons.circle,
-                            size: i < current || current == steps.length - 1 ? 15 : 8,
-                            color: Colors.white,
-                          ),
-                        ),
-                        // The line to the next step (hidden on the last).
-                        Expanded(
-                          child: Container(
-                            height: 3,
-                            color: i == steps.length - 1 ? Colors.transparent : colorOf(i + 1),
-                          ),
-                        ),
-                      ],
+                    child: Container(
+                      height: 8,
+                      decoration: BoxDecoration(color: colorOf(i), borderRadius: BorderRadius.circular(4)),
                     ),
                   ),
+                ],
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 7),
             Row(
               children: [
                 for (var i = 0; i < steps.length; i++)
@@ -940,7 +927,7 @@ class _OrderProgress extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: i == current ? FontWeight.bold : FontWeight.normal,
-                          color: i <= current ? AppColors.text : AppColors.ink(Colors.grey.shade600),
+                          color: i <= current ? AppColors.text : AppColors.textMuted,
                         ),
                       ),
                     ),
@@ -1034,9 +1021,9 @@ class _DeliveryCompanyRowState extends State<_DeliveryCompanyRow> {
               padding: const EdgeInsets.symmetric(vertical: 3),
               child: Row(
                 children: [
-                  Icon(Icons.local_shipping_outlined, size: 16, color: AppColors.ink(Colors.grey.shade600)),
+                  Icon(Icons.local_shipping_outlined, size: 16, color: AppColors.textMuted),
                   const SizedBox(width: 8),
-                  TrText('Delivery company:', style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700))),
+                  TrText('Delivery company:', style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
                   const SizedBox(width: 6),
                   const RoleBadge(style: ChatRoleStyle.logistics),
                   const SizedBox(width: 6),
@@ -1131,7 +1118,7 @@ class _DeliveryDateRow extends StatelessWidget {
         row,
         Padding(
           padding: const EdgeInsets.only(left: 24, bottom: 3),
-          child: TrText(estimate.basis, style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12)),
+          child: TrText(estimate.basis, style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
         ),
       ],
     );
@@ -1152,14 +1139,14 @@ class _InfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 16, color: AppColors.ink(Colors.grey.shade600)),
+          Icon(icon, size: 16, color: AppColors.textMuted),
           const SizedBox(width: 8),
           // One text, so a long label wraps with large text instead of overflowing.
           Expanded(
             child: Text.rich(
               TextSpan(
                 children: [
-                  TextSpan(text: '$label: ', style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700))),
+                  TextSpan(text: '$label: ', style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
                   TextSpan(text: value, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                 ],
               ),
@@ -1187,8 +1174,8 @@ class _V3StatusNote extends StatelessWidget {
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(10)),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(16)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1198,8 +1185,8 @@ class _V3StatusNote extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 13.5)),
-                for (final line in lines) Text(line, style: TextStyle(fontSize: 12.5, color: color)),
+                Text(title, style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 15)),
+                for (final line in lines) Text(line, style: TextStyle(fontSize: 13.5, color: AppColors.text, height: 1.35)),
               ],
             ),
           ),
@@ -1215,7 +1202,7 @@ class _V3StatusNote extends StatelessWidget {
       case 'proposed':
         return _note(
           Icons.hourglass_top,
-          Colors.orange.shade900,
+          BuyerColors.dark,
           BuyerColors.cream,
           context.tr('Waiting for the farmer to accept'),
           [context.tr('Nothing is held yet. You can withdraw it for free.')],
@@ -1235,7 +1222,7 @@ class _V3StatusNote extends StatelessWidget {
         if (o.unchosenChoiceOpen) {
           return _note(
             Icons.info_outline,
-            Colors.orange.shade900,
+            BuyerColors.dark,
             BuyerColors.cream,
             context.tr('No Mover chose this delivery yet'),
             [
@@ -1256,22 +1243,22 @@ class _V3StatusNote extends StatelessWidget {
             if (free != null)
               DateTime.now().isBefore(free)
                   ? context.trf('Free to withdraw until {time}.', {'time': _when.format(free)})
-                  : context.tr('Withdrawing now adds a Strike to your account.'),
+                  : context.tr('Withdrawing now adds a Violation to your account.'),
           ],
         );
     }
     if (orderAwaitsPayment(o)) {
       return _note(
         Icons.payments_outlined,
-        Colors.orange.shade900,
+        BuyerColors.dark,
         BuyerColors.cream,
         o.status == 'arrived' ? context.tr('Your order has arrived. Please pay.') : context.tr('You collected it. Please pay.'),
         [
           if (o.total != null) context.trf('Amount to pay: {amount}', {'amount': _peso.format(o.total)}),
           if (o.paymentOverdueAt != null)
-            context.tr('The 24 hours to pay have passed and a Strike was added. You can still pay now.')
+            context.tr('The 24 hours to pay have passed and a Violation was added. You can still pay now.')
           else if (o.payBy != null)
-            context.trf('Pay by {time}, or you get a Strike.', {'time': _when.format(o.payBy!)}),
+            context.trf('Pay by {time}, or you get a Violation.', {'time': _when.format(o.payBy!)}),
           if (o.problemSettledAt != null) context.tr('The FTH team settled your reported problem.'),
           context.tr('Paying with GCash confirms you received the order.'),
         ],
@@ -1289,7 +1276,7 @@ class _V3StatusNote extends StatelessWidget {
     if (o.problemWaiting) {
       return _note(
         Icons.report_outlined,
-        Colors.orange.shade900,
+        BuyerColors.dark,
         BuyerColors.cream,
         context.tr('You reported a problem'),
         [context.tr('The FTH team will settle what you pay.')],
@@ -1466,7 +1453,7 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
       builder: (ctx) => AlertDialog(
         title: TrText('Cancel order #{id}?', values: {'id': _id}),
         content: const TrText(
-          'No logistics company chose this delivery. Cancelling is free: no Strike, nothing was paid, and the stock goes back to the farmer.',
+          'No logistics company chose this delivery. Cancelling is free: no Violation, nothing was paid, and the stock goes back to the farmer.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TrText('Keep waiting')),
@@ -1512,16 +1499,16 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
           if (pay)
             ElevatedButton.icon(
               onPressed: busy || payAction?.available == false ? null : _pay,
-              icon: _busy == 'pay' ? _spinner(Colors.white) : const Icon(Icons.account_balance_wallet_outlined),
+              icon: _busy == 'pay' ? _spinner(BuyerColors.onOrange) : const Icon(Icons.account_balance_wallet_outlined),
               label: TrText(
                 o.paymentStatus == 'pending' ? 'Continue paying with GCash' : 'Pay with GCash',
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: BuyerColors.orange,
-                foregroundColor: Colors.white,
+                foregroundColor: BuyerColors.onOrange,
                 minimumSize: const Size(0, 48),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
             ),
           OrderActionNote(payAction),
@@ -1535,14 +1522,14 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
                     onPressed: busy ? null : _photo,
                     icon: _busy == 'photo' ? _spinner(BuyerColors.orange) : const Icon(Icons.photo_outlined, size: 18),
                     label: const TrText('See arrival photo'),
-                    style: TextButton.styleFrom(foregroundColor: BuyerColors.orange),
+                    style: TextButton.styleFrom(foregroundColor: BuyerColors.dark),
                   ),
                 if (photo)
                   TextButton.icon(
                     onPressed: busy ? null : _proof,
                     icon: _busy == 'proof' ? _spinner(BuyerColors.orange) : const Icon(Icons.verified_outlined, size: 18),
                     label: const TrText('Proof of delivery (PDF)'),
-                    style: TextButton.styleFrom(foregroundColor: BuyerColors.orange),
+                    style: TextButton.styleFrom(foregroundColor: BuyerColors.dark),
                   ),
                 if (canReport)
                   TextButton.icon(
@@ -1559,7 +1546,7 @@ class _V3OrderActionsState extends State<_V3OrderActions> with WidgetsBindingObs
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(0, 46),
                 side: BorderSide(color: Colors.red.shade400),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               child: _busy == 'cancel'
                   ? _spinner(Colors.red)
@@ -1666,7 +1653,7 @@ class _ReportProblemDialogState extends State<_ReportProblemDialog> {
               maxLines: 3,
               decoration: InputDecoration(
                 labelText: context.tr('What happened?'),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
               ),
             ),
             if (_error != null) TrText(_error!, style: TextStyle(color: AppColors.ink(Colors.red.shade700), fontSize: 13)),
@@ -1676,7 +1663,7 @@ class _ReportProblemDialogState extends State<_ReportProblemDialog> {
       actions: [
         TextButton(onPressed: _sending ? null : () => Navigator.pop(context), child: const TrText('Back')),
         ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: BuyerColors.orange, foregroundColor: Colors.white),
+          style: ElevatedButton.styleFrom(backgroundColor: BuyerColors.orange, foregroundColor: BuyerColors.onOrange),
           onPressed: _sending ? null : _send,
           child: _sending
               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))

@@ -350,7 +350,7 @@ class _JobFiltersSheetState extends State<_JobFiltersSheet> {
               selected: v == value,
               onSelected: (_) => pick(v),
               selectedColor: LogisticsColors.light,
-              side: BorderSide(color: v == value ? LogisticsColors.dark : Colors.grey.shade300),
+              side: BorderSide(color: v == value ? LogisticsColors.dark : AppColors.edge),
               labelStyle: TextStyle(
                 color: v == value ? LogisticsColors.dark : AppColors.text,
                 fontWeight: v == value ? FontWeight.bold : FontWeight.normal,

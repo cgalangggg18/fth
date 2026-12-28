@@ -164,7 +164,7 @@ class _ChangePasswordForm extends StatefulWidget {
 }
 
 class _ChangePasswordFormState extends State<_ChangePasswordForm> {
-  static const Color _primaryGreen = Color(0xFF4CAF50);
+  static const Color _primaryGreen = Color(0xFF2E7D32);
   static const Color _darkGreen = Color(0xFF2E7D32);
 
   final _currentCtrl = TextEditingController();
@@ -271,7 +271,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
             TrText(
               'Use a password that only you know. You will keep using your old password '
               'until this one is saved.',
-              style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700)),
+              style: TextStyle(fontSize: 13, color: AppColors.textMuted),
             ),
             const SizedBox(height: 16),
             _passwordField(
@@ -339,7 +339,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
                   foregroundColor: Colors.white,
                   minimumSize: const Size(48, 50),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 child: _saving
                     ? const SizedBox(
@@ -372,7 +372,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
     ValueChanged<String>? onSubmitted,
   }) {
     OutlineInputBorder border(Color color) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: color),
         );
 

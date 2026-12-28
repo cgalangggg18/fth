@@ -242,6 +242,36 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
         title: 'Farmers',
         subtitle: 'Buy straight from the growers',
         actions: const [BuyerCartButton(), BuyerNotificationBell()],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(68),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+            child: TextField(
+              controller: _searchController,
+              onChanged: (value) => setState(() => _query = value),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search farmer, farm, place or crop',
+                hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 14),
+                hintMaxLines: 1,
+                prefixIcon: const Icon(Icons.search, color: BuyerColors.dark),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close), onPressed: _clearSearch),
+                filled: true,
+                fillColor: Colors.white,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 15),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(color: BuyerColors.onOrange, width: 2),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
       body: ListenableBuilder(
         listenable: SavedFarmers.instance,
@@ -289,34 +319,11 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            controller: _searchController,
-            onChanged: (value) => setState(() => _query = value),
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              hintText: 'Search farmer, farm, place or crop',
-              hintMaxLines: 1,
-              prefixIcon: const Icon(Icons.search, color: Colors.grey),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close), onPressed: _clearSearch),
-              filled: true,
-              fillColor: AppColors.pale(Colors.grey.shade100),
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-            ),
-          ),
-          const SizedBox(height: 8),
           // Wraps instead of overflowing at large text sizes.
           Wrap(
             spacing: 8,
@@ -371,7 +378,7 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
           message: 'Tap the heart on a farmer\'s card to keep them here.',
           action: TextButton(
             onPressed: () => setState(() => _savedOnly = false),
-            child: const TrText('Show all farmers', style: TextStyle(color: BuyerColors.orange)),
+            child: const TrText('Show all farmers', style: TextStyle(color: BuyerColors.dark)),
           ),
         );
       }
@@ -384,7 +391,7 @@ class _BuyerFarmersTabState extends State<BuyerFarmersTab> {
             _clearSearch();
             setState(() => _savedOnly = false);
           },
-          child: const TrText('Show all farmers', style: TextStyle(color: BuyerColors.orange)),
+          child: const TrText('Show all farmers', style: TextStyle(color: BuyerColors.dark)),
         ),
       );
     }
@@ -440,7 +447,7 @@ class _FarmerCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: BuyerColors.creamBorder),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 2))],
       ),
@@ -526,7 +533,7 @@ class _FarmerHeader extends StatelessWidget {
                           group.summary,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: AppColors.ink(Colors.grey.shade800), fontSize: 12.5, fontWeight: FontWeight.w600),
+                          style: TextStyle(color: AppColors.text, fontSize: 12.5, fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),
@@ -574,7 +581,7 @@ class _GroupAvatar extends StatelessWidget {
         border: Border.all(color: BuyerColors.creamBorder),
       ),
       child: group.isOther
-          ? const Icon(Icons.storefront_outlined, color: BuyerColors.orange, size: 26)
+          ? const Icon(Icons.storefront_outlined, color: BuyerColors.dark, size: 26)
           : TrText(
               CropIcons.cropIconForAny([first.cropTypeName, first.name]).emoji,
               // Fixed size: it is a picture, not text to read.
@@ -598,7 +605,7 @@ class _IconLine extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 1),
-          child: Icon(icon, size: 14, color: AppColors.ink(Colors.grey.shade600)),
+          child: Icon(icon, size: 14, color: AppColors.textMuted),
         ),
         const SizedBox(width: 4),
         Expanded(
@@ -607,7 +614,7 @@ class _IconLine extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: muted ? Colors.grey[500] : AppColors.ink(Colors.grey.shade700),
+              color: muted ? Colors.grey[500] : AppColors.textMuted,
               fontStyle: muted ? FontStyle.italic : FontStyle.normal,
               fontSize: 12.5,
             ),
@@ -636,7 +643,7 @@ class _CropTypeChips extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: prominent ? 10 : 8, vertical: prominent ? 5 : 3),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: prominent ? BuyerColors.orange.withValues(alpha: 0.45) : BuyerColors.creamBorder,
             ),
@@ -648,7 +655,7 @@ class _CropTypeChips extends StatelessWidget {
             style: TextStyle(
               fontSize: prominent ? 13.5 : 12,
               fontWeight: prominent ? FontWeight.w600 : FontWeight.w500,
-              color: prominent ? AppColors.text : AppColors.ink(Colors.grey.shade800),
+              color: prominent ? AppColors.text : AppColors.text,
             ),
           ),
         );
@@ -678,9 +685,9 @@ class _FarmerFooter extends StatelessWidget {
       icon: const Icon(Icons.person_outline, size: 18),
       label: const TrText('View profile', maxLines: 1, overflow: TextOverflow.ellipsis),
       style: OutlinedButton.styleFrom(
-        foregroundColor: BuyerColors.orange,
+        foregroundColor: BuyerColors.dark,
         side: const BorderSide(color: BuyerColors.creamBorder),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     );
     final message = MessageFarmerButton(farmerId: farmerId, farmerName: farmerName);
@@ -732,7 +739,7 @@ class _RestingSavedFarmers extends StatelessWidget {
           farmerIds.length == 1
               ? 'This farmer stays saved. You can still message them or see their profile.'
               : 'These farmers stay saved. You can still message them or see their profile.',
-          style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 12.5),
+          style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
         ),
         for (final id in farmerIds) ...[
           const SizedBox(height: 10),
@@ -755,7 +762,7 @@ class _RestingFarmerCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: BuyerColors.creamBorder),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 2))],
       ),
@@ -778,7 +785,7 @@ class _RestingFarmerCard extends StatelessWidget {
                         color: AppColors.surface,
                         border: Border.all(color: BuyerColors.creamBorder),
                       ),
-                      child: const Icon(Icons.person_outline, color: BuyerColors.orange),
+                      child: const Icon(Icons.person_outline, color: BuyerColors.dark),
                     ),
                     const SizedBox(width: 12),
                     const Expanded(
@@ -857,8 +864,8 @@ class _CropTile extends StatelessWidget {
       color: AppColors.surface,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: AppColors.line),
       ),
       child: InkWell(
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CropDetailsScreen(crop: crop))),
@@ -882,7 +889,7 @@ class _CropTile extends StatelessWidget {
                       description,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 12),
                     ),
                   const SizedBox(height: 6),
                   // On sale / Pre-order; shrinks to fit at large text sizes.
@@ -904,14 +911,14 @@ class _CropTile extends StatelessWidget {
                           BuyerFormat.pricePerKg(crop.price),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold, fontSize: 13.5),
+                          style: const TextStyle(color: BuyerColors.dark, fontWeight: FontWeight.bold, fontSize: 13.5),
                         ),
                         TrText(
                           unavailable ?? '${BuyerFormat.kg(crop.availableKg)} left',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: unavailable != null ? Colors.red[700] : AppColors.ink(Colors.grey.shade600),
+                            color: unavailable != null ? Colors.red[700] : AppColors.textMuted,
                             fontSize: 12,
                           ),
                         ),
@@ -961,7 +968,7 @@ class AddToCartCircle extends StatelessWidget {
               ),
               child: Icon(
                 blocked ? Icons.block : (inCart ? Icons.shopping_cart : Icons.add_shopping_cart),
-                color: blocked ? Colors.grey : (inCart ? Colors.white : BuyerColors.orange),
+                color: blocked ? AppColors.grey : (inCart ? BuyerColors.onOrange : BuyerColors.dark),
                 size: 19,
               ),
             ),

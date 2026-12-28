@@ -105,9 +105,9 @@ class _SavedCropTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final seller = [crop.farmerName, crop.farmName].whereType<String>().toSet().join(' • ');
     return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CropDetailsScreen(crop: crop))),
         child: Padding(
           padding: const EdgeInsets.all(10),
@@ -124,13 +124,13 @@ class _SavedCropTile extends StatelessWidget {
                   children: [
                     Text(context.cropName(crop.buyerDisplayName), style: const TextStyle(fontWeight: FontWeight.bold)),
                     if (seller.isNotEmpty)
-                      TrText(seller, style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 12.5)),
+                      TrText(seller, style: TextStyle(color: AppColors.textMuted, fontSize: 12.5)),
                     const SizedBox(height: 4),
                     SaleStatusBadge(crop: crop, compact: true),
                     const SizedBox(height: 4),
                     TrText(
                       '₱${crop.price.toStringAsFixed(2)} / kg',
-                      style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold),
+                      style: const TextStyle(color: BuyerColors.dark, fontWeight: FontWeight.bold),
                     ),
                   ],
                 ),

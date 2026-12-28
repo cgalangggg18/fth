@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../widgets/app_header.dart';
+import '../widgets/farm_scenery.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'logistics_signup/logistics_register_screen.dart';
@@ -92,11 +94,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
   }
 
   /// The theme colour of each role's login screen.
-  Color _roleColor(UserRole? role) {
-    if (role == UserRole.farmer) return const Color(0xFF4CAF50);
-    if (role == UserRole.bulkBuyer) return const Color(0xFFF57C00);
-    return const Color(0xFF03A9F4);
-  }
+  Color _roleColor(UserRole? role) => RoleTone.of(role).button;
 
   Future<void> _handleLogin() async {
     final scaffoldMessenger = ScaffoldMessenger.of(context);
@@ -363,13 +361,13 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         scrollable: true,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(title),
         content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            style: TextButton.styleFrom(foregroundColor: color, minimumSize: const Size(64, 48)),
+            style: TextButton.styleFrom(foregroundColor: RoleTone.forAccent(color).strong, minimumSize: const Size(64, 48)),
             child: Text(dialogContext.loc('ok_button')),
           ),
         ],
@@ -386,12 +384,12 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
     String? secondChoice,
   }) {
     final color = _roleColor(Provider.of<UserProvider>(context, listen: false).selectedRole);
-    final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+    final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
     return showDialog<int>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         scrollable: true,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(title),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -403,7 +401,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
               onPressed: () => Navigator.pop(dialogContext, 1),
               style: ElevatedButton.styleFrom(
                 backgroundColor: color,
-                foregroundColor: Colors.white,
+                foregroundColor: RoleTone.forAccent(color).onButton,
                 minimumSize: const Size(double.infinity, 48),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 shape: buttonShape,
@@ -415,7 +413,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
               OutlinedButton(
                 onPressed: () => Navigator.pop(dialogContext, 2),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: color,
+                  foregroundColor: RoleTone.forAccent(color).strong,
                   side: BorderSide(color: color),
                   minimumSize: const Size(double.infinity, 48),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -428,7 +426,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
               style: TextButton.styleFrom(
-                foregroundColor: AppColors.ink(Colors.grey.shade700),
+                foregroundColor: AppColors.textMuted,
                 minimumSize: const Size(double.infinity, 48),
               ),
               child: Text(dialogContext.loc('cancel')),
@@ -448,54 +446,67 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
 
     final Color primaryColor = _roleColor(userProvider.selectedRole);
 
-    Color gradientStart;
-    if (isFarmer) {
-      gradientStart = const Color(0xFFE8F5E9);
-    } else if (isBulkBuyer) {
-      gradientStart = const Color(0xFFFFF3E0);
-    } else {
-      gradientStart = const Color(0xFFE1F5FE);
-    }
+    final tone = RoleTone.of(userProvider.selectedRole);
 
     // Back always works, also while logging in (a sleeping server can take
     // up to a minute): the late answer is then ignored, see dispose().
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [gradientStart, Colors.white],
-            stops: const [0.0, 0.3],
-          ),
-        ),
-        child: SafeArea(
+      backgroundColor: tone.page,
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: headerOverlay(tone),
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 8.0, top: 8.0),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: IconButton(
-                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                    onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
-                  ),
-                ),
-              ),
               Expanded(
                 child: SingleChildScrollView(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                  child: Column(
+                    children: [
+                      // The role's colour with the farm, "Welcome" on top.
+                      Container(
+                        width: double.infinity,
+                        constraints: BoxConstraints(minHeight: 262 + MediaQuery.paddingOf(context).top),
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: tone.head,
+                          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+                        ),
+                        child: Stack(
+                          children: [
+                            Positioned(left: 0, right: 0, bottom: 0, height: 150, child: FarmScenery(tone: tone)),
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(12, MediaQuery.paddingOf(context).top + 10, 20, 120),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  BackButton(onPressed: () => Navigator.maybePop(context)),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(8, 8, 0, 0),
+                                    child: Text(
+                                      l10n.translate('welcome_caps'),
+                                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: tone.onHead, height: 1.2),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(8, 4, 0, 0),
+                                    child: Text(
+                                      isFarmer
+                                          ? l10n.translate('farmer')
+                                          : isBulkBuyer
+                                              ? l10n.translate('bulk_buyer')
+                                              : l10n.translate('logistics'),
+                                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: tone.onHead),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
                     child: Column(
                       children: [
-                        const SizedBox(height: 40),
-                        Text(
-                          l10n.translate('welcome_caps'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: 2),
-                        ),
-                        const SizedBox(height: 40),
+                        const SizedBox(height: 26),
                         // AutofillGroup: the phone's password manager can
                         // fill in and save the username and password.
                         AutofillGroup(
@@ -538,27 +549,28 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                             style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                             child: Text(
                               l10n.translate('forgot_password'),
-                              style: TextStyle(color: AppColors.text, fontWeight: FontWeight.w500),
+                              style: TextStyle(color: tone.strong, fontWeight: FontWeight.bold, fontSize: 15),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 40),
+                        const SizedBox(height: 14),
                         ElevatedButton(
                           onPressed: _isLoading ? null : _handleLogin,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: primaryColor,
+                            foregroundColor: tone.onButton,
                             minimumSize: const Size(double.infinity, 56),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
                           child: _isLoading
-                              ? const SizedBox(
+                              ? SizedBox(
                                   height: 20,
                                   width: 20,
-                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                  child: CircularProgressIndicator(color: tone.onButton, strokeWidth: 2),
                                 )
                               : Text(
                                   l10n.translate('login_caps'),
-                                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: tone.onButton),
                                 ),
                         ),
                         if (_showSlowHint) ...[
@@ -607,7 +619,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                                 padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
                                 child: Text(
                                   l10n.translate('sign_up'),
-                                  style: TextStyle(color: primaryColor, fontWeight: FontWeight.bold),
+                                  style: TextStyle(color: tone.strong, fontWeight: FontWeight.bold),
                                 ),
                               ),
                             ),
@@ -617,11 +629,12 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
                       ],
                     ),
                   ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
-        ),
       ),
     );
   }
@@ -642,7 +655,7 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
       children: [
         Text(
           label,
-          style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.text, fontSize: 12),
+          style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.text, fontSize: 14),
         ),
         const SizedBox(height: 8),
         TextField(
@@ -657,9 +670,11 @@ class _AuthenticationScreenState extends State<AuthenticationScreen> {
           decoration: InputDecoration(
             hintText: hint,
             hintMaxLines: 2,
+            filled: true,
+            fillColor: Colors.white,
             suffixIcon: suffixIcon,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: AppColors.edge, width: 1.5)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: AppColors.edge, width: 1.5)),
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           ),
         ),

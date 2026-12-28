@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'app_header.dart';
 import '../models/notification_model.dart';
 import '../services/notification_service.dart';
 import '../screens/notifications_screen.dart';
@@ -13,7 +14,6 @@ export '../screens/notifications_screen.dart' show NotificationPalette;
 /// button hands it to the callback. Farmers use the defaults; bulk buyers
 /// pass [NotificationService.buyer] and their orange palette.
 class NotificationBellButton extends StatelessWidget {
-  final Color iconColor;
   final ValueChanged<NotificationModel>? onAlertSelected;
 
   /// Whose alerts to count and show; the farmer's when null.
@@ -22,7 +22,6 @@ class NotificationBellButton extends StatelessWidget {
 
   const NotificationBellButton({
     super.key,
-    this.iconColor = Colors.black87,
     this.onAlertSelected,
     this.service,
     this.palette = NotificationPalette.farmer,
@@ -58,51 +57,16 @@ class NotificationBellButton extends StatelessWidget {
       builder: (context, _) {
         final unreadCount = notificationService.unreadCount;
 
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            IconButton(
-              icon: Icon(
-                unreadCount > 0 ? Icons.notifications_active_rounded : Icons.notifications_outlined,
-                color: unreadCount > 0 ? palette.dark : iconColor,
-                size: 24,
-              ),
-              tooltip: unreadCount > 0 ? 'Notifications ($unreadCount unread)' : 'Notifications',
-              onPressed: () => openList(
-                context,
-                service: service,
-                palette: palette,
-                onAlertSelected: onAlertSelected,
-              ),
-            ),
-            if (unreadCount > 0)
-              Positioned(
-                top: 8,
-                right: 8,
-                child: IgnorePointer(
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: const BoxDecoration(
-                      color: Colors.redAccent,
-                      shape: BoxShape.circle,
-                    ),
-                    constraints: const BoxConstraints(
-                      minWidth: 16,
-                      minHeight: 16,
-                    ),
-                    child: TrText(
-                      unreadCount > 9 ? '9+' : '$unreadCount',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 9,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-              ),
-          ],
+        return HeaderButton(
+          icon: unreadCount > 0 ? Icons.notifications_active_outlined : Icons.notifications_outlined,
+          tooltip: 'Notifications',
+          count: unreadCount,
+          onPressed: () => openList(
+            context,
+            service: service,
+            palette: palette,
+            onAlertSelected: onAlertSelected,
+          ),
         );
       },
     );
@@ -149,7 +113,7 @@ void showNewAlertsSnackBar(
       textColor: Colors.white,
       onPressed: () {
         if (!context.mounted) return;
-        // Strikes and crop requests open from the list, not the dashboard.
+        // Violations and crop requests open from the list, not the dashboard.
         if (single != null && !single.opensStrikes && !single.opensCropRequests) {
           service.markAsRead(single.id);
           onOpen(single);

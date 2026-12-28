@@ -38,7 +38,7 @@ class CropIcons {
   static const CropIconData defaultCrop = CropIconData(
     emoji: '🌱',
     icon: Icons.eco,
-    color: Color(0xFF4CAF50),
+    color: Color(0xFF2E7D32),
   );
 
   /// Returns the matching emoji for a given crop name

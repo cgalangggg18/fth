@@ -5,7 +5,6 @@ import 'package:farmm/theme/app_theme.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../widgets/first_time_guide.dart';
-import '../../utils/stable_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -21,6 +20,8 @@ import '../../services/farmer_service.dart';
 import '../../services/listing_management_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/opex_service.dart';
+import '../../utils/crop_photos.dart';
+import '../../widgets/app_header.dart';
 import '../../widgets/icon_label_tile.dart';
 import '../../widgets/notification_bell_button.dart';
 import '../language_selection_screen.dart';
@@ -42,7 +43,7 @@ import '../../localization/app_phrases.dart';
 import '../../services/farmer_order_auto_reply.dart';
 import '../../services/phone_alerts.dart';
 
-const Color _primaryGreen = Color(0xFF4CAF50);
+const Color _primaryGreen = Color(0xFF2E7D32);
 const Color _darkGreen = Color(0xFF2E7D32);
 const Color _lightGreenBg = Color(0xFFE8F5E9);
 
@@ -125,6 +126,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   @override
   void initState() {
     super.initState();
+    RoleTone.current = RoleTone.farmer;
     // Ratings Due: rate or skip first (opens the rating screen when due).
     RatingsDue.check(force: true);
     // Order updates in the phone's notification bar (asks once).
@@ -901,8 +903,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   Widget _buildScaffold(String farmerName, Map<String, dynamic> userData) {
     return Scaffold(
       backgroundColor: AppColors.page,
-      body: SafeArea(
-        child: IndexedStack(
+      body: IndexedStack(
           index: _currentIndex,
           children: [
             _tab(_tabHome, () => _buildHomeTab(farmerName)),
@@ -932,86 +933,33 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
             ),
           ],
         ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showQuickActions,
-        tooltip: 'Add a crop or log an expense',
-        backgroundColor: _primaryGreen,
-        elevation: 4,
-        shape: const CircleBorder(),
-        child: const Icon(Icons.add, size: 30, color: Colors.white),
-      ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-      bottomNavigationBar: BottomAppBar(
-        shape: const CircularNotchedRectangle(),
-        notchMargin: 8.0,
-        color: Colors.white,
-        elevation: 12,
-        child: SizedBox(
-          height: 60,
-          // Two equal-width items on each side of the docked `+` button.
-          child: Row(
-            children: [
-              Expanded(child: _buildNavItem(_tabHome, Icons.home_rounded, 'HOME')),
-              Expanded(child: _buildNavItem(_tabCrops, Icons.eco_rounded, 'CROPS')),
-              const SizedBox(width: 72), // Room for the centre FAB and its notch
-              Expanded(
-                child: _buildNavItem(_tabOrders, Icons.shopping_bag_rounded, 'ORDERS', showDot: _orders.newOrders.isNotEmpty),
-              ),
-              Expanded(child: _buildNavItem(_tabProfile, Icons.person_rounded, 'PROFILE')),
-            ],
+      bottomNavigationBar: RoleNavBar(
+        index: _currentIndex,
+        onSelected: _selectTab,
+        items: [
+          const RoleNavItem(icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home'),
+          const RoleNavItem(icon: Icons.eco_outlined, activeIcon: Icons.eco_rounded, label: 'Crops'),
+          RoleNavItem(
+            icon: Icons.shopping_bag_outlined,
+            activeIcon: Icons.shopping_bag_rounded,
+            label: 'Orders',
+            dot: _orders.newOrders.isNotEmpty,
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNavItem(int index, IconData icon, String label, {bool showDot = false}) {
-    final bool isSelected = _currentIndex == index;
-    return InkWell(
-      onTap: () => _selectTab(index),
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 4.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Icon(icon, color: isSelected ? _darkGreen : Colors.grey.shade700, size: 24),
-                if (showDot)
-                  Positioned(
-                    top: -1,
-                    right: -3,
-                    child: Container(
-                      width: 9,
-                      height: 9,
-                      decoration: BoxDecoration(
-                        color: Colors.redAccent,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 1.5),
-                      ),
-                    ),
-                  ),
-              ],
+          const RoleNavItem(icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
+        ],
+        centerAction: Tooltip(
+          message: context.tr('Add a crop or log an expense'),
+          child: Material(
+            color: RoleTone.farmer.button,
+            borderRadius: BorderRadius.circular(18),
+            elevation: 3,
+            shadowColor: RoleTone.farmer.ink.withValues(alpha: 0.5),
+            child: InkWell(
+              onTap: _showQuickActions,
+              borderRadius: BorderRadius.circular(18),
+              child: const SizedBox(width: 56, height: 56, child: Icon(Icons.add_rounded, size: 30, color: Colors.white)),
             ),
-            const SizedBox(height: 2),
-            // Shrinks the label to fit the bar when the Font Size is large.
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: TrText(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                    color: isSelected ? _darkGreen : Colors.grey.shade700,
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1023,71 +971,99 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     final listings = _homeListings;
     final harvests = _upcomingHarvests(listings);
 
+    const gap = SizedBox(height: 22);
     return RefreshIndicator(
       color: _primaryGreen,
+      // Under the green header, so the spinner is seen.
+      edgeOffset: MediaQuery.paddingOf(context).top + 90,
       onRefresh: () => _refreshAll(full: true),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(20.0),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildHeader(farmerName),
-            if (selectedFarm != null) ...[
-              const SizedBox(height: 12),
-              FarmFilterChip(
-                farmName: selectedFarm.name.isNotEmpty ? selectedFarm.name : 'Farm #${selectedFarm.id}',
-                onClear: () => FarmService.instance.selectFarm(null),
-              ),
-            ],
-            const SizedBox(height: 16),
-            // A Farm without a map pin can't be listed (capstone ticket 48).
-            const MapPinBanner(accent: Color(0xFF2E7D32)),
-            // What to do now comes first.
-            // Rebuilt when orders or unread messages change.
-            ListenableBuilder(
-              listenable: Listenable.merge([_orders, FarmerMessagesController.instance]),
-              builder: (context, _) {
-                final attention = _listingsLoadedOnce ? _attentionItems(listings) : const <AttentionItem>[];
-                if (attention.isEmpty) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 20),
-                  child: NeedsAttentionSection(items: attention, collapsedCount: 3),
-                );
-              },
-            ),
-            _buildShortcuts(),
-            const SizedBox(height: 20),
-            _buildMetrics(listings),
-            const SizedBox(height: 14),
-            SalesSummaryCard(
-              controller: _orders,
-              onOpenOrders: () => _selectTab(_tabOrders),
-              showsAllFarms: selectedFarm != null,
-            ),
-            PayoutsSummaryCard(refreshCount: _payoutsRefresh),
-            if (harvests.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              UpcomingHarvestsStrip(harvests: harvests, onOpen: _openListingSheet),
-            ],
-            const SizedBox(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            // The green header, with the money card standing half on it.
+            Stack(
               children: [
-                // Expanded: the title wraps instead of pushing PUBLISH off screen.
-                Expanded(
-                  child: TrText('My Crops & Listings', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.text)),
-                ),
-                TextButton.icon(
-                  onPressed: _showPublishCropModal,
-                  icon: const Icon(Icons.add_circle, color: _primaryGreen, size: 18),
-                  label: const TrText('PUBLISH', style: TextStyle(color: _primaryGreen, fontWeight: FontWeight.bold, fontSize: 12)),
+                const Positioned(left: 0, right: 0, top: 0, bottom: 90, child: _HomeHeaderBackground()),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeader(farmerName),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: SalesSummaryCard(
+                        controller: _orders,
+                        onOpenOrders: () => _selectTab(_tabOrders),
+                        showsAllFarms: selectedFarm != null,
+                        boxes: _buildMetrics(listings),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            _buildListingsSection(listings, selectedFarm),
-            const SizedBox(height: 30),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (selectedFarm != null) ...[
+                    const SizedBox(height: 14),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FarmFilterChip(
+                        farmName: selectedFarm.name.isNotEmpty ? selectedFarm.name : 'Farm #${selectedFarm.id}',
+                        onClear: () => FarmService.instance.selectFarm(null),
+                      ),
+                    ),
+                  ],
+                  gap,
+                  // A Farm without a map pin can't be listed (capstone ticket 48).
+                  const MapPinBanner(accent: Color(0xFF2E7D32)),
+                  // What to do now comes first.
+                  // Rebuilt when orders or unread messages change.
+                  ListenableBuilder(
+                    listenable: Listenable.merge([_orders, FarmerMessagesController.instance]),
+                    builder: (context, _) {
+                      final attention = _listingsLoadedOnce ? _attentionItems(listings) : const <AttentionItem>[];
+                      if (attention.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 22),
+                        child: NeedsAttentionSection(items: attention, collapsedCount: 3),
+                      );
+                    },
+                  ),
+                  _buildShortcuts(),
+                  if (harvests.isNotEmpty) ...[
+                    gap,
+                    UpcomingHarvestsStrip(harvests: harvests, onOpen: _openListingSheet),
+                  ],
+                  gap,
+                  SectionTitle(
+                    'My crops',
+                    trailing: ElevatedButton.icon(
+                      onPressed: _showPublishCropModal,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const TrText('Publish'),
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildListingsSection(listings, selectedFarm),
+                  const SizedBox(height: 12),
+                  // Money: the monthly report and GCash payouts.
+                  const SectionTitle('Sales'),
+                  const SizedBox(height: 10),
+                  SalesReportButton(controller: _orders),
+                  PayoutsSummaryCard(refreshCount: _payoutsRefresh),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -1095,53 +1071,24 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
   }
 
   Widget _buildHeader(String farmerName) {
-    return Row(
-      children: [
-        Container(
-          width: 52,
-          height: 52,
-          decoration: BoxDecoration(
-            color: _primaryGreen.withValues(alpha: 0.15),
-            shape: BoxShape.circle,
-            border: Border.all(color: _primaryGreen, width: 2),
-          ),
-          child: Center(
-            child: TrText(
-              farmerName.characters.first.toUpperCase(),
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: _darkGreen),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 18, 16, 20),
+      child: Row(
+        children: [
+          Expanded(
+            child: HeaderGreeting(
+              line: '${context.tr(_greeting)} · ${DateFormat('EEE, MMM d').format(DateTime.now())}',
+              name: farmerName,
+              tone: RoleTone.farmer,
+              onTap: () => _selectTab(_tabProfile),
             ),
           ),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Greeting and date on a small line, the name on its own line,
-              // so the name always shows (Filipino greetings are longer).
-              Text(
-                '${context.tr(_greeting)} · ${DateFormat('EEE, MMM d').format(DateTime.now())}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700), fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 1),
-              // A very long name shrinks to fit instead of being cut off.
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  '$farmerName!',
-                  maxLines: 1,
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.text),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const FarmerMessagesButton(),
-        NotificationBellButton(onAlertSelected: _handleAlertSelected),
-      ],
+          const SizedBox(width: 8),
+          const FarmerMessagesButton(),
+          const SizedBox(width: 6),
+          NotificationBellButton(onAlertSelected: _handleAlertSelected),
+        ],
+      ),
     );
   }
 
@@ -1162,30 +1109,23 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     final visible = listings.where((l) => l.isActive).length;
     final soldOut = listings.where((l) => l.isSoldOut).length;
 
-    return Row(
-      children: [
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         Expanded(
-          child: _buildMetricCard(
-            title: 'STOCK VALUE',
-            value: ready ? _peso.format(stockValue) : '—',
-            badgeText: 'Visible stock × your price',
-            badgeColor: _darkGreen,
-            badgeBg: _lightGreenBg,
-            valueColor: _primaryGreen,
-          ),
+          child: HomeStatBox(label: 'Stock value', value: ready ? _peso.format(stockValue) : '—'),
         ),
-        const SizedBox(width: 14),
+        const SizedBox(width: 10),
         Expanded(
-          child: _buildMetricCard(
-            title: 'LISTINGS',
+          child: HomeStatBox(
+            label: 'Listings',
             value: ready ? '${listings.length}${_hasMoreListings ? '+' : ''}' : '—',
-            badgeText: soldOut > 0 ? '$visible visible • $soldOut sold out' : '$visible visible to buyers',
-            badgeColor: Colors.orange.shade800,
-            badgeBg: Colors.orange.shade50,
-            valueColor: Colors.deepOrange,
+            note: soldOut > 0 ? '$visible visible • $soldOut sold out' : '$visible visible to buyers',
           ),
         ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1224,8 +1164,6 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const TrText('QUICK SHORTCUTS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8)),
-        const SizedBox(height: 10),
         // Four in a row normally; with a large Font Size, two rows of two so
         // each label has room.
         if (MediaQuery.textScalerOf(context).scale(1) > 1.15) ...[
@@ -1279,7 +1217,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _darkGreen,
                       side: const BorderSide(color: _primaryGreen),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                     child: const TrText('Load more listings', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
@@ -1303,7 +1241,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           const SizedBox(height: 12),
           TrText('Couldn\'t load your listings', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.text)),
           const SizedBox(height: 6),
-          TrText(message, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700))),
+          TrText(message, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           const SizedBox(height: 16),
           ElevatedButton.icon(
             onPressed: _isLoadingListings ? null : _retryListings,
@@ -1311,7 +1249,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
             label: const TrText('Try again', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             style: ElevatedButton.styleFrom(
               backgroundColor: _primaryGreen,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
           ),
         ],
@@ -1346,8 +1284,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.line),
       ),
       child: Column(
         children: [
@@ -1358,7 +1296,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           TrText(
             'You have ${_farmerListings.length} listing(s) on your other farms.',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: Colors.grey),
+            style: const TextStyle(fontSize: 12, color: AppColors.grey),
           ),
           const SizedBox(height: 12),
           OutlinedButton(
@@ -1366,7 +1304,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
             style: OutlinedButton.styleFrom(
               foregroundColor: _darkGreen,
               side: const BorderSide(color: _primaryGreen),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
             child: const TrText('Show all farms', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
@@ -1381,8 +1319,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.line),
       ),
       child: Column(
         children: [
@@ -1397,7 +1335,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           const TrText(
             'Publish your harvest so commercial buyers can find and order it in the marketplace.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: Colors.grey),
+            style: TextStyle(fontSize: 12, color: AppColors.grey),
           ),
           const SizedBox(height: 20),
           ElevatedButton.icon(
@@ -1407,7 +1345,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
             style: ElevatedButton.styleFrom(
               backgroundColor: _primaryGreen,
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
           ),
         ],
@@ -1421,8 +1359,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     final preorder = item.isSoldOut && (calendar?.setsUpPreorders ?? false);
     final soldOut = item.isSoldOut && !preorder;
     final Color statusColor = preorder
-        ? const Color(0xFFE65100)
-        : (soldOut ? Colors.red : (item.isActive ? _darkGreen : Colors.grey));
+        ? const Color(0xFFA33B00)
+        : (soldOut ? Colors.red : (item.isActive ? _darkGreen : AppColors.grey));
     // Short word on the closed row; the longer line shows when it opens.
     final String statusShort = preorder
         ? 'Pre-order'
@@ -1444,8 +1382,8 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: open ? _primaryGreen.withValues(alpha: 0.5) : Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: open ? _primaryGreen.withValues(alpha: 0.5) : AppColors.line),
         boxShadow: [
           BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 8, offset: const Offset(0, 2)),
         ],
@@ -1457,7 +1395,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
           children: [
             // The closed row: photo, name, status word, price. Tap to open.
             InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
               onTap: () {
                 setState(() => _openCropId = open ? null : item.listingId);
                 if (!open) keepDropdownInView(cardContext);
@@ -1512,7 +1450,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                           _pesoCents.format(item.pricePerKg),
                           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: _primaryGreen),
                         ),
-                        const TrText('/ kg', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                        const TrText('/ kg', style: TextStyle(fontSize: 11, color: AppColors.grey)),
                       ],
                     ),
                     AnimatedRotation(
@@ -1535,7 +1473,7 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
                   child: TrText(
                     '{kg} kg requested, waiting for your answer',
                     values: {'kg': _kg.format(requested)},
-                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFFA33B00)),
                   ),
                 );
               },
@@ -1578,61 +1516,26 @@ class _FarmerDashboardScreenState extends State<FarmerDashboardScreen> with Widg
     );
   }
 
-  Widget _buildListingThumbnail(FarmerListingModel item) {
-    final crop = item.cropIcon;
-    final emoji = Center(child: TrText(crop.emoji, style: const TextStyle(fontSize: 28)));
-    return Container(
-      width: 52,
-      height: 52,
-      // Same crop tint as on the buyer side, so a crop looks the same everywhere.
-      decoration: BoxDecoration(color: crop.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-      clipBehavior: Clip.antiAlias,
-      child: (item.imageUrl != null && item.imageUrl!.startsWith('http'))
-          ? Image(image: StableNetworkImage(item.imageUrl!), fit: BoxFit.cover, errorBuilder: (_, _, _) => emoji)
-          : emoji,
-    );
-  }
+  Widget _buildListingThumbnail(FarmerListingModel item) => CropPicture(
+        url: item.imageUrl,
+        names: [item.cropTypeName, item.cropName, item.title],
+        size: 54,
+        radius: 16,
+      );
+}
 
-  Widget _buildMetricCard({
-    required String title,
-    required String value,
-    required String badgeText,
-    required Color badgeColor,
-    required Color badgeBg,
-    required Color valueColor,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 12, offset: const Offset(0, 4)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TrText(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8)),
-          const SizedBox(height: 8),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: TrText(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: valueColor)),
+/// The green area with round corners behind the top of Home.
+class _HomeHeaderBackground extends StatelessWidget {
+  const _HomeHeaderBackground();
+
+  @override
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: headerOverlay(RoleTone.farmer),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: RoleTone.farmer.head,
+            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
           ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(20)),
-            child: TrText(
-              badgeText,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: badgeColor),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+        ),
+      );
 }

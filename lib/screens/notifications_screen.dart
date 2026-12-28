@@ -38,7 +38,7 @@ class NotificationPalette {
 
   /// The farmer dashboard's green theme.
   static const NotificationPalette farmer = NotificationPalette(
-    accent: Color(0xFF4CAF50),
+    accent: Color(0xFF2E7D32),
     dark: Color(0xFF2E7D32),
     light: Color(0xFFE8F5E9),
     background: Color(0xFFF9FBF9),
@@ -183,7 +183,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 onPressed: _service.markAllAsRead,
                 child: TrText(
                   'Mark all read',
-                  style: TextStyle(color: _palette.dark, fontWeight: FontWeight.bold, fontSize: 12),
+                  style: TextStyle(color: RoleTone.current.onHead, fontWeight: FontWeight.bold, fontSize: 13),
                 ),
               );
             },
@@ -194,7 +194,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               if (_service.notifications.isEmpty) return const SizedBox.shrink();
               return IconButton(
                 tooltip: context.tr('Delete all'),
-                icon: Icon(Icons.delete_sweep_outlined, color: _palette.dark),
+                icon: Icon(Icons.delete_sweep_outlined, color: RoleTone.current.onHead),
                 onPressed: _confirmDeleteAll,
               );
             },
@@ -328,7 +328,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: TrText(
               _emptyHint(checked),
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
+              style: const TextStyle(fontSize: 12, color: AppColors.grey),
               textAlign: TextAlign.center,
             ),
           ),
@@ -423,18 +423,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     return Material(
       color: isUnread ? AppColors.surface : AppColors.surface.withValues(alpha: 0.7),
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         onTap: () => _open(notification),
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isUnread ? style.color.withValues(alpha: 0.5) : Colors.grey.shade200,
-              width: isUnread ? 1.5 : 1.0,
-            ),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -463,7 +459,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
-                              color: isUnread ? AppColors.text : AppColors.ink(Colors.grey.shade800),
+                              color: isUnread ? AppColors.text : AppColors.text,
                             ),
                           ),
                         ),
@@ -473,7 +469,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             time,
                             style: TextStyle(
                               fontSize: 12,
-                              color: isUnread ? _palette.dark : Colors.grey,
+                              color: isUnread ? _palette.dark : AppColors.grey,
                               fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
                             ),
                           ),
@@ -485,7 +481,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       notification.message,
                       style: TextStyle(
                         fontSize: 12,
-                        color: isUnread ? AppColors.text : AppColors.ink(Colors.grey.shade700),
+                        color: isUnread ? AppColors.text : AppColors.textMuted,
                         height: 1.3,
                       ),
                     ),
@@ -493,7 +489,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       const SizedBox(height: 6),
                       TrText(
                         notification.opensStrikes
-                            ? 'View Strikes ›'
+                            ? 'View Violations ›'
                             : notification.opensCropRequests
                             ? 'View crop requests ›'
                             : notification.opensOrders

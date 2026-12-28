@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../widgets/crop_type_picker.dart';
 import 'package:flutter/services.dart';
 
@@ -256,7 +257,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       suffixText: suffix,
       helperMaxLines: 4,
       errorMaxLines: 3,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
     );
   }
 
@@ -279,7 +280,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const TrText(
-                'PUBLISH CROP TO BUYER MARKETPLACE',
+                'Publish crop to buyer marketplace',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kSheetGreenDark),
               ),
               const SizedBox(height: 16),
@@ -311,7 +312,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
         const TrText(
           'Every listing belongs to one of your farms. Add your farm, then publish your crop.',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: Colors.grey),
+          style: TextStyle(fontSize: 12, color: AppColors.grey),
         ),
         const SizedBox(height: 16),
         ElevatedButton.icon(
@@ -360,7 +361,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
       const SizedBox(height: 12),
       // A search box and one group per Produce Category (128 crop types).
       InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         onTap: _isSubmitting
             ? null
             : () async {
@@ -463,7 +464,7 @@ class _PublishListingSheetState extends State<PublishListingSheet> {
         child: ElevatedButton(
           style: ElevatedButton.styleFrom(
             backgroundColor: kSheetGreen,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
           onPressed: _isSubmitting ? null : _submit,
           child: _isSubmitting

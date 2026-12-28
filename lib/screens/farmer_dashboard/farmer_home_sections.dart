@@ -11,6 +11,8 @@ import 'farmer_orders_tab.dart';
 import 'form_back_guard.dart';
 import 'sales_report_screen.dart';
 import '../../localization/app_phrases.dart';
+import '../../utils/crop_photos.dart';
+import '../../widgets/app_header.dart';
 import '../../services/payout_service.dart';
 import '../payouts_screen.dart';
 export '../../widgets/needs_attention.dart';
@@ -18,19 +20,12 @@ export '../../widgets/needs_attention.dart';
 // Compact Home sections of the farmer dashboard. Everything shown here is
 // computed from the farmer's real listings, orders and crop calendars.
 
-const Color _primaryGreen = Color(0xFF4CAF50);
+const Color _primaryGreen = Color(0xFF2E7D32);
 const Color _darkGreen = Color(0xFF2E7D32);
 const Color _lightGreenBg = Color(0xFFE8F5E9);
 
 final NumberFormat _pesoWhole = NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 0);
 final NumberFormat _kg = NumberFormat.decimalPattern('en_PH');
-
-const TextStyle _sectionLabel = TextStyle(
-  fontSize: 12,
-  fontWeight: FontWeight.bold,
-  color: Colors.grey,
-  letterSpacing: 0.8,
-);
 
 // --- Sales summary --------------------------------------------------------
 
@@ -101,11 +96,15 @@ class SalesSummaryCard extends StatelessWidget {
   /// True when Home is filtered to one farm: orders are not, so say so.
   final bool showsAllFarms;
 
+  /// The boxes under the total (stock value and listings).
+  final Widget boxes;
+
   const SalesSummaryCard({
     super.key,
     required this.controller,
     required this.onOpenOrders,
     this.showsAllFarms = false,
+    required this.boxes,
   });
 
   @override
@@ -126,188 +125,219 @@ class SalesSummaryCard extends StatelessWidget {
           if (ready && controller.hasMore) 'Based on the ${controller.orders.length} orders loaded so far.',
         ];
 
+        final money = totals != null ? _pesoWhole.format(totals.revenueThisMonth) : placeholder;
         return Container(
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(22),
             boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 12, offset: const Offset(0, 4)),
+              BoxShadow(color: AppColors.text.withValues(alpha: 0.10), blurRadius: 20, offset: const Offset(0, 6)),
             ],
           ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: onOpenOrders,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: onOpenOrders,
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
                       children: [
-                        // One Expanded text, so a large Font Size cuts it with "..." instead of overflowing.
-                        Expanded(
-                          child: Text.rich(
-                            TextSpan(children: [
-                              // Not "sales": these count pending orders too.
-                              const TextSpan(text: 'ORDERS RECEIVED'),
-                              if (showsAllFarms)
-                                TextSpan(text: '  • all farms', style: _sectionLabel.copyWith(letterSpacing: 0.2)),
-                            ]),
-                            style: _sectionLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                        // Not "sales": these count pending orders too.
+                        Flexible(
+                          child: TrText(
+                            showsAllFarms ? 'Orders received this month, all farms' : 'Orders received this month',
+                            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
                           ),
                         ),
-                        if (controller.isLoading && ready)
+                        if (controller.isLoading && ready) ...[
+                          const SizedBox(width: 8),
                           const SizedBox(
                             width: 12,
                             height: 12,
                             child: CircularProgressIndicator(strokeWidth: 1.5, color: _primaryGreen),
                           ),
-                        const Icon(Icons.chevron_right, size: 18, color: _primaryGreen),
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 3),
                     Row(
                       children: [
-                        _stat(
-                          'This month',
-                          totals != null ? _pesoWhole.format(totals.revenueThisMonth) : placeholder,
-                          _primaryGreen,
-                        ),
-                        _divider(),
-                        _stat(
-                          'All time',
-                          totals != null ? _pesoWhole.format(totals.revenueAllTime) : placeholder,
-                          _darkGreen,
-                        ),
-                        _divider(),
-                        _stat(
-                          'Kg ordered',
-                          totals != null ? _kg.format(totals.kgOrdered) : placeholder,
-                          Colors.blueGrey.shade700,
-                        ),
-                        _divider(),
-                        _stat(
-                          'Open orders',
-                          totals != null ? '${totals.openOrders}' : placeholder,
-                          Colors.orange.shade800,
-                        ),
-                      ],
-                    ),
-                    if (failed) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Icon(Icons.cloud_off_rounded, size: 14, color: Colors.red.shade400),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: TrText(
-                              'Couldn\'t load orders. ${controller.error}',
-                              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700)),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              money,
+                              style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: AppColors.text, height: 1.15),
                             ),
                           ),
-                          TextButton(
-                            onPressed: controller.isLoading ? null : controller.reload,
-                            child: TrText(controller.isLoading ? 'Loading…' : 'Retry'),
+                        ),
+                        const SizedBox(width: 10),
+                        if (totals != null)
+                          Expanded(
+                            child: TrText(
+                              '{n} open orders',
+                              values: {'n': totals.openOrders},
+                              textAlign: TextAlign.end,
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.strong),
+                            ),
                           ),
-                        ],
-                      ),
-                    ] else if (ready && controller.error != null) ...[
-                      const SizedBox(height: 6),
-                      TrText(
-                        'Last refresh failed. Showing your last loaded orders.',
-                        style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.amber.shade900)),
-                      ),
-                    ],
-                    for (final note in notes) ...[
-                      const SizedBox(height: 4),
-                      TrText(note, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
-                    ],
-                    const SizedBox(height: 12),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: _buildReportButton(context),
+                        Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.strong),
+                      ],
                     ),
+                    if (totals != null) ...[
+                      const SizedBox(height: 4),
+                      TrText(
+                        'All time {total} · {kg} kg ordered',
+                        values: {'total': _pesoWhole.format(totals.revenueAllTime), 'kg': _kg.format(totals.kgOrdered)},
+                        style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                      ),
+                    ],
                   ],
                 ),
               ),
-            ),
+              if (failed) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(Icons.cloud_off_rounded, size: 16, color: Colors.red.shade700),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: TrText(
+                        'Couldn\'t load orders. ${controller.error}',
+                        style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: controller.isLoading ? null : controller.reload,
+                      child: TrText(controller.isLoading ? 'Loading…' : 'Retry'),
+                    ),
+                  ],
+                ),
+              ] else if (ready && controller.error != null) ...[
+                const SizedBox(height: 6),
+                TrText(
+                  'Last refresh failed. Showing your last loaded orders.',
+                  style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+                ),
+              ],
+              for (final note in notes) ...[
+                const SizedBox(height: 4),
+                TrText(note, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ],
+              const SizedBox(height: 14),
+              boxes,
+            ],
           ),
         );
       },
     );
   }
+}
 
-  /// Opens the monthly sales report on top of the dashboard, so Back returns
-  /// to Home as it was. It shares this card's orders.
-  Widget _buildReportButton(BuildContext context) {
-    return Material(
-      color: AppColors.pale(_lightGreenBg),
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+/// A pale box with one number on the Home money card.
+class HomeStatBox extends StatelessWidget {
+  final String label;
+  final String value;
+  final String? note;
+
+  const HomeStatBox({super.key, required this.label, required this.value, this.note});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: AppColors.soft, borderRadius: BorderRadius.circular(14)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TrText(label, style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+            const SizedBox(height: 3),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(value, style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: AppColors.strong)),
+            ),
+            if (note != null) ...[
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: TrText(note!, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ),
+            ],
+          ],
+        ),
+      );
+}
+
+/// Opens the monthly sales report on top of the dashboard, so Back returns
+/// to Home as it was. It shares Home's orders.
+class SalesReportButton extends StatelessWidget {
+  final FarmerOrdersController controller;
+
+  const SalesReportButton({super.key, required this.controller});
+
+  @override
+  Widget build(BuildContext context) => HomeRow(
+        icon: Icons.bar_chart_rounded,
+        title: 'Monthly sales report',
+        subtitle: 'Delivered or paid sales, top crops and net after expenses',
         onTap: () => Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => SalesReportScreen(controller: controller)),
         ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-          child: Row(
-            children: [
-              const Icon(Icons.bar_chart_rounded, size: 22, color: _darkGreen),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const TrText(
-                      'Monthly sales report',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: _darkGreen),
-                    ),
-                    TrText(
-                      'Delivered or paid sales, top crops and net after expenses',
-                      style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
-                    ),
-                  ],
+      );
+}
+
+/// A white card with an icon, a title and one line, that opens a page.
+class HomeRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const HomeRow({super.key, required this.icon, required this.title, required this.subtitle, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: AppColors.soft, borderRadius: BorderRadius.circular(14)),
+                  child: Icon(icon, size: 22, color: AppColors.strong),
                 ),
-              ),
-              const Icon(Icons.chevron_right, color: _darkGreen),
-            ],
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TrText(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.text)),
+                      const SizedBox(height: 2),
+                      TrText(subtitle, style: TextStyle(fontSize: 13, color: AppColors.textMuted, height: 1.3)),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+              ],
+            ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _divider() => Container(width: 1, height: 30, color: Colors.grey.shade200);
-
-  Widget _stat(String label, String value, Color color) {
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Column(
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: TrText(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: color)),
-            ),
-            const SizedBox(height: 2),
-            TrText(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600), fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+      );
 }
 
 // --- Upcoming harvests -----------------------------------------------------
@@ -331,16 +361,11 @@ class UpcomingHarvestsStrip extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TrText(
-          'Upcoming harvests',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.text),
-        ),
-        const SizedBox(height: 2),
-        TrText('From your crop calendars, next 60 days', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
+        const SectionTitle('Upcoming harvests', subtitle: 'From your crop calendars, next 60 days'),
         const SizedBox(height: 10),
         SizedBox(
           // Taller and wider cards for large text, so nothing is cut off.
-          height: 24 + MediaQuery.textScalerOf(context).scale(88),
+          height: 46 + MediaQuery.textScalerOf(context).scale(76),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: harvests.length,
@@ -348,7 +373,7 @@ class UpcomingHarvestsStrip extends StatelessWidget {
             itemBuilder: (context, i) => _buildCard(
               context,
               harvests[i],
-              width: MediaQuery.textScalerOf(context).scale(150).clamp(150, 220).toDouble(),
+              width: MediaQuery.textScalerOf(context).scale(170).clamp(170, 240).toDouble(),
             ),
           ),
         ),
@@ -363,23 +388,28 @@ class UpcomingHarvestsStrip extends StatelessWidget {
       width: width,
       child: Material(
         color: underway ? _lightGreenBg : AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           onTap: () => onOpen(h.listing),
           child: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: underway ? _primaryGreen.withValues(alpha: 0.5) : Colors.grey.shade200),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: underway ? _primaryGreen.withValues(alpha: 0.5) : AppColors.line),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    TrText(h.listing.cropEmoji, style: const TextStyle(fontSize: 22)),
-                    const SizedBox(width: 6),
+                    CropPicture(
+                      url: h.listing.imageUrl,
+                      names: [h.listing.cropTypeName, h.listing.cropName, h.listing.title],
+                      size: 36,
+                      radius: 11,
+                    ),
+                    const SizedBox(width: 9),
                     Expanded(
                       child: Text(
                         context.cropName(h.listing.title),
@@ -402,7 +432,7 @@ class UpcomingHarvestsStrip extends StatelessWidget {
                   h.timing.dateLine,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                 ),
               ],
             ),
@@ -503,7 +533,7 @@ class _RestockDialogState extends State<_RestockDialog> {
         children: [
           TrText(
             'Currently ${_kg.format(l.availableStockKg)} kg available. Enter the total kg buyers can order now.',
-            style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -515,7 +545,7 @@ class _RestockDialogState extends State<_RestockDialog> {
             decoration: InputDecoration(
               labelText: 'Available stock',
               suffixText: 'kg',
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
             ),
             onSubmitted: (_) {
               if (!_saving) _save();
@@ -537,7 +567,7 @@ class _RestockDialogState extends State<_RestockDialog> {
           style: ElevatedButton.styleFrom(
             backgroundColor: _primaryGreen,
             foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
           child: _saving
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
@@ -621,7 +651,7 @@ class _PayoutsSummaryCardState extends State<PayoutsSummaryCard> {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: noNumber ? Colors.orange.shade300 : Colors.grey.shade200),
+              border: Border.all(color: noNumber ? Colors.orange.shade300 : AppColors.line),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -633,7 +663,7 @@ class _PayoutsSummaryCardState extends State<PayoutsSummaryCard> {
                     const Expanded(
                       child: TrText('Payouts', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                     ),
-                    Icon(Icons.chevron_right, color: Colors.grey.shade500),
+                    Icon(Icons.chevron_right, color: AppColors.textMuted),
                   ],
                 ),
                 const SizedBox(height: 10),

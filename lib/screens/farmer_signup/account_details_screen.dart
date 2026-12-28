@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../widgets/phone_taken_notice.dart';
+import '../../services/phone_check.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -20,7 +22,7 @@ class AccountDetailsScreen extends StatefulWidget {
 }
 
 class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
-  static const Color _green = Color(0xFF4CAF50);
+  static const Color _green = Color(0xFF2E7D32);
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
@@ -29,6 +31,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
   final _confirmPasswordController = TextEditingController();
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  bool _checkingPhone = false;
 
   @override
   void initState() {
@@ -58,10 +61,31 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
     super.dispose();
   }
 
+  /// Asks the server whether the number already has an account, then opens
+  /// the next step. When it can't be checked, the sign-up goes on.
+  Future<void> _continue() async {
+    if (!_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    final phone = _phoneController.text;
+    setState(() => _checkingPhone = true);
+    final used = await PhoneCheck.isUsed('Farmer', phone);
+    if (!mounted) return;
+    setState(() => _checkingPhone = false);
+    // Everything is checked again: a box may have been changed meanwhile.
+    if (!_formKey.currentState!.validate() || used == true || _phoneController.text != phone) return;
+
+    Provider.of<FarmerRegistrationProvider>(context, listen: false).updateAccountDetails(
+      phoneNumber: phone,
+      email: _emailController.text,
+      username: _usernameController.text,
+      password: _passwordController.text,
+    );
+    Navigator.push(context, MaterialPageRoute(builder: (context) => const UserDetailsScreen()));
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final provider = Provider.of<FarmerRegistrationProvider>(context, listen: false);
 
     // First sign-up step: Back leaves the whole sign-up, so it asks first
     // when something was typed.
@@ -72,7 +96,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
       leaveLabel: 'Leave',
       color: _green,
       child: Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.page,
       appBar: signUpAppBar(
         context,
         accent: _green,
@@ -104,9 +128,11 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                           validator: (value) {
                             if (value == null || value.isEmpty) return l10n.translate('required');
                             final problem = SignUpStyle.checkMobile(value);
-                            return problem == null ? null : context.tr(problem);
+                            if (problem != null) return context.tr(problem);
+                            return PhoneCheck.isKnownUsed(value) ? context.tr(PhoneCheck.takenMessage) : null;
                           },
                         ),
+                        PhoneTakenNotice(controller: _phoneController),
                         _buildTextField(
                           label: l10n.translate('email_address'),
                           hint: 'e.g. juan@gmail.com',
@@ -157,28 +183,11 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                         ),
                         const SizedBox(height: 40),
                         ElevatedButton(
-                          // Nothing is sent to the server here, so no loading spinner
-                          // (it stayed on after coming Back to this step).
-                          onPressed: () {
-                            if (_formKey.currentState!.validate()) {
-                              // Skip Email OTP and go to UserDetails
-                              provider.updateAccountDetails(
-                                phoneNumber: _phoneController.text,
-                                email: _emailController.text,
-                                username: _usernameController.text,
-                                password: _passwordController.text,
-                              );
-
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const UserDetailsScreen(),
-                                ),
-                              );
-                            }
-                          },
+                          onPressed: _checkingPhone ? null : _continue,
                           style: SignUpStyle.button(_green),
-                          child: const TrText('Continue', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                          child: _checkingPhone
+                              ? const CheckingNumber(color: _green)
+                              : const TrText('Continue', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                         ),
                         const SizedBox(height: 20),
                       ],
@@ -218,6 +227,9 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
             onChanged: onChanged,
             decoration: SignUpStyle.decoration(accent: _green, hint: context.tr(hint), suffix: suffixIcon).copyWith(counterText: ''),
             validator: validator,
+            // The number says what's wrong while typing.
+            autovalidateMode:
+                controller == _phoneController ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
           ),
       ),
     );

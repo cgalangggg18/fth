@@ -880,7 +880,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
         SizedBox(height: 80),
         Center(child: CircularProgressIndicator(color: kSheetGreen)),
         SizedBox(height: 12),
-        Center(child: TrText('Loading crop calendar…', style: TextStyle(color: Colors.grey))),
+        Center(child: TrText('Loading crop calendar…', style: TextStyle(color: AppColors.grey))),
       ];
     } else if (_server == null) {
       children = [
@@ -1009,9 +1009,9 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
               child: OutlinedButton(
                 onPressed: _saving ? null : _discard,
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.ink(Colors.grey.shade800),
+                  foregroundColor: AppColors.text,
                   minimumSize: const Size.fromHeight(48),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 child: const TrText('Discard'),
               ),
@@ -1026,7 +1026,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
                 backgroundColor: kSheetGreen,
                 foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(48),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               child: _saving
                   ? const ButtonSpinner()
@@ -1092,7 +1092,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
               children: [
                 TrText(
                   _harvestManual ? 'Harvest dates' : 'Estimated harvest',
-                  style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 2),
                 TrText(
@@ -1100,11 +1100,11 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: start != null ? kSheetGreenDark : AppColors.ink(Colors.grey.shade600),
+                    color: start != null ? kSheetGreenDark : AppColors.textMuted,
                   ),
                 ),
                 const SizedBox(height: 4),
-                TrText(caption, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700))),
+                TrText(caption, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                 // The exact-date fields may be folded away, so say which date is wrong.
                 for (final key in const [_harvestStart, _harvestEnd])
                   if (_dateErrors[key] != null) ...[
@@ -1190,7 +1190,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
   /// One short line above a step's fields.
   Widget _stepNote(String text) => Padding(
         padding: const EdgeInsets.only(bottom: 14),
-        child: TrText(text, style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700))),
+        child: TrText(text, style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
       );
 
   /// Start and end side by side, or one under the other when a date would
@@ -1225,7 +1225,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
     final value = _dates[key];
     final label = _labelFor(key);
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
       onTap: _saving ? null : () => _pickRange(startKey, endKey, editEnd: key == endKey),
       child: InputDecorator(
         isEmpty: false,
@@ -1236,7 +1236,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
           isDense: true,
           contentPadding: const EdgeInsets.fromLTRB(10, 14, 0, 14),
           suffixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 40),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
           suffixIcon: value == null
               ? const Icon(Icons.calendar_month, color: kSheetGreen, size: 20)
               : IconButton(
@@ -1251,7 +1251,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
           value == null ? 'Not set' : formatSheetDate(value),
           style: TextStyle(
             fontSize: 14,
-            color: value == null ? Colors.grey.shade500 : AppColors.text,
+            color: value == null ? AppColors.textMuted : AppColors.text,
             fontWeight: value == null ? FontWeight.normal : FontWeight.w600,
           ),
         ),
@@ -1284,7 +1284,7 @@ class _CropCalendarEditorState extends State<CropCalendarEditor> {
         isDense: true,
         contentPadding: const EdgeInsets.fromLTRB(10, 14, 10, 14),
         floatingLabelBehavior: FloatingLabelBehavior.always,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
       ),
     );
   }

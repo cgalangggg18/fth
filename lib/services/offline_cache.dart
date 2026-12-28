@@ -127,7 +127,7 @@ class OfflineCache {
 
 /// The app's HTTP client (installed in main() with http.runWithClient): GET
 /// answers of [OfflineCache.isSaved] lists are kept, and given back when the
-/// phone can't reach the server.
+/// phone can't reach the server, or when the signal is too slow.
 class OfflineCachingClient extends http.BaseClient {
   final http.Client _inner;
 
@@ -146,39 +146,66 @@ class OfflineCachingClient extends http.BaseClient {
       }
       return response;
     }
+    final slow = Completer<void>();
+    final answer = _fetch(request, tooLate: () => slow.isCompleted);
     try {
-      final response = await _inner.send(request);
-      if (response.statusCode != 200) {
-        if (response.statusCode < 500) OfflineStatus._online();
-        return response;
-      }
-      final bytes = await response.stream.toBytes();
-      OfflineStatus._online();
-      unawaited(OfflineCache.save(request.url, bytes, response.headers['content-type']));
-      return http.StreamedResponse(
-        Stream<List<int>>.value(bytes),
-        response.statusCode,
-        contentLength: bytes.length,
-        request: request,
-        headers: response.headers,
-        reasonPhrase: response.reasonPhrase,
-      );
+      // A weak signal is as bad as none: after a short wait the saved copy
+      // is shown. The answer is still kept when it comes, for the next load.
+      return await answer.timeout(OfflineStatus.showingSavedFrom.value == null ? slowAfter : slowAgain);
+    } on TimeoutException {
+      final saved = await _savedAnswer(request);
+      if (saved == null) return answer;
+      slow.complete();
+      unawaited(answer.then<void>((_) {}, onError: (_) {}));
+      return saved;
     } on Exception catch (e) {
       if (!_isNoConnection(e)) rethrow;
-      final saved = await OfflineCache.load(request.url);
+      final saved = await _savedAnswer(request);
       if (saved == null) rethrow;
-      OfflineStatus._showing(saved.at);
-      return http.StreamedResponse(
-        Stream<List<int>>.value(saved.body),
-        200,
-        contentLength: saved.body.length,
-        request: request,
-        headers: {
-          'content-type': saved.type ?? 'application/json; charset=utf-8',
-          'x-anihatid-saved-at': saved.at.toIso8601String(),
-        },
-      );
+      return saved;
     }
+  }
+
+  /// How long a list may take before its saved copy is shown, and how long
+  /// while saved copies are already on the screen.
+  static const Duration slowAfter = Duration(seconds: 6);
+  static const Duration slowAgain = Duration(seconds: 2);
+
+  /// Asks the server and keeps a good answer. [tooLate]: the saved copy is
+  /// already shown, so "Offline" stays until the next load.
+  Future<http.StreamedResponse> _fetch(http.BaseRequest request, {required bool Function() tooLate}) async {
+    final response = await _inner.send(request);
+    if (response.statusCode != 200) {
+      if (response.statusCode < 500 && !tooLate()) OfflineStatus._online();
+      return response;
+    }
+    final bytes = await response.stream.toBytes();
+    if (!tooLate()) OfflineStatus._online();
+    unawaited(OfflineCache.save(request.url, bytes, response.headers['content-type']));
+    return http.StreamedResponse(
+      Stream<List<int>>.value(bytes),
+      response.statusCode,
+      contentLength: bytes.length,
+      request: request,
+      headers: response.headers,
+      reasonPhrase: response.reasonPhrase,
+    );
+  }
+
+  static Future<http.StreamedResponse?> _savedAnswer(http.BaseRequest request) async {
+    final saved = await OfflineCache.load(request.url);
+    if (saved == null) return null;
+    OfflineStatus._showing(saved.at);
+    return http.StreamedResponse(
+      Stream<List<int>>.value(saved.body),
+      200,
+      contentLength: saved.body.length,
+      request: request,
+      headers: {
+        'content-type': saved.type ?? 'application/json; charset=utf-8',
+        'x-anihatid-saved-at': saved.at.toIso8601String(),
+      },
+    );
   }
 
   /// A `403 ratings_pending` answer (Ratings Due, capstone ticket 40)

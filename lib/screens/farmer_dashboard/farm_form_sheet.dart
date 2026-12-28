@@ -48,7 +48,7 @@ Future<bool> showFarmFormSheet({
     return false;
   }
 
-  const primaryGreen = Color(0xFF4CAF50);
+  const primaryGreen = Color(0xFF2E7D32);
   const darkGreen = Color(0xFF2E7D32);
 
   final result = await showModalBottomSheet<bool>(
@@ -64,7 +64,7 @@ Future<bool> showFarmFormSheet({
         builder: (innerContext, setModalState) {
           OutlineInputBorder inputBorder({Color color = const Color(0xFFD0D7DE)}) =>
               OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide(color: color),
               );
 
@@ -161,7 +161,7 @@ Future<bool> showFarmFormSheet({
                   ),
                   const SizedBox(height: 16),
                   const TrText(
-                    'FARM ADDRESS',
+                    'Farm address',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -421,7 +421,7 @@ Future<bool> showFarmFormSheet({
                       style: ElevatedButton.styleFrom(
                         backgroundColor: primaryGreen,
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
                       child: isSaving
                           ? const SizedBox(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../utils/server_words.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
@@ -174,7 +175,7 @@ class BuyerOrderService {
       }
       if (v is Map) return null;
       final s = v.toString().trim();
-      return s.isEmpty ? null : s;
+      return s.isEmpty ? null : inAppWords(s);
     }
 
     if (decoded is Map) {
@@ -729,7 +730,7 @@ class BuyerOrderService {
   }
 
   /// POST v3/orders/{id}/withdraw/. [strike] is true when withdrawing this
-  /// late recorded a Buyer Strike.
+  /// late recorded a Buyer Violation.
   Future<({bool success, String message, BuyerOrder? order, bool strike, bool authExpired})> withdrawOrder(int orderId) async {
     final url = _url('$_v3OrdersPath$orderId/withdraw/');
     final http.Response response;
@@ -748,7 +749,7 @@ class BuyerOrderService {
       return (
         success: true,
         message: strike
-            ? 'Order withdrawn. Because it was less than 24 hours before the delivery date, a Strike was added to your account.'
+            ? 'Order withdrawn. Because it was less than 24 hours before the delivery date, a Violation was added to your account.'
             : 'Order withdrawn. The farmer was told.',
         order: BuyerOrder.fromJson(decoded),
         strike: strike,
@@ -825,7 +826,7 @@ class BuyerOrderService {
       _postV3Order('$orderId/report-problem/', {'kind': kind, 'note': note}, 'Couldn\'t send the report');
 
   /// POST v3/orders/{id}/unchosen-choice/ with `cancel`: no Mover chose the
-  /// delivery and the buyer cancels it (free, no Strike).
+  /// delivery and the buyer cancels it (free, no Violation).
   Future<BuyerResult<BuyerOrder>> cancelUnchosen(int orderId) =>
       _postV3Order('$orderId/unchosen-choice/', {'choice': 'cancel'}, 'Couldn\'t cancel the order');
 
@@ -853,7 +854,7 @@ class BuyerOrderService {
     );
   }
 
-  /// POST strikes/{id}/review/: asks Staff to look at a Strike again (once,
+  /// POST strikes/{id}/review/: asks Staff to look at a Violation again (once,
   /// within 30 days of it).
   Future<BuyerResult<bool>> askStrikeReview(int strikeId, String reason) async {
     final http.Response response;
@@ -880,7 +881,7 @@ class BuyerOrderService {
     );
   }
 
-  /// GET strikes/: the buyer's Strikes and the Unpaid Orders that block new
+  /// GET strikes/: the buyer's Violations and the Unpaid Orders that block new
   /// proposals.
   Future<BuyerResult<BuyerStanding>> fetchStanding() async {
     final http.Response response;
@@ -900,7 +901,7 @@ class BuyerOrderService {
       success: false,
       statusCode: code,
       authExpired: code == 401,
-      message: serverMessage(decoded, code, fallback: 'Couldn\'t load your Strikes (HTTP $code).'),
+      message: serverMessage(decoded, code, fallback: 'Couldn\'t load your Violations (HTTP $code).'),
     );
   }
 
@@ -1032,16 +1033,16 @@ class V3Quote {
       );
 }
 
-/// One Strike on the buyer's account.
+/// One Violation on the buyer's account.
 typedef BuyerStrike = AccountStrike;
 
-/// The buyer's standing: Strikes, and Orders closed as Unpaid that keep them
+/// The buyer's standing: Violations, and Orders closed as Unpaid that keep them
 /// from proposing new Orders.
 class BuyerStanding {
   final List<BuyerStrike> strikes;
   final List<({int? orderId, String cropName, String? nextStep})> unpaidBlocks;
 
-  /// The Strikes that still count (not removed after a review).
+  /// The Violations that still count (not removed after a review).
   int get activeCount => strikes.where((s) => !s.removed).length;
 
   const BuyerStanding({this.strikes = const [], this.unpaidBlocks = const []});

@@ -4,7 +4,7 @@ import 'package:farmm/theme/app_theme.dart';
 import '../localization/app_phrases.dart';
 import '../models/account_strike.dart';
 
-/// One Strike of a buyer or a logistics company: why, what to do now, and
+/// One Violation of a buyer or a logistics company: why, what to do now, and
 /// its review ("Ask for a review", or what Staff answered). [accent] is the
 /// role's colour.
 class StrikeCard extends StatelessWidget {
@@ -85,7 +85,7 @@ class StrikeCard extends StatelessWidget {
           if (review != null && !s.removed) ...[
             const SizedBox(height: 8),
             TrText(
-              review.state == 'kept' ? 'Review: Staff kept this Strike.' : 'Review asked. Waiting for Staff.',
+              review.state == 'kept' ? 'Review: Staff kept this Violation.' : 'Review asked. Waiting for Staff.',
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ],
@@ -109,7 +109,7 @@ class StrikeCard extends StatelessWidget {
                   foregroundColor: accent,
                   side: BorderSide(color: accent),
                   minimumSize: const Size(48, 46),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 child: sending
                     ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: accent))

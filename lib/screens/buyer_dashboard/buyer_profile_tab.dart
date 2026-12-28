@@ -1,4 +1,7 @@
 import 'dart:async';
+import '../../widgets/language_picker.dart';
+import '../../widgets/app_header.dart';
+import '../../widgets/profile_card.dart';
 import '../sms_settings_screen.dart';
 import '../ratings/my_ratings_screen.dart';
 import 'package:farmm/theme/app_theme.dart';
@@ -7,7 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import '../../providers/locale_provider.dart';
 import '../../providers/order_provider.dart';
 import 'buyer_strikes_screen.dart';
 import '../../providers/settings_provider.dart';
@@ -38,15 +40,9 @@ import '../../utils/capitalize_input.dart';
 // PATCH /api/businesses/me/ (name, username, new_password).
 
 /// Deeper orange for text on cream (the theme orange is too light there).
-const Color _deepOrange = Color(0xFFE65100);
+const Color _deepOrange = Color(0xFF8A3400);
 
 final NumberFormat _peso = NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 0);
-
-const Map<String, String> _languageNames = {
-  'en': 'English',
-  'fil': 'Filipino',
-  'pam': 'Kapampangan',
-};
 
 // --- Reading the profile -----------------------------------------------------
 
@@ -204,6 +200,7 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
       appBar: buyerAppBar(
         title: 'Profile',
         subtitle: 'Your business account',
+        flat: true,
         actions: const [BuyerCartButton(), BuyerNotificationBell()],
       ),
       body: RefreshIndicator(
@@ -211,7 +208,7 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          padding: const EdgeInsets.only(bottom: 28),
           children: [
             _AccountCard(
               user: user,
@@ -219,15 +216,17 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
               loading: _loadingProfile,
               error: _profileError,
               onRetry: _loadProfile,
-            ),
-            const SizedBox(height: 14),
-            _StatsRow(
               orders: orders,
               onOpenOrders: () => widget.onOpenTab(BuyerSession.ordersTab),
               onOpenSpend: () => _push(const BuyerSpendSummaryScreen()),
               onOpenSaved: () => _push(const SavedCropsScreen()),
             ),
             const SizedBox(height: 22),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
             const _SectionTitle('My buying'),
             _MenuCard(rows: [
               _MenuRow(
@@ -275,7 +274,7 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
               ),
               _MenuRow(
                 icon: Icons.flag_outlined,
-                title: 'Strikes',
+                title: 'Violations',
                 subtitle: 'Your standing as a buyer',
                 onTap: () => _push(const BuyerStrikesScreen()),
               ),
@@ -288,12 +287,12 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
               _MenuRow(
                 icon: Icons.language,
                 title: 'Language',
-                value: _languageNames[context.watch<LocaleProvider>().locale.languageCode],
-                onTap: () => _push(const SettingsScreen(forBuyer: true)),
+                value: currentLanguageName(context),
+                onTap: () => showLanguagePicker(context),
               ),
               _MenuRow(
                 icon: Icons.text_fields,
-                title: 'Font size & accessibility',
+                title: 'Font size',
                 value: context.watch<SettingsProvider>().fontSizeOption.label,
                 onTap: () => _push(const SettingsScreen(forBuyer: true)),
               ),
@@ -312,6 +311,9 @@ class _BuyerProfileTabState extends State<BuyerProfileTab> {
                 onTap: () => BuyerSession.confirmLogout(context),
               ),
             ]),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -329,6 +331,10 @@ class _AccountCard extends StatelessWidget {
   final bool loading;
   final String? error;
   final VoidCallback onRetry;
+  final OrderProvider orders;
+  final VoidCallback onOpenOrders;
+  final VoidCallback onOpenSpend;
+  final VoidCallback onOpenSaved;
 
   const _AccountCard({
     required this.user,
@@ -336,6 +342,10 @@ class _AccountCard extends StatelessWidget {
     this.loading = false,
     this.error,
     required this.onRetry,
+    required this.orders,
+    required this.onOpenOrders,
+    required this.onOpenSpend,
+    required this.onOpenSaved,
   });
 
   @override
@@ -345,204 +355,8 @@ class _AccountCard extends StatelessWidget {
     final username = _text(user, 'username');
     final phone = _text(user, 'phone_number');
     final email = _text(user, 'email');
-    const onOrange = TextStyle(color: Colors.white, fontSize: 13);
+    final noDetails = username.isEmpty && phone.isEmpty && email.isEmpty;
 
-    return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFFF9800), BuyerColors.orange],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: BuyerColors.orange.withValues(alpha: 0.25),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.6), width: 3),
-                ),
-                alignment: Alignment.center,
-                child: TrText(
-                  _initials(business),
-                  // Never scaled: the initials must stay inside the circle.
-                  textScaler: TextScaler.noScaling,
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: _deepOrange),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.22),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.storefront_outlined, size: 13, color: Colors.white),
-                          SizedBox(width: 4),
-                          TrText(
-                            'BULK BUYER',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.8,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TrText(
-                      business,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800),
-                    ),
-                    if (person.isNotEmpty && person.toLowerCase() != business.toLowerCase()) ...[
-                      const SizedBox(height: 2),
-                      TrText(person, style: onOrange.copyWith(fontWeight: FontWeight.w600)),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (username.isNotEmpty) _ContactLine(icon: Icons.alternate_email, text: username),
-                if (phone.isNotEmpty) _ContactLine(icon: Icons.phone_outlined, text: _formatPhone(phone)),
-                if (email.isNotEmpty) _ContactLine(icon: Icons.mail_outline, text: email),
-                if (username.isEmpty && phone.isEmpty && email.isEmpty) ...[
-                  if (loading)
-                    const Row(
-                      children: [
-                        SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        ),
-                        SizedBox(width: 10),
-                        Expanded(child: TrText('Loading your account details…', style: onOrange)),
-                      ],
-                    )
-                  else if (error != null)
-                    Row(
-                      children: [
-                        const Icon(Icons.cloud_off_outlined, size: 18, color: Colors.white),
-                        const SizedBox(width: 8),
-                        Expanded(child: TrText(error!, style: onOrange)),
-                        TextButton(
-                          onPressed: onRetry,
-                          style: TextButton.styleFrom(foregroundColor: Colors.white),
-                          child: const TrText('Try again', style: TextStyle(fontWeight: FontWeight.bold)),
-                        ),
-                      ],
-                    )
-                  else
-                    const TrText('Pull down to load your account details.', style: onOrange),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined, size: 18),
-              label: const TrText('Edit profile', style: TextStyle(fontWeight: FontWeight.bold)),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _deepOrange,
-                backgroundColor: AppColors.surface,
-                side: BorderSide.none,
-                minimumSize: const Size(48, 46),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ContactLine extends StatelessWidget {
-  final IconData icon;
-  final String text;
-
-  const _ContactLine({required this.icon, required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          Icon(icon, size: 15, color: Colors.white),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TrText(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// --- Numbers -----------------------------------------------------------------
-
-class _StatsRow extends StatelessWidget {
-  final OrderProvider orders;
-  final VoidCallback onOpenOrders;
-  final VoidCallback onOpenSpend;
-  final VoidCallback onOpenSaved;
-
-  const _StatsRow({
-    required this.orders,
-    required this.onOpenOrders,
-    required this.onOpenSpend,
-    required this.onOpenSaved,
-  });
-
-  @override
-  Widget build(BuildContext context) {
     final now = DateTime.now();
     var active = 0;
     double spent = 0;
@@ -554,95 +368,58 @@ class _StatsRow extends StatelessWidget {
         spent += o.total ?? 0;
       }
     }
-    final loading = !orders.hasLoaded;
+    final waiting = !orders.hasLoaded;
 
     return ListenableBuilder(
       listenable: Listenable.merge([SavedListings.instance, SavedFarmers.instance]),
       builder: (context, _) {
         final saved = SavedListings.instance.ids.length + SavedFarmers.instance.ids.length;
-        return IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _StatTile(
-                  icon: Icons.local_shipping_outlined,
-                  value: loading ? '—' : '$active',
-                  label: 'Active orders',
-                  onTap: onOpenOrders,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _StatTile(
-                  icon: Icons.payments_outlined,
-                  value: loading ? '—' : _peso.format(spent),
-                  label: 'Spent this month',
-                  onTap: onOpenSpend,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _StatTile(
-                  icon: Icons.favorite_border,
-                  value: '$saved',
-                  label: 'Saved',
-                  onTap: onOpenSaved,
-                ),
-              ),
+        return ProfileCard(
+          name: business,
+          initials: _initials(business),
+          underName: [
+            if (person.isNotEmpty && person.toLowerCase() != business.toLowerCase()) ...[
+              const SizedBox(height: 2),
+              Text(person, style: TextStyle(fontSize: 14, color: AppColors.textMuted)),
             ],
-          ),
+          ],
+          lines: [
+            if (username.isNotEmpty) (Icons.alternate_email, username),
+            if (phone.isNotEmpty) (Icons.phone_outlined, _formatPhone(phone)),
+            if (email.isNotEmpty) (Icons.mail_outline, email),
+          ],
+          notice: !noDetails
+              ? null
+              : loading
+                  ? const Row(
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: BuyerColors.orange),
+                        ),
+                        SizedBox(width: 10),
+                        Expanded(child: TrText('Loading your account details…')),
+                      ],
+                    )
+                  : error != null
+                      ? Row(
+                          children: [
+                            const Icon(Icons.cloud_off_outlined, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(child: TrText(error!)),
+                            TextButton(onPressed: onRetry, child: const TrText('Try again')),
+                          ],
+                        )
+                      : const TrText('Pull down to load your account details.'),
+          stats: [
+            (value: waiting ? '—' : '$active', label: 'Active orders', onTap: onOpenOrders),
+            (value: waiting ? '—' : _peso.format(spent), label: 'Spent this month', onTap: onOpenSpend),
+            (value: '$saved', label: 'Saved', onTap: onOpenSaved),
+          ],
+          onEdit: onEdit,
         );
       },
-    );
-  }
-}
-
-class _StatTile extends StatelessWidget {
-  final IconData icon;
-  final String value;
-  final String label;
-  final VoidCallback onTap;
-
-  const _StatTile({required this.icon, required this.value, required this.label, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.grey.shade200),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(color: AppColors.pale(BuyerColors.cream), borderRadius: BorderRadius.circular(8)),
-                child: Icon(icon, size: 18, color: BuyerColors.orange),
-              ),
-              const SizedBox(height: 8),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: TrText(
-                  value,
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.text),
-                ),
-              ),
-              const SizedBox(height: 2),
-              TrText(label, style: TextStyle(fontSize: 11.5, color: AppColors.ink(Colors.grey.shade600))),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -657,16 +434,8 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: TrText(
-        context.tr(text).toUpperCase(),
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
-          color: AppColors.ink(Colors.grey.shade600),
-          letterSpacing: 1,
-        ),
-      ),
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SectionTitle(text),
     );
   }
 }
@@ -699,14 +468,14 @@ class _MenuCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.line),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) Divider(height: 1, indent: 60, color: Colors.grey.shade200),
+            if (i > 0) Divider(height: 1, indent: 60, color: AppColors.line),
             _buildRow(rows[i]),
           ],
         ],
@@ -715,7 +484,7 @@ class _MenuCard extends StatelessWidget {
   }
 
   Widget _buildRow(_MenuRow row) {
-    final color = row.danger ? Colors.red.shade600 : BuyerColors.orange;
+    final color = row.danger ? Colors.red.shade600 : AppColors.strong;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -727,10 +496,10 @@ class _MenuCard extends StatelessWidget {
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: row.danger ? Colors.red.shade50 : AppColors.pale(BuyerColors.cream),
-                    borderRadius: BorderRadius.circular(10),
+                    color: row.danger ? Colors.red.shade50 : AppColors.soft,
+                    borderRadius: BorderRadius.circular(13),
                   ),
                   child: Icon(row.icon, size: 20, color: color),
                 ),
@@ -743,21 +512,21 @@ class _MenuCard extends StatelessWidget {
                       TrText(
                         row.title,
                         style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
                           color: row.danger ? Colors.red.shade600 : AppColors.text,
                         ),
                       ),
                       if (row.subtitle != null) ...[
                         const SizedBox(height: 2),
-                        TrText(row.subtitle!, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
+                        TrText(row.subtitle!, style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
                       ],
                     ],
                   ),
                 ),
                 if (row.value != null) ...[
                   const SizedBox(width: 8),
-                  TrText(row.value!, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade600))),
+                  TrText(row.value!, style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
                 ],
                 if (!row.danger) ...[
                   const SizedBox(width: 4),
@@ -889,7 +658,7 @@ class _SheetFrame extends StatelessWidget {
                 child: Container(
                   width: 40,
                   height: 4,
-                  decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
+                  decoration: BoxDecoration(color: AppColors.edge, borderRadius: BorderRadius.circular(2)),
                 ),
               ),
               const SizedBox(height: 12),
@@ -906,7 +675,7 @@ class _SheetFrame extends StatelessWidget {
                 ],
               ),
               if (intro != null) ...[
-                TrText(intro!, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700))),
+                TrText(intro!, style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
                 const SizedBox(height: 14),
               ],
               ...children,
@@ -919,16 +688,16 @@ class _SheetFrame extends StatelessWidget {
                 onPressed: saving ? null : onSave,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: BuyerColors.orange,
-                  foregroundColor: Colors.white,
+                  foregroundColor: BuyerColors.onOrange,
                   elevation: 0,
                   minimumSize: const Size(48, 50),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 child: saving
                     ? const SizedBox(
                         width: 22,
                         height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                        child: CircularProgressIndicator(strokeWidth: 2.5, color: BuyerColors.onOrange),
                       )
                     : TrText(saveLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
               ),
@@ -942,14 +711,14 @@ class _SheetFrame extends StatelessWidget {
 
 InputDecoration _fieldDecoration(String label, {IconData? icon, String? error, Widget? suffix}) {
   OutlineInputBorder border(Color color) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: color),
       );
   return InputDecoration(
     labelText: label,
     errorText: error,
     errorMaxLines: 3,
-    prefixIcon: icon == null ? null : Icon(icon, color: BuyerColors.orange),
+    prefixIcon: icon == null ? null : Icon(icon, color: BuyerColors.dark),
     suffixIcon: suffix,
     filled: true,
     fillColor: const Color(0xFFFFFBF5),
@@ -1149,7 +918,7 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
   Widget build(BuildContext context) {
     final eye = IconButton(
       tooltip: _show ? 'Hide password' : 'Show password',
-      icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: Colors.grey),
+      icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: AppColors.grey),
       onPressed: () => setState(() => _show = !_show),
     );
     return _SheetFrame(

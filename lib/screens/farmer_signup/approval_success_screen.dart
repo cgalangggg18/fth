@@ -34,7 +34,7 @@ class ApprovalSuccessScreen extends StatelessWidget {
     final isBulkBuyer = userProvider.selectedRole == UserRole.bulkBuyer;
 
     final Color primaryColor = isFarmer
-        ? const Color(0xFF4CAF50)
+        ? const Color(0xFF2E7D32)
         : (isBulkBuyer ? const Color(0xFFF57C00) : const Color(0xFF03A9F4));
 
     final Color secondaryColor = isFarmer
@@ -49,7 +49,7 @@ class ApprovalSuccessScreen extends StatelessWidget {
         if (!didPop) AuthenticationScreen.backToLogin(context);
       },
       child: Scaffold(
-        backgroundColor: AppColors.surface,
+        backgroundColor: AppColors.page,
         body: SafeArea(
           // Fills the screen, and scrolls only when large text makes it taller.
           child: LayoutBuilder(
@@ -64,7 +64,7 @@ class ApprovalSuccessScreen extends StatelessWidget {
                       const SizedBox(height: 20),
                       Text(
                         l10n?.translate('complete_welcome') ?? 'Registration Submitted',
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.grey),
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.grey),
                       ),
                       Text(
                         isPendingReview ? 'Pending Admin Review' : (l10n?.translate('welcome_title') ?? 'Welcome!'),
@@ -114,7 +114,7 @@ class ApprovalSuccessScreen extends StatelessWidget {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: primaryColor,
                             minimumSize: const Size(double.infinity, 56),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
                           child: const Text(
                             'Proceed to Log In',

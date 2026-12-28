@@ -1,4 +1,6 @@
 import 'dart:io';
+import '../../widgets/phone_taken_notice.dart';
+import '../../services/phone_check.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -179,8 +181,22 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
     return true;
   }
 
-  void _next() {
+  bool _checkingPhone = false;
+
+  /// The first step also asks the server whether the number already has an
+  /// account. When that can't be checked, the sign-up goes on.
+  Future<void> _next() async {
     if (!_checkStep()) return;
+    if (_step == 1) {
+      FocusScope.of(context).unfocus();
+      final phone = _phone.text;
+      setState(() => _checkingPhone = true);
+      final used = await PhoneCheck.isUsed('Mover_Manager', phone);
+      if (!mounted) return;
+      setState(() => _checkingPhone = false);
+      // Everything is checked again: a box may have been changed meanwhile.
+      if (!_checkStep() || used == true || _phone.text != phone) return;
+    }
     setState(() => _step++);
   }
 
@@ -270,7 +286,8 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
     }
     if (RegistrationService.lastRegisterTimedOut) _mayHaveRegistered = true;
     final error = RegistrationService.lastError;
-    if (_mayHaveRegistered && RegistrationService.isUsernameTaken(error)) {
+    final phoneTaken = RegistrationService.isPhoneTaken(error);
+    if (_mayHaveRegistered && (phoneTaken || RegistrationService.isUsernameTaken(error))) {
       final goOn = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -294,6 +311,12 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
         openVerification();
         return;
       }
+    }
+    if (phoneTaken) {
+      // Straight to the number, with the reason under it.
+      PhoneCheck.markUsed(_phone.text);
+      setState(() => _step = 1);
+      return;
     }
     setState(() => _error = error ?? 'Registration failed. Please check your information and try again.');
   }
@@ -369,6 +392,9 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
 
   static String? _checkMobile(String v) => SignUpStyle.checkMobile(v);
 
+  static String? _checkOwnMobile(String v) =>
+      SignUpStyle.checkMobile(v) ?? (PhoneCheck.isKnownUsed(v) ? PhoneCheck.takenMessage : null);
+
   static String? _checkAmount(String v) {
     final n = double.tryParse(v.replaceAll(',', ''));
     if (n == null || n < 0.01) return 'Enter a number above 0.';
@@ -394,7 +420,8 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
             },
           ),
         ),
-        _field(_phone, 'Mobile number', Icons.phone_android, keyboard: TextInputType.phone, hint: 'e.g. 09171234567', check: _checkMobile, formatters: SignUpStyle.mobileDigits),
+        _field(_phone, 'Mobile number', Icons.phone_android, keyboard: TextInputType.phone, hint: 'e.g. 09171234567', check: _checkOwnMobile, formatters: SignUpStyle.mobileDigits),
+        PhoneTakenNotice(controller: _phone),
         _field(_username, 'Username', Icons.alternate_email, hint: 'e.g. juan_trucking', check: (v) => v.contains(' ') ? 'No spaces in the username.' : null),
         SignUpLabeled(
           label: 'Password',
@@ -433,14 +460,14 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
 
   Widget _choice(String label, IconData icon, bool selected, VoidCallback onTap) => Expanded(
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           onTap: onTap,
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
             decoration: BoxDecoration(
               color: selected ? _blue : AppColors.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: selected ? _blue : Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: selected ? _blue : AppColors.edge),
             ),
             child: Column(
               children: [
@@ -475,7 +502,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             margin: const EdgeInsets.only(bottom: 14),
-            decoration: BoxDecoration(color: AppColors.pale(_lightBlue), borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: AppColors.pale(_lightBlue), borderRadius: BorderRadius.circular(14)),
             child: const TrText(
               'Your name and mobile number are used as the business name and phone, and your address as the business address.',
               style: TextStyle(fontSize: 13, color: _blue),
@@ -508,7 +535,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
     }
     return [
       _title('Addresses', 'Pick from the Region III list. Deliveries are priced from the map point of each barangay.'),
-      TrText('YOUR ADDRESS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted, letterSpacing: 0.8)),
+      TrText('Your address', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted, letterSpacing: 0.8)),
       const SizedBox(height: 10),
       Region3AddressFields(form: _home, catalogue: catalogue, accent: _blue, onChanged: () => setState(() {})),
       if (_isCompany) ...[
@@ -521,7 +548,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
         ),
         if (!_sameAddress) ...[
           const SizedBox(height: 8),
-          TrText('COMPANY ADDRESS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted, letterSpacing: 0.8)),
+          TrText('Company address', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted, letterSpacing: 0.8)),
           const SizedBox(height: 10),
           Region3AddressFields(form: _companyAddress, catalogue: catalogue, accent: _blue, onChanged: () => setState(() {})),
         ],
@@ -556,8 +583,8 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
             elevation: 0,
             margin: const EdgeInsets.only(bottom: 10),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: _docPaths[i] != null ? _blue : Colors.grey.shade300, width: _docPaths[i] != null ? 2 : 1),
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: _docPaths[i] != null ? _blue : AppColors.edge, width: _docPaths[i] != null ? 2 : 1),
             ),
             child: ListTile(
               onTap: _submitting ? null : () => _pickDoc(i),
@@ -577,7 +604,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
               subtitle: TrText(_docPaths[i] == null ? docs[i].hint : 'Added. Tap to change.'),
               trailing: Icon(
                 _docPaths[i] == null ? Icons.chevron_right : Icons.check_circle,
-                color: _docPaths[i] == null ? Colors.grey : Colors.green,
+                color: _docPaths[i] == null ? AppColors.grey : Colors.green,
               ),
             ),
           ),
@@ -601,7 +628,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
       leaveLabel: 'Leave',
       color: _blue,
       child: Scaffold(
-        backgroundColor: AppColors.surface,
+        backgroundColor: AppColors.page,
         appBar: signUpAppBar(
           context,
           accent: _blue,
@@ -619,7 +646,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
             // A Column (not a lazy list), so every field of the step is built
             // and checked by the form.
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
               child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -629,12 +656,12 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
                   Container(
                     margin: const EdgeInsets.only(top: 6, bottom: 10),
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
+                    decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(14)),
                     child: TrText(_error!, style: TextStyle(color: AppColors.ink(Colors.red.shade800))),
                   ),
                 const SizedBox(height: 10),
                 ElevatedButton(
-                  onPressed: _submitting ? null : (_step < _steps ? _next : _submit),
+                  onPressed: _submitting || _checkingPhone ? null : (_step < _steps ? _next : _submit),
                   style: SignUpStyle.button(_blue),
                   child: _submitting
                       ? const Row(
@@ -645,7 +672,9 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
                             TrText('Uploading documents…'),
                           ],
                         )
-                      : TrText(
+                      : _checkingPhone
+                          ? const CheckingNumber(color: _blue)
+                          : TrText(
                           _step < _steps ? 'Continue' : 'Submit application',
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
@@ -653,7 +682,7 @@ class _LogisticsRegisterScreenState extends State<LogisticsRegisterScreen> {
                 if (_step > 1)
                   TextButton(
                     onPressed: _submitting ? null : _goBack,
-                    child: const TrText('Back', style: TextStyle(color: Colors.grey)),
+                    child: const TrText('Back', style: TextStyle(color: AppColors.grey)),
                   ),
               ],
             ),

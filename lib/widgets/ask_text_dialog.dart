@@ -4,7 +4,7 @@ import '../utils/capitalize_input.dart';
 
 /// Asks for a short text (at most 500 characters, as the server allows).
 /// Null when cancelled. Used to ask Staff to look again at a Rating or a
-/// Strike, and to rewrite a rating comment.
+/// Violation, and to rewrite a rating comment.
 Future<String?> askTextDialog(
   BuildContext context, {
   required String title,

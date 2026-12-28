@@ -138,8 +138,8 @@ class _FarmerAnalyticsScreenState extends State<FarmerAnalyticsScreen> {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.grey.shade200),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.line),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -206,7 +206,7 @@ class _FarmerAnalyticsScreenState extends State<FarmerAnalyticsScreen> {
                       child: LinearProgressIndicator(
                         value: top <= 0 ? 0 : m.figures.revenue / top,
                         minHeight: 10,
-                        backgroundColor: Colors.grey.shade200,
+                        backgroundColor: AppColors.line,
                         color: _green,
                       ),
                     ),

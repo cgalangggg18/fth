@@ -129,7 +129,7 @@ class BuyerOrder {
   final bool isPreorder;
   final String? declineReason;
 
-  /// For an Accepted Order: from this moment, withdrawing gives a Strike.
+  /// For an Accepted Order: from this moment, withdrawing gives a Violation.
   final DateTime? withdrawFreeUntil;
 
   /// While the buyer is asked to pay: the 24-hour deadline.
@@ -160,7 +160,7 @@ class BuyerOrder {
   /// Staff settled the reported problem: [total] is what is owed now.
   final DateTime? problemSettledAt;
 
-  /// The 24 hours to pay ran out (a Strike was recorded); paying still works.
+  /// The 24 hours to pay ran out (a Violation was recorded); paying still works.
   final DateTime? paymentOverdueAt;
 
   /// Every status change, oldest first (v3 only).
@@ -237,7 +237,7 @@ class BuyerOrder {
   bool get canWithdraw =>
       isV3 && id != null && (actions?.can('withdraw') ?? (status == 'proposed' || status == 'accepted'));
 
-  /// Withdrawing now records a Strike (Accepted, less than 24 hours before
+  /// Withdrawing now records a Violation (Accepted, less than 24 hours before
   /// the start of the Pickup Date).
   bool withdrawGivesStrike({DateTime? now}) {
     final until = withdrawFreeUntil;

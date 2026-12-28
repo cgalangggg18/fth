@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'marketplace_widgets.dart' show BuyerColors;
 import 'package:provider/provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/order_provider.dart';
@@ -130,7 +131,7 @@ class BuyerSession {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange[700], foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: BuyerColors.orange, foregroundColor: BuyerColors.onOrange),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Log out'),
           ),
@@ -157,7 +158,7 @@ class BuyerSession {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange[700], foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: BuyerColors.orange, foregroundColor: BuyerColors.onOrange),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Log in again'),
           ),

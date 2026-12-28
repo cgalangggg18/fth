@@ -36,7 +36,7 @@ class FarmerChatScreen extends StatefulWidget {
 }
 
 class _FarmerChatScreenState extends State<FarmerChatScreen> {
-  static const Color primaryGreen = Color(0xFF4CAF50);
+  static const Color primaryGreen = Color(0xFF2E7D32);
 
   final FarmerMessagesController _inbox = FarmerMessagesController.instance;
   ChatConversation? _conversation;
@@ -147,7 +147,7 @@ class _FarmerChatScreenState extends State<FarmerChatScreen> {
                       error.recipientUnavailable ? '{name} can\'t receive messages right now.' : error.message,
                       values: {'name': widget.recipientName},
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.ink(Colors.grey.shade700), height: 1.4),
+                      style: TextStyle(color: AppColors.textMuted, height: 1.4),
                     ),
                     if (!error.needsLogin && !error.recipientUnavailable) ...[
                       const SizedBox(height: 16),
@@ -189,7 +189,7 @@ class _ChatHeader extends StatelessWidget {
       participant: participant,
       facts: [
         if (record != null)
-          context.trf('Buyer record: {completed} completed orders • {strikes} strikes', {
+          context.trf('Buyer record: {completed} completed orders • {strikes} violations', {
             'completed': record.buyerCompletedOrders ?? 0,
             'strikes': record.buyerStrikes ?? 0,
           }),
@@ -214,7 +214,6 @@ class _ChatHeader extends StatelessWidget {
         Expanded(
           child: ChatParticipantTitle(
             participant: participant,
-            linkColor: const Color(0xFF2E7D32),
             onViewProfile: () => _showProfile(context, participant),
             badges: [
               if (participant.verified && !participant.isMock)

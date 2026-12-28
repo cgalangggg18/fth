@@ -17,7 +17,7 @@ import '../../localization/app_phrases.dart';
 const ChatPalette buyerChatPalette = ChatPalette(
   accent: BuyerColors.orange,
   // A deeper orange keeps white text readable in my bubbles.
-  mine: Color(0xFFE65100),
+  mine: Color(0xFF8A3400),
   theirs: BuyerColors.cream,
   border: BuyerColors.creamBorder,
   badge: BuyerColors.orange,
@@ -108,7 +108,6 @@ class _ChatHeader extends StatelessWidget {
               ChatParticipantTitle(
                 participant: participant,
                 badges: [if (participant.verified && participant.isFarmer) const VerifiedBadge(compact: true)],
-                linkColor: BuyerColors.orange,
                 // A farmer opens their full profile below; anyone else the sheet.
                 onViewProfile: canOpenProfile ? null : () => _showProfile(context, participant),
               ),
@@ -119,7 +118,7 @@ class _ChatHeader extends StatelessWidget {
                     MaterialPageRoute(builder: (_) => BuyerFarmerProfileScreen(farmerId: farmerId)),
                   ),
                   style: TextButton.styleFrom(
-                    foregroundColor: BuyerColors.orange,
+                    foregroundColor: BuyerColors.onOrange,
                     padding: EdgeInsets.zero,
                     // At least 44 px tall, so it is easy to hit with a thumb.
                     minimumSize: const Size(48, 44),

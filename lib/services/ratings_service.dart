@@ -208,6 +208,9 @@ class ReceivedRating {
   final int id;
   final int? orderId;
   final String from;
+
+  /// `buyer`, `farmer` or `mover`.
+  final String? fromRole;
   final int? stars;
   final bool noOpinion;
   final String? comment;
@@ -224,6 +227,7 @@ class ReceivedRating {
   const ReceivedRating({
     required this.id,
     required this.from,
+    this.fromRole,
     this.orderId,
     this.stars,
     this.noOpinion = false,
@@ -246,6 +250,7 @@ class ReceivedRating {
       id: id,
       orderId: _int(json['order_id']),
       from: _text(json['from']) ?? 'someone',
+      fromRole: _text(json['from_role']),
       stars: _int(json['stars']),
       noOpinion: json['no_opinion'] == true,
       comment: _text(json['comment']),

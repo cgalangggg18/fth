@@ -17,7 +17,7 @@ Future<void> _openSheet(WidgetTester tester, {required bool changed}) async {
               child: SizedBox(
                 height: 400,
                 child: ListView(children: [
-                  const Text('ADD EXPENSES'),
+                  const Text('Add expenses'),
                   for (var i = 0; i < 40; i++) SizedBox(height: 40, child: Text('Row $i')),
                 ]),
               ),
@@ -35,19 +35,19 @@ Future<void> _openSheet(WidgetTester tester, {required bool changed}) async {
 void main() {
   testWidgets('pulling an unchanged sheet down closes it', (tester) async {
     await _openSheet(tester, changed: false);
-    await tester.drag(find.text('ADD EXPENSES'), const Offset(0, 150));
+    await tester.drag(find.text('Add expenses'), const Offset(0, 150));
     await tester.pumpAndSettle();
-    expect(find.text('ADD EXPENSES'), findsNothing);
+    expect(find.text('Add expenses'), findsNothing);
   });
 
   testWidgets('with unsaved input it asks first', (tester) async {
     await _openSheet(tester, changed: true);
-    await tester.drag(find.text('ADD EXPENSES'), const Offset(0, 150));
+    await tester.drag(find.text('Add expenses'), const Offset(0, 150));
     await tester.pumpAndSettle();
     expect(find.text('Discard your changes?'), findsOneWidget);
     await tester.tap(find.text('Keep editing'));
     await tester.pumpAndSettle();
-    expect(find.text('ADD EXPENSES'), findsOneWidget);
+    expect(find.text('Add expenses'), findsOneWidget);
   });
 
   testWidgets('scrolling back up does not close it', (tester) async {

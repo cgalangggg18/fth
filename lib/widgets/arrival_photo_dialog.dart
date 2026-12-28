@@ -9,7 +9,7 @@ Future<void> showArrivalPhotoDialog(BuildContext context, {required int orderId,
     context: context,
     builder: (ctx) => Dialog(
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -24,13 +24,13 @@ class OrderTimeline extends StatelessWidget {
         tilePadding: EdgeInsets.zero,
         childrenPadding: const EdgeInsets.only(bottom: 6),
         dense: true,
-        iconColor: accent,
+        iconColor: AppColors.strong,
         collapsedIconColor: AppColors.textFaint,
-        leading: Icon(Icons.timeline, color: accent, size: 20),
+        leading: Icon(Icons.timeline, color: AppColors.strong, size: 20),
         title: TrText(
           'Order history ({count})',
           values: {'count': steps.length},
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: accent),
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.strong),
         ),
         children: [
           for (int i = 0; i < steps.length; i++) _row(context, steps[i], last: i == steps.length - 1),
@@ -52,7 +52,7 @@ class OrderTimeline extends StatelessWidget {
               children: [
                 const SizedBox(height: 4),
                 Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-                if (!last) Expanded(child: Container(width: 2, color: Colors.grey.shade300)),
+                if (!last) Expanded(child: Container(width: 2, color: AppColors.edge)),
               ],
             ),
           ),

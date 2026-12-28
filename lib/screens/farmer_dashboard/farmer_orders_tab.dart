@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../utils/crop_photos.dart';
 import '../../widgets/freshness_chip.dart';
 import '../ratings/rate_orders_screen.dart' show RatingSummaryLine;
 import 'package:farmm/theme/app_theme.dart';
@@ -13,7 +14,6 @@ import '../../models/farmer_listing_model.dart';
 import '../../models/farmer_order_model.dart';
 import '../../services/farmer_service.dart';
 import '../../services/listing_management_service.dart' show ListingCalendar;
-import '../../utils/crop_icons.dart';
 import '../../utils/delivery_estimate.dart' show DeliveryEstimate;
 import 'farmer_chat_screen.dart';
 import 'farmer_messages_screen.dart' show FarmerMessagesController;
@@ -32,7 +32,7 @@ import '../../widgets/order_filter_chip.dart';
 import '../../widgets/app_header.dart';
 import '../../utils/capitalize_input.dart';
 
-const Color _primaryGreen = Color(0xFF4CAF50);
+const Color _primaryGreen = Color(0xFF2E7D32);
 const Color _darkGreen = Color(0xFF2E7D32);
 const Color _lightGreenBg = Color(0xFFE8F5E9);
 
@@ -45,13 +45,13 @@ final DateFormat _date = DateFormat('EEE, MMM d, y');
 ({Color fg, Color bg}) orderStatusColors(OrderStatusGroup group) {
   switch (group) {
     case OrderStatusGroup.open:
-      return (fg: Colors.amber.shade900, bg: Colors.amber.shade50);
+      return (fg: const Color(0xFF7A3E00), bg: const Color(0xFFFFEFD6));
     case OrderStatusGroup.delivered:
       return (fg: _darkGreen, bg: _lightGreenBg);
     case OrderStatusGroup.cancelled:
       return (fg: Colors.red.shade700, bg: Colors.red.shade50);
     case OrderStatusGroup.other:
-      return (fg: Colors.grey.shade700, bg: Colors.grey.shade200);
+      return (fg: AppColors.textMuted, bg: AppColors.line);
   }
 }
 
@@ -239,8 +239,8 @@ class FarmerOrdersController extends ChangeNotifier {
   }
 
   /// When an open order with no delivery date should arrive, counted like
-  /// the buyer's estimate: 2–4 days after the later of the order date and
-  /// the crop's harvest start. Null when the order isn't open, the buyer
+  /// the buyer's estimate: the harvest days of a crop not harvested yet,
+  /// else 2–4 days after the order date. Null when the order isn't open, the buyer
   /// picked a date, the crop's calendar isn't loaded, or the crop is still
   /// growing with no harvest date (then nobody knows yet).
   DeliveryEstimate? deliveryEstimateFor(FarmerOrderModel order, {DateTime? now}) {
@@ -250,6 +250,10 @@ class FarmerOrdersController extends ChangeNotifier {
     final harvest = crop.harvestStart == null ? null : DateUtils.dateOnly(crop.harvestStart!);
     if (harvest == null && crop.scheduled) return null;
     final placed = DateUtils.dateOnly(order.createdAt ?? now ?? DateTime.now());
+    if (harvest != null && (order.isPreorder || harvest.isAfter(placed))) {
+      final today = DateUtils.dateOnly(now ?? DateTime.now());
+      return DeliveryEstimate.onHarvestDay(harvest, crop.harvestEnd ?? harvest, earliest: today.isAfter(placed) ? today : placed);
+    }
     final fromHarvest = harvest != null && !harvest.isBefore(placed);
     return DeliveryEstimate.after(fromHarvest ? harvest : placed, harvestStart: fromHarvest ? harvest : null);
   }
@@ -661,13 +665,13 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
           TrText(
             _ctl.error!,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700)),
+            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
           ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: _primaryGreen,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
             onPressed: _ctl.isLoading ? null : _ctl.reload,
             icon: const Icon(Icons.refresh, color: Colors.white),
@@ -684,7 +688,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
       return _scrollableMessage(Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.shopping_bag_outlined, color: Colors.grey, size: 56),
+          Icon(Icons.shopping_bag_outlined, color: AppColors.grey, size: 56),
           SizedBox(height: 12),
           TrText(
             'No buyer reservations yet',
@@ -694,7 +698,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
           TrText(
             'When commercial buyers reserve your published produce, their orders will appear here.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: Colors.grey),
+            style: TextStyle(fontSize: 13, color: AppColors.grey),
           ),
         ],
       ));
@@ -728,7 +732,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
             padding: const EdgeInsets.only(bottom: 10),
             child: TrText(
               '${_ctl.skippedRows} order(s) from the server couldn\'t be read and are not shown.',
-              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
           ),
         if (visible.isEmpty)
@@ -768,12 +772,12 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
             child: Center(
               child: TextButton.icon(
                 onPressed: () => setState(() => _filter = _OrderFilter.cancelled),
-                icon: Icon(Icons.inventory_2_outlined, size: 18, color: AppColors.ink(Colors.grey.shade600)),
+                icon: Icon(Icons.inventory_2_outlined, size: 18, color: AppColors.textMuted),
                 label: TrText(
                   '{count} ended orders (cancelled or declined) are hidden. See them in their tabs.',
                   values: {'count': _ctl.endedCount},
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700)),
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                 ),
               ),
             ),
@@ -790,7 +794,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _darkGreen,
                       side: const BorderSide(color: _primaryGreen),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                     child: const TrText('Load more orders', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
@@ -873,7 +877,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
       padding: const EdgeInsets.fromLTRB(12, 4, 4, 8),
       decoration: BoxDecoration(
         color: AppColors.pale(const Color(0xFFE8F5E9)),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -911,6 +915,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
       builder: (_) => _AcceptOrderDialog(
         order: order,
         harvest: order.isPreorder ? _ctl.harvestWindowFor(order) : null,
+        estimate: _ctl.deliveryEstimateFor(order),
       ),
     );
     if (pickup == null || !mounted) return;
@@ -1053,7 +1058,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                 foregroundColor: Colors.white,
                 elevation: 0,
                 minimumSize: const Size(48, 46),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
             ),
           ),
@@ -1089,7 +1094,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                       foregroundColor: AppColors.ink(Colors.red.shade700),
                       side: BorderSide(color: Colors.red.shade200),
                       minimumSize: const Size(48, 44),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                     child: const TrText('Decline', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
@@ -1103,7 +1108,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                       foregroundColor: Colors.white,
                       elevation: 0,
                       minimumSize: const Size(48, 44),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                     child: busy
                         ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
@@ -1224,7 +1229,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              context.trf('Buyer record: {completed} completed orders • {strikes} strikes', {
+              context.trf('Buyer record: {completed} completed orders • {strikes} violations', {
                 'completed': completed ?? 0,
                 'strikes': strikes ?? 0,
               }),
@@ -1265,7 +1270,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           onTap: () => _toggleOrder(cardContext, order, open),
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -1275,13 +1280,17 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                 Row(
                   children: [
                     Expanded(
+                      flex: 2,
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: OrderNumberBadge(label: order.displayId, color: _darkGreen),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    _statusChip(order),
+                    Flexible(
+                      flex: 3,
+                      child: Align(alignment: Alignment.centerRight, child: _statusChip(order)),
+                    ),
                     AnimatedRotation(
                       turns: open ? 0.5 : 0,
                       duration: const Duration(milliseconds: 200),
@@ -1311,7 +1320,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                         children: [
                           // Same crop icon as the crop list and the marketplace.
                           if (item.cropName != null) ...[
-                            CropIconBox(icon: CropIcons.cropIconFor(item.cropName!), size: 26, radius: 7),
+                            CropPicture(names: [item.cropName!], size: 48, radius: 14),
                             const SizedBox(width: 8),
                           ],
                           Expanded(
@@ -1336,7 +1345,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: buyer != null ? AppColors.text : Colors.grey,
+                          color: buyer != null ? AppColors.text : AppColors.grey,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -1347,7 +1356,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                       style: TextStyle(
                         fontSize: order.totalPayment != null ? 17 : 12,
                         fontWeight: FontWeight.w900,
-                        color: order.totalPayment != null ? _primaryGreen : Colors.grey,
+                        color: order.totalPayment != null ? _primaryGreen : AppColors.grey,
                       ),
                     ),
                   ],
@@ -1357,12 +1366,12 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                   const SizedBox(height: 6),
                   const Row(
                     children: [
-                      Icon(Icons.touch_app_outlined, size: 16, color: Color(0xFFE65100)),
+                      Icon(Icons.touch_app_outlined, size: 16, color: Color(0xFFA33B00)),
                       SizedBox(width: 6),
                       Expanded(
                         child: TrText(
                           'Needs your action. Tap to open.',
-                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFA33B00)),
                         ),
                       ),
                     ],
@@ -1372,7 +1381,7 @@ class _FarmerOrdersTabState extends State<FarmerOrdersTab> {
                 const SizedBox(height: 6),
                 Row(
                   children: [
-                    const Icon(Icons.local_shipping_outlined, size: 14, color: Colors.grey),
+                    const Icon(Icons.local_shipping_outlined, size: 14, color: AppColors.grey),
                     const SizedBox(width: 4),
                     Expanded(
                       child: TrText(
@@ -1466,7 +1475,7 @@ Widget _detailRow(String label, String value, {bool muted = false}) {
       children: [
         SizedBox(
           width: 110,
-          child: TrText(label, style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
+          child: TrText(label, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
         ),
         Expanded(
           child: TrText(
@@ -1474,7 +1483,7 @@ Widget _detailRow(String label, String value, {bool muted = false}) {
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: muted ? Colors.grey : AppColors.text,
+              color: muted ? AppColors.grey : AppColors.text,
             ),
           ),
         ),
@@ -1508,30 +1517,34 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                 Row(
                   children: [
                     Expanded(
+                      flex: 2,
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: OrderNumberBadge(label: order.displayId, color: _darkGreen),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    _statusChip(order),
+                    Flexible(
+                      flex: 3,
+                      child: Align(alignment: Alignment.centerRight, child: _statusChip(order)),
+                    ),
                   ],
                 ),
                 if (order.createdAt != null) ...[
                   const SizedBox(height: 4),
                   TrText(
                     'Placed ${_dateTime.format(order.createdAt!)}',
-                    style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
                 ],
                 const Divider(height: 24),
                 const TrText(
                   'ITEMS',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.grey, letterSpacing: 0.8),
                 ),
                 const SizedBox(height: 8),
                 if (order.items.isEmpty)
-                  const TrText('The server sent no crop details for this order.', style: TextStyle(color: Colors.grey))
+                  const TrText('The server sent no crop details for this order.', style: TextStyle(color: AppColors.grey))
                 else
                   for (final item in order.items) _buildItemRow(context, item),
                 const Divider(height: 24),
@@ -1552,9 +1565,13 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                   _detailRow('Estimated delivery', estimate.label),
                   Padding(
                     padding: const EdgeInsets.only(left: 110, bottom: 6),
-                    child: TrText(
-                      '${estimate.basis} The buyer picked no delivery date.',
-                      style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+                    child: Text(
+                      [
+                        context.tr(estimate.basis),
+                        if (order.isV3 && estimate.onHarvestDay)
+                          context.tr('You pick the exact day when you accept the order.'),
+                      ].join(' '),
+                      style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                     ),
                   ),
                 ] else
@@ -1569,13 +1586,13 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppColors.pale(Colors.grey.shade100),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade300),
+                    color: AppColors.soft,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.edge),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.info_outline, color: Colors.grey, size: 20),
+                      const Icon(Icons.info_outline, color: AppColors.grey, size: 20),
                       const SizedBox(width: 10),
                       Expanded(
                         child: TrText(
@@ -1599,7 +1616,7 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _primaryGreen,
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
                       onPressed: () {
                         Navigator.pop(ctx);
@@ -1612,7 +1629,7 @@ Future<void> showFarmerOrderDetailSheet(BuildContext context, FarmerOrderModel o
                 else
                   TrText(
                     'Messaging isn\'t available for this order because the server didn\'t send the buyer\'s account.',
-                    style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
               ],
             ),
@@ -1635,7 +1652,7 @@ Widget _buildItemRow(BuildContext context, FarmerOrderItem item) {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (item.cropName != null) ...[
-          CropIconBox(icon: CropIcons.cropIconFor(item.cropName!), size: 36),
+          CropPicture(names: [item.cropName!], size: 44, radius: 13),
           const SizedBox(width: 10),
         ],
         Expanded(
@@ -1647,12 +1664,12 @@ Widget _buildItemRow(BuildContext context, FarmerOrderItem item) {
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.bold,
-                  color: item.cropName != null ? AppColors.text : Colors.grey,
+                  color: item.cropName != null ? AppColors.text : AppColors.grey,
                 ),
               ),
               TrText(
                 details.isEmpty ? 'Quantity not set' : details.join(' × '),
-                style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
               ),
             ],
           ),
@@ -1734,7 +1751,7 @@ class _DeclineOrderDialogState extends State<_DeclineOrderDialog> {
             decoration: InputDecoration(
               hintText: context.tr('Add a note for the buyer'),
               isDense: true,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
             ),
           ),
         ],
@@ -1759,23 +1776,42 @@ class _AcceptOrderDialog extends StatefulWidget {
   /// A Preorder's harvesting dates: the pickup date must be one of them.
   final ({DateTime start, DateTime end})? harvest;
 
-  const _AcceptOrderDialog({required this.order, this.harvest});
+  /// The estimated delivery the buyer sees; only its days can be picked.
+  final DeliveryEstimate? estimate;
+
+  const _AcceptOrderDialog({required this.order, this.harvest, this.estimate});
 
   @override
   State<_AcceptOrderDialog> createState() => _AcceptOrderDialogState();
 }
 
 class _AcceptOrderDialogState extends State<_AcceptOrderDialog> {
-  DateTime? _date;
+  /// Starts with the first day of the estimated delivery. Only a crop not
+  /// harvested yet lets the farmer pick another one ([_picks]).
+  late DateTime? _date = _harvestOver || (widget.order.isPreorder && widget.harvest == null) ? null : _range.first;
 
-  /// The days the pickup can be on: from today (or the harvest start, if
-  /// later) to the harvest end for a Preorder, else the next year.
-  ({DateTime first, DateTime last}) get _range {
+  /// The farmer picks the day of a Preorder, from its harvest days. A crop on
+  /// sale is already harvested: its day is set by itself, 2–4 days after the
+  /// order. (Also pickable while the crop's calendar isn't loaded.)
+  bool get _picks =>
+      widget.order.isPreorder || widget.harvest != null || widget.estimate == null || widget.estimate!.onHarvestDay;
+
+  /// The only days that can be picked: a Preorder's harvest days still ahead,
+  /// else the estimated delivery days. When those have passed (the order
+  /// waited long), they are counted again from today.
+  late final ({DateTime first, DateTime last}) _range = _daysToPick();
+
+  ({DateTime first, DateTime last}) _daysToPick() {
     final today = DateUtils.dateOnly(DateTime.now());
     final harvest = widget.harvest;
-    if (harvest == null) return (first: today, last: today.add(const Duration(days: 365)));
-    final first = harvest.start.isAfter(today) ? harvest.start : today;
-    return (first: first, last: harvest.end);
+    if (harvest != null) {
+      return (first: harvest.start.isAfter(today) ? harvest.start : today, last: harvest.end);
+    }
+    // A Preorder whose harvest dates aren't loaded: the server checks the day.
+    if (widget.order.isPreorder) return (first: today, last: today.add(const Duration(days: 365)));
+    var days = widget.estimate ?? DeliveryEstimate.after(widget.order.createdAt ?? today);
+    if (days.isPastDue(now: today)) days = DeliveryEstimate.after(today);
+    return (first: days.from.isBefore(today) ? today : days.from, last: days.to);
   }
 
   /// The harvest is over: no day is left to pick.
@@ -1791,7 +1827,7 @@ class _AcceptOrderDialogState extends State<_AcceptOrderDialog> {
       initialDate: initial,
       firstDate: range.first,
       lastDate: range.last,
-      helpText: context.tr(widget.harvest == null ? 'DELIVERY DATE' : 'DELIVERY DATE (HARVEST DAYS)'),
+      helpText: context.tr(widget.harvest == null ? 'Estimated delivery' : 'Delivery date (harvest days)'),
     );
     if (picked != null && mounted) setState(() => _date = picked);
   }
@@ -1827,7 +1863,7 @@ class _AcceptOrderDialogState extends State<_AcceptOrderDialog> {
           if (o.buyerStrikes != null || o.buyerCompletedOrders != null) ...[
             const SizedBox(height: 10),
             Text(
-              context.trf('Buyer record: {completed} completed orders • {strikes} strikes', {
+              context.trf('Buyer record: {completed} completed orders • {strikes} violations', {
                 'completed': o.buyerCompletedOrders ?? 0,
                 'strikes': o.buyerStrikes ?? 0,
               }),
@@ -1858,7 +1894,35 @@ class _AcceptOrderDialogState extends State<_AcceptOrderDialog> {
                 style: TextStyle(fontSize: 12.5, color: _harvestOver ? Colors.red.shade700 : AppColors.ink(Colors.orange.shade800)),
               ),
             ),
+          if (!o.isPreorder && _picks)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: TrText(
+                'Choose one of the estimated delivery days: {days}',
+                values: {'days': context.tr(DeliveryEstimate(from: _range.first, to: _range.last).label)},
+                style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.orange.shade800)),
+              ),
+            ),
           const SizedBox(height: 8),
+          if (!_picks) ...[
+            Row(
+              children: [
+                const Icon(Icons.event_available_outlined, size: 20, color: _darkGreen),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    DateFormat('EEE, MMM d, y').format(_date!),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            TrText(
+              'Set automatically, because this crop is already harvested.',
+              style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+            ),
+          ] else
           OutlinedButton.icon(
             onPressed: _harvestOver ? null : _pickDate,
             icon: const Icon(Icons.event_outlined),

@@ -71,49 +71,20 @@ String? logisticsCompanyName() {
   return null;
 }
 
-/// White header with a title, an optional grey line and blue icon buttons.
-PreferredSizeWidget logisticsAppBar({required String title, String? subtitle, List<Widget> actions = const []}) =>
+/// Blue header with a title, an optional line under it and round buttons.
+PreferredSizeWidget logisticsAppBar({required String title, String? subtitle, List<Widget> actions = const [], bool flat = false}) =>
     tabAppBar(
       title: title,
       subtitle: subtitle,
+      flat: flat,
       actions: [
-        ...actions,
+        for (final a in actions) ...[a, const SizedBox(width: 6)],
         NotificationBellButton(service: NotificationService.mover, palette: NotificationPalette.logistics),
       ],
     );
 
-/// Round light-blue icon button for the logistics headers.
-class LogisticsHeaderButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onPressed;
-
-  const LogisticsHeaderButton({super.key, required this.icon, required this.tooltip, required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Tooltip(
-        message: tooltip,
-        child: Material(
-          color: AppColors.pale(LogisticsColors.light),
-          shape: const CircleBorder(side: BorderSide(color: LogisticsColors.border)),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onPressed,
-            // 48 px: the size a thumb hits easily.
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: Icon(icon, size: 22, color: onPressed == null ? Colors.grey : LogisticsColors.dark),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+/// A round button of the logistics headers.
+typedef LogisticsHeaderButton = HeaderButton;
 
 /// A grey line with an icon in front.
 class IconLine extends StatelessWidget {
@@ -137,7 +108,7 @@ class IconLine extends StatelessWidget {
               text,
               style: TextStyle(
                 fontSize: 13,
-                color: muted ? Colors.grey.shade500 : AppColors.text,
+                color: muted ? AppColors.textMuted : AppColors.text,
                 fontStyle: muted ? FontStyle.italic : FontStyle.normal,
               ),
             ),
@@ -171,7 +142,7 @@ class EmptyState extends StatelessWidget {
           const SizedBox(height: 14),
           TrText(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
-          TrText(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 13.5)),
+          TrText(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted, fontSize: 13.5)),
           if (action != null) ...[const SizedBox(height: 14), action!],
         ],
       ),
@@ -370,7 +341,6 @@ class LogisticsChatScreen extends StatelessWidget {
           Expanded(
             child: ChatParticipantTitle(
               participant: conversation.participant,
-              linkColor: LogisticsColors.dark,
               onViewProfile: () => _showProfile(context, conversation.participant),
             ),
           ),

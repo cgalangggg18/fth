@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../localization/app_phrases.dart';
+import '../theme/app_theme.dart';
 
 /// The order number, highlighted in the role's colour so it is the first
 /// thing seen on an order. The same size as the [OrderStatusTag] across from
@@ -14,7 +15,7 @@ class OrderNumberBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      _OrderPill(label: label, color: Colors.white, background: color, weight: FontWeight.w900);
+      _OrderPill(label: label, color: RoleTone.forAccent(color).onButton, background: color, weight: FontWeight.w900);
 }
 
 /// The status of an order, delivery or trip ("Completed"), pale so the order

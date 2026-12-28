@@ -54,7 +54,7 @@ void main() {
       expect(FarmerOrderModel.fromJson(_order('proposed')).needsAnswer, isTrue);
     });
 
-    test('withdrawing late gives a Strike from the server\'s time on', () {
+    test('withdrawing late gives a Violation from the server\'s time on', () {
       final o = BuyerOrder.fromJson(_order('accepted', actions: [
         _action('withdraw', kind: 'free_until', at: '2026-12-20T16:00:00Z'),
       ]));
@@ -106,7 +106,7 @@ void main() {
     expect(OrderHistoryStep.withMover(steps, 'Juan Haulers')[1].status, 'chosen');
   });
 
-  test('a Strike with its next step and review', () {
+  test('a Violation with its next step and review', () {
     final standing = BuyerStanding.fromJson({
       'count': 1,
       'strikes': [

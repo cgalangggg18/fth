@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 import '../../localization/app_phrases.dart';
 import '../../widgets/signup_style.dart';
 import 'package:flutter/services.dart';
@@ -47,7 +48,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
   String? _selectedProvinceCode;
   String? _selectedMunicipalityCode;
 
-  final Color _primaryColor = const Color(0xFF4CAF50);
+  final Color _primaryColor = const Color(0xFF2E7D32);
 
   @override
   void initState() {
@@ -322,7 +323,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _primaryColor,
                   minimumSize: const Size(double.infinity, 56),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 child: Text(l10n.translate('continue'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
               ),
@@ -330,7 +331,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
               Center(
                 child: TextButton(
                   onPressed: () => Navigator.maybePop(context),
-                  child: Text(l10n.translate('cancel'), style: const TextStyle(color: Colors.grey)),
+                  child: Text(l10n.translate('cancel'), style: const TextStyle(color: AppColors.grey)),
                 ),
               ),
             ],
@@ -436,7 +437,7 @@ class _FarmDetailsScreenState extends State<FarmDetailsScreen> {
                     );
                   }
                 : null,
-            decoration: SignUpStyle.decoration(accent: _primaryColor, hint: hint, suffix: const Icon(Icons.keyboard_arrow_down, color: Colors.grey), enabled: enabled),
+            decoration: SignUpStyle.decoration(accent: _primaryColor, hint: hint, suffix: const Icon(Icons.keyboard_arrow_down, color: AppColors.grey), enabled: enabled),
             validator: (value) => value == null || value.isEmpty ? AppLocalizations.of(context)!.translate('required') : null,
           ),
         ],

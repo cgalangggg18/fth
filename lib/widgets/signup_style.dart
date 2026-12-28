@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'app_header.dart';
 import 'package:flutter/services.dart';
 import 'package:farmm/theme/app_theme.dart';
 import '../localization/app_phrases.dart';
@@ -9,11 +10,11 @@ import '../localization/app_phrases.dart';
 class SignUpStyle {
   SignUpStyle._();
 
-  static const double radius = 12;
+  static const double radius = 14;
 
-  static TextStyle get labelStyle => TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppColors.text);
+  static TextStyle get labelStyle => TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.text);
 
-  static OutlineInputBorder _border(Color color, [double width = 1]) =>
+  static OutlineInputBorder _border(Color color, [double width = 1.5]) =>
       OutlineInputBorder(borderRadius: BorderRadius.circular(radius), borderSide: BorderSide(color: color, width: width));
 
   /// The box itself. [hint] is shown inside while it is empty.
@@ -25,18 +26,18 @@ class SignUpStyle {
   }) =>
       InputDecoration(
         hintText: hint,
-        hintStyle: TextStyle(color: Colors.grey.shade500),
+        hintStyle: TextStyle(color: AppColors.textMuted),
         suffixIcon: suffix,
         counterText: '',
         filled: true,
-        fillColor: enabled ? AppColors.surface : AppColors.pale(Colors.grey.shade100),
+        fillColor: enabled ? AppColors.surface : AppColors.soft,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        border: _border(Colors.grey.shade300),
-        enabledBorder: _border(Colors.grey.shade300),
-        disabledBorder: _border(Colors.grey.shade200),
-        focusedBorder: _border(accent, 1.6),
+        border: _border(AppColors.edge),
+        enabledBorder: _border(AppColors.edge),
+        disabledBorder: _border(AppColors.line),
+        focusedBorder: _border(accent, 2),
         errorBorder: _border(Colors.red.shade400),
-        focusedErrorBorder: _border(Colors.red.shade600, 1.6),
+        focusedErrorBorder: _border(Colors.red.shade600, 2),
         errorMaxLines: 3,
       );
 
@@ -73,7 +74,7 @@ class SignUpStyle {
   /// The main button at the bottom of each step.
   static ButtonStyle button(Color accent) => ElevatedButton.styleFrom(
         backgroundColor: accent,
-        foregroundColor: Colors.white,
+        foregroundColor: RoleTone.forAccent(accent).onButton,
         minimumSize: const Size(double.infinity, 56),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
         textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -118,31 +119,34 @@ PreferredSizeWidget signUpAppBar(
   List<Widget> extraActions = const [],
   bool showBack = true,
 }) {
+  final tone = RoleTone.forAccent(accent);
   return AppBar(
-    backgroundColor: AppColors.surface,
+    backgroundColor: tone.head,
+    foregroundColor: tone.onHead,
     surfaceTintColor: Colors.transparent,
+    systemOverlayStyle: headerOverlay(tone),
     elevation: 0,
+    scrolledUnderElevation: 0,
     automaticallyImplyLeading: false,
-    leading: showBack
-        ? IconButton(
-            icon: const Icon(Icons.arrow_back_ios, color: Colors.grey, size: 20),
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: onBack ?? () => Navigator.maybePop(context),
-          )
-        : null,
-    titleSpacing: showBack ? 0 : 20,
+    shape: headerShape,
+    toolbarHeight: 72,
+    leadingWidth: 68,
+    leading: showBack ? BackButton(onPressed: onBack ?? () => Navigator.maybePop(context)) : null,
+    titleSpacing: showBack ? 4 : 20,
     title: TrText(
       step != null && total != null ? 'Step {step} of {total} · {role} sign-up' : '{text} · {role} sign-up',
       values: {'step': step, 'total': total, 'role': context.tr(role), 'text': context.tr(stepText ?? '')},
-      style: TextStyle(color: accent, fontSize: 14, fontWeight: FontWeight.bold),
+      maxLines: 2,
+      style: TextStyle(color: tone.onHead, fontSize: 16, fontWeight: FontWeight.bold),
     ),
     actions: [
       ...extraActions,
       if (onHelp != null)
         TextButton(
           onPressed: onHelp,
-          child: TrText('Help', style: TextStyle(color: accent, fontWeight: FontWeight.bold)),
+          child: TrText('Help', style: TextStyle(color: tone.onHead, fontWeight: FontWeight.bold)),
         ),
+      const SizedBox(width: 8),
     ],
   );
 }
@@ -166,11 +170,11 @@ class SignUpStepBar extends StatelessWidget {
             for (int i = 1; i <= total; i++)
               Expanded(
                 child: Container(
-                  height: 4,
+                  height: 6,
                   margin: EdgeInsets.only(right: i == total ? 0 : 4),
                   decoration: BoxDecoration(
-                    color: i <= step ? accent : Colors.grey.shade300,
-                    borderRadius: BorderRadius.circular(2),
+                    color: i <= step ? accent : AppColors.edge,
+                    borderRadius: BorderRadius.circular(3),
                   ),
                 ),
               ),

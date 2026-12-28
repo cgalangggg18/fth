@@ -154,13 +154,13 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _comparisonRow('Current price', '${formatPeso(oldPrice)} / kg', Colors.grey.shade700),
+            _comparisonRow('Current price', '${formatPeso(oldPrice)} / kg', AppColors.textMuted),
             const SizedBox(height: 8),
             _comparisonRow('New price', '${formatPeso(newPrice)} / kg', kSheetGreenDark),
             const SizedBox(height: 12),
             TrText(
               'This changes the price buyers see on this listing.',
-              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
           ],
         ),
@@ -404,13 +404,13 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
   Widget _warning(String text, {Map<String, Object?>? values}) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.info_outline, size: 16, color: Color(0xFFE65100)),
+          const Icon(Icons.info_outline, size: 16, color: Color(0xFFA33B00)),
           const SizedBox(width: 6),
           Expanded(
             child: TrText(
               text,
               values: values,
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFA33B00)),
             ),
           ),
         ],
@@ -468,7 +468,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
                   backgroundColor: kSheetGreen,
                   foregroundColor: Colors.white,
                   minimumSize: const Size.fromHeight(46),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 icon: _applyingPrice ? const ButtonSpinner() : const Icon(Icons.price_check),
                 label: TrText(
@@ -497,8 +497,8 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TrText(label, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700))),
-                if (hint != null) TrText(hint, style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                TrText(label, style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                if (hint != null) TrText(hint, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               ],
             ),
           ),
@@ -524,7 +524,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
           price <= 0
               ? 'Set a price above ₱0 to estimate profit.'
               : 'Set the expected harvest in the Calendar tab (or add stock) to estimate profit.',
-          style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade700)),
+          style: TextStyle(fontSize: 13, color: AppColors.textMuted),
         ),
       );
     }
@@ -571,7 +571,7 @@ class _ListingPricingSectionState extends State<ListingPricingSection> {
                     'and counts only the expenses recorded here.'
                 : 'Estimate only: expected harvest is not set, so this uses your available stock at your '
                     'current price and counts only the expenses recorded here.',
-            style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ],
       ),
@@ -768,7 +768,7 @@ class _MarkupDialogState extends State<_MarkupDialog> {
           children: [
             TrText(
               'Profit you add on top of your cost per kg when the suggested price is worked out.',
-              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700)),
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -780,7 +780,7 @@ class _MarkupDialogState extends State<_MarkupDialog> {
                 prefixText: '₱ ',
                 suffixText: '/ kg',
                 errorText: _fieldError,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
               ),
               onSubmitted: (_) => _saving ? null : _save(),
             ),
@@ -871,7 +871,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
       initialDate: initial,
       firstDate: first,
       lastDate: last,
-      helpText: 'EXPENSE DATE',
+      helpText: 'Expense date',
     );
     if (picked != null && mounted) setState(() => _date = picked);
   }
@@ -953,7 +953,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TrText(
-                  _isEdit ? 'EDIT EXPENSE' : 'ADD EXPENSE',
+                  _isEdit ? 'Edit expense' : 'Add expense',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kSheetGreenDark),
                 ),
                 const SizedBox(height: 12),
@@ -987,7 +987,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                   decoration: InputDecoration(
                     labelText: 'What was it for?',
                     hintText: 'e.g. Seeds, or "Hired tractor"',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -1005,17 +1005,17 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                   decoration: InputDecoration(
                     labelText: 'Amount',
                     prefixText: '₱ ',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
                 const SizedBox(height: 12),
                 InkWell(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   onTap: _saving ? null : _pickDate,
                   child: InputDecorator(
                     decoration: InputDecoration(
                       labelText: 'Date (optional)',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                       suffixIcon: (_date != null && _canClearDate)
                           ? IconButton(
                               tooltip: 'Clear date',
@@ -1026,7 +1026,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                     ),
                     child: TrText(
                       _date == null ? 'Not set' : formatSheetDate(_date!),
-                      style: TextStyle(color: _date == null ? Colors.grey.shade500 : AppColors.text),
+                      style: TextStyle(color: _date == null ? AppColors.textMuted : AppColors.text),
                     ),
                   ),
                 ),
@@ -1043,7 +1043,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: kSheetGreen,
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                     child: _saving
                         ? const ButtonSpinner()

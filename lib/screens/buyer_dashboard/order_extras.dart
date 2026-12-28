@@ -24,9 +24,9 @@ class RateOrderButton extends StatelessWidget {
     return OutlinedButton.icon(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, 48),
-        foregroundColor: BuyerColors.orange,
+        foregroundColor: BuyerColors.dark,
         side: const BorderSide(color: BuyerColors.orange),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       onPressed: () => openRateOrder(context, orderId),
       icon: const Icon(Icons.star_border),
@@ -71,8 +71,8 @@ class _OrderSummaryButtonState extends State<OrderSummaryButton> {
       onPressed: _busy ? null : _open,
       icon: _busy
           ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-          : const Icon(Icons.receipt_long_outlined, color: BuyerColors.orange),
-      label: const TrText('View / Download order summary', style: TextStyle(color: BuyerColors.orange)),
+          : const Icon(Icons.receipt_long_outlined, color: BuyerColors.dark),
+      label: const TrText('View / Download order summary', style: TextStyle(color: BuyerColors.dark)),
     );
   }
 }

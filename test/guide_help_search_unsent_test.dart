@@ -139,7 +139,7 @@ void main() {
       expect(find.text('How do I pay?'), findsOneWidget);
       await tester.tap(find.text('How do I pay?'));
       await tester.pumpAndSettle();
-      expect(find.text('Pay within 24 hours of arrival to avoid a Strike.'), findsOneWidget);
+      expect(find.text('Pay within 24 hours of arrival to avoid a Violation.'), findsOneWidget);
 
       await tester.tap(find.text('Show the first-time guide again'));
       await tester.pumpAndSettle();

@@ -104,7 +104,7 @@ class _MonthlySpendCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(colors: [BuyerColors.orange, Color(0xFFFFA726)]),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,25 +114,25 @@ class _MonthlySpendCard extends StatelessWidget {
               IconButton(
                 tooltip: 'Previous month',
                 onPressed: onPrevious,
-                icon: const Icon(Icons.chevron_left, color: Colors.white),
+                icon: const Icon(Icons.chevron_left, color: BuyerColors.onOrange),
               ),
               Expanded(
                 child: TrText(
                   'Monthly Spend • ${DateFormat('MMMM yyyy').format(month)}',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                  style: const TextStyle(color: BuyerColors.onOrange, fontWeight: FontWeight.bold),
                 ),
               ),
               IconButton(
                 tooltip: 'Next month',
                 onPressed: onNext,
-                icon: Icon(Icons.chevron_right, color: onNext == null ? Colors.white38 : Colors.white),
+                icon: Icon(Icons.chevron_right, color: onNext == null ? Colors.black26 : BuyerColors.onOrange),
               ),
             ],
           ),
           const SizedBox(height: 8),
           if (orders.isLoading && !orders.hasLoaded)
-            const LinearProgressIndicator(color: Colors.white, backgroundColor: Colors.white24)
+            const LinearProgressIndicator(color: BuyerColors.onOrange, backgroundColor: Colors.black12)
           else ...[
             Row(
               children: [
@@ -142,30 +142,30 @@ class _MonthlySpendCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            const TrText('Top crops', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+            const TrText('Top crops', style: TextStyle(color: BuyerColors.onOrange, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
             if (top.isEmpty)
-              const TrText('No orders this month.', style: TextStyle(color: Colors.white70))
+              const TrText('No orders this month.', style: TextStyle(color: BuyerColors.onOrange))
             else
               for (final e in top.take(3))
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Row(
                     children: [
-                      Expanded(child: Text(context.cropName(e.key), style: const TextStyle(color: Colors.white))),
-                      TrText(BuyerFormat.kg(e.value), style: const TextStyle(color: Colors.white)),
+                      Expanded(child: Text(context.cropName(e.key), style: const TextStyle(color: BuyerColors.onOrange))),
+                      TrText(BuyerFormat.kg(e.value), style: const TextStyle(color: BuyerColors.onOrange)),
                     ],
                   ),
                 ),
             if (orders.error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: TrText(orders.error!, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                child: TrText(orders.error!, style: const TextStyle(color: BuyerColors.onOrange, fontSize: 12)),
               ),
             const SizedBox(height: 6),
             const TrText(
               'Cancelled orders are not counted. Amounts are at the order prices; delivery fees are separate.',
-              style: TextStyle(color: Colors.white70, fontSize: 11.5),
+              style: TextStyle(color: BuyerColors.onOrange, fontSize: 11.5),
             ),
           ],
         ],
@@ -179,9 +179,9 @@ class _MonthlySpendCard extends StatelessWidget {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: TrText(value, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+            child: TrText(value, style: const TextStyle(color: BuyerColors.onOrange, fontSize: 16, fontWeight: FontWeight.bold)),
           ),
-          TrText(label, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+          TrText(label, style: const TextStyle(color: BuyerColors.onOrange, fontSize: 11.5)),
         ],
       );
 }
@@ -227,7 +227,7 @@ class _WatchlistCard extends StatelessWidget {
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const TrText('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const TrText('Watch', style: TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold)),
+            child: const TrText('Watch', style: TextStyle(color: BuyerColors.dark, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -244,13 +244,13 @@ class _WatchlistCard extends StatelessWidget {
         final names = CropWatchlist.instance.names;
         return Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.notifications_active_outlined, color: BuyerColors.orange),
+                  const Icon(Icons.notifications_active_outlined, color: BuyerColors.dark),
                   const SizedBox(width: 8),
                   const Expanded(
                     child: TrText('Harvest watchlist', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
@@ -258,7 +258,7 @@ class _WatchlistCard extends StatelessWidget {
                   IconButton(
                     tooltip: 'Watch a crop',
                     onPressed: () => _add(context),
-                    icon: const Icon(Icons.add_circle_outline, color: BuyerColors.orange),
+                    icon: const Icon(Icons.add_circle_outline, color: BuyerColors.dark),
                   ),
                 ],
               ),
@@ -273,7 +273,7 @@ class _WatchlistCard extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               if (names.isEmpty)
-                TrText('No watched crops yet.', style: TextStyle(color: AppColors.ink(Colors.grey.shade700)))
+                TrText('No watched crops yet.', style: TextStyle(color: AppColors.textMuted))
               else
                 Wrap(
                   spacing: 6,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../screens/photo_credits_screen.dart';
 import 'package:farmm/theme/app_theme.dart';
 import '../localization/app_phrases.dart';
 import 'first_time_guide.dart';
@@ -85,7 +86,7 @@ const Map<String, HelpTopic> helpTopics = {
       'Tick the deliveries waiting for a trip, tap "Plan a trip", choose a driver and a vehicle and, if you like, an arrival time.',
       'At the farm, tap "Picked up at the farm". At the buyer, tap "Arrived at the buyer" and take a photo; the buyer then pays in the app.',
       'New trips move by themselves: In transit after the first pickup, Completed when every delivery has arrived.',
-      'You can give a delivery back for free until the day before its pickup date. Later than that adds a Strike to your company.',
+      'You can give a delivery back for free until the day before its pickup date. Later than that adds a Violation to your company.',
       'Vehicles: add your trucks with their maximum load in kg, and your drivers. Every trip needs a driver.',
       'Use the Farmer and Buyer buttons on a delivery to chat about pickup or drop-off.',
       'Pull the screen down to load the newest information.',
@@ -97,7 +98,7 @@ const Map<String, HelpTopic> helpTopics = {
       'FTH connects farmers, bulk buyers and logistics companies.',
       'The app needs an internet connection. The first screen can take up to one minute to load.',
       'If something does not load, check your internet, then go back and try again.',
-      'You can change the language and the text size in Settings & Accessibility.',
+      'You can change the language and the text size in Profile.',
     ],
   ),
 };
@@ -142,7 +143,7 @@ class _HelpSheet extends StatelessWidget {
   // Same colours as the rest of the app: farmer green or buyer orange.
   Color get _dark => forLogistics
       ? const Color(0xFF0277BD)
-      : (forBuyer ? const Color(0xFFF57C00) : const Color(0xFF2E7D32));
+      : (forBuyer ? const Color(0xFF8A3400) : const Color(0xFF2E7D32));
   Color get _lightBg => forLogistics
       ? const Color(0xFFE1F5FE)
       : (forBuyer ? const Color(0xFFFFF5E6) : const Color(0xFFE8F5E9));
@@ -203,7 +204,7 @@ class _HelpSheet extends StatelessWidget {
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: AppColors.pale(_lightBg),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                       child: TrText(
                         helpContactLine,
@@ -222,7 +223,7 @@ class _HelpSheet extends StatelessWidget {
                   backgroundColor: _dark,
                   foregroundColor: Colors.white,
                   minimumSize: const Size.fromHeight(52),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 onPressed: () => Navigator.pop(context),
                 child: const TrText('OK, got it', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
@@ -327,12 +328,12 @@ const Map<GuideRole, List<HelpTopic>> helpQuestions = {
     HelpTopic(title: 'How do I pay?', steps: [
       'When your order arrives, the driver takes a photo. You can see it on the order.',
       'Tap Pay on the order and pay with GCash.',
-      'Pay within 24 hours of arrival to avoid a Strike.',
+      'Pay within 24 hours of arrival to avoid a Violation.',
     ]),
-    HelpTopic(title: 'What is a Strike?', steps: [
-      'A Strike is a mark on your account, for example for paying more than 24 hours after arrival.',
-      'Farmers can see your Strikes and finished orders when they answer your order.',
-      'You can see your Strikes in Profile.',
+    HelpTopic(title: 'What is a Violation?', steps: [
+      'A Violation is a mark on your account, for example for paying more than 24 hours after arrival.',
+      'Farmers can see your Violations and finished orders when they answer your order.',
+      'You can see your Violations in Profile.',
     ]),
     HelpTopic(title: 'Something is wrong with my order', steps: [
       'Open the order and tap "Report a problem". Say what is wrong.',
@@ -360,7 +361,7 @@ const Map<GuideRole, List<HelpTopic>> helpQuestions = {
     ]),
     HelpTopic(title: 'Can I give a delivery back?', steps: [
       'Yes, for free until the day before its pickup date.',
-      'Later than that adds a Strike to your company.',
+      'Later than that adds a Violation to your company.',
     ]),
     HelpTopic(title: 'When does my company get paid?', steps: [
       'After the buyer pays, your company\'s share shows in Profile, under Payouts.',
@@ -421,13 +422,13 @@ class HelpCenterScreen extends StatelessWidget {
               minimumSize: const Size.fromHeight(52),
               side: BorderSide(color: colors.dark),
               backgroundColor: AppColors.surface,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
           ),
           const SizedBox(height: 20),
           TrText(
-            'HOW DO I…?',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: colors.dark, letterSpacing: 0.8),
+            'How do I…?',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.text),
           ),
           const SizedBox(height: 8),
           for (final q in questions)
@@ -482,11 +483,20 @@ class HelpCenterScreen extends StatelessWidget {
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: colors.light, borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: colors.light, borderRadius: BorderRadius.circular(14)),
             child: TrText(
               helpContactLine,
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.text),
             ),
+          ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const PhotoCreditsScreen()),
+            ),
+            icon: const Icon(Icons.photo_library_outlined, size: 19),
+            label: const TrText('Photo credits'),
           ),
         ],
       ),

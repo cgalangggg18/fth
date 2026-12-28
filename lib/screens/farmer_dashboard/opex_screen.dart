@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/crop_photos.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import '../../models/crop_opex.dart';
@@ -11,7 +12,7 @@ import 'add_expenses_sheet.dart';
 import '../../localization/app_phrases.dart';
 import '../../widgets/app_header.dart';
 
-const Color _primaryGreen = Color(0xFF4CAF50);
+const Color _primaryGreen = Color(0xFF2E7D32);
 const Color _darkGreen = Color(0xFF2E7D32);
 const Color _lightGreenBg = Color(0xFFE8F5E9);
 
@@ -22,18 +23,8 @@ final DateFormat _dateFormat = DateFormat('MMM d, yyyy');
 String _kg(double value) => '${_kgNumber.format(value)} kg';
 String _crops(int n) => n == 1 ? '1 crop' : '$n crops';
 
-const TextStyle _sectionLabel = TextStyle(
-  fontSize: 12,
-  fontWeight: FontWeight.bold,
-  color: _darkGreen,
-  letterSpacing: 0.8,
-);
-const TextStyle _metricLabel = TextStyle(
-  fontSize: 12,
-  fontWeight: FontWeight.bold,
-  color: Colors.grey,
-  letterSpacing: 0.8,
-);
+const TextStyle _sectionLabel = TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF1C2A1E));
+const TextStyle _metricLabel = TextStyle(fontSize: 13, color: AppColors.grey);
 
 /// Farmer expenses per crop listing, with a profit estimate. All figures come
 /// from `/api/farmers/listings/<id>/expenses|pricing|calendar/`.
@@ -137,7 +128,7 @@ class _OpexScreenState extends State<OpexScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const TrText('Delete this expense?', style: TextStyle(fontWeight: FontWeight.bold)),
         content: Text(
           context.trf('"{tag}" ({amount}) will be removed from {crop}. This can\'t be undone.', {
@@ -149,13 +140,13 @@ class _OpexScreenState extends State<OpexScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const TrText('Cancel', style: TextStyle(color: Colors.grey)),
+            child: const TrText('Cancel', style: TextStyle(color: AppColors.grey)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.redAccent,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const TrText('Delete', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -272,7 +263,7 @@ class _OpexScreenState extends State<OpexScreen> {
               const TrText(
                 'Publish a crop for this farm, or look at all your farms.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey),
+                style: TextStyle(color: AppColors.grey),
               ),
               const SizedBox(height: 16),
               OutlinedButton(
@@ -298,9 +289,9 @@ class _OpexScreenState extends State<OpexScreen> {
         Row(
           children: [
             // Expanded: with a large Font Size the title wraps instead of overflowing.
-            const Expanded(child: TrText('EXPENSES BY CROP', style: _sectionLabel)),
+            const Expanded(child: TrText('Expenses by crop', style: _sectionLabel)),
             const SizedBox(width: 8),
-            TrText(_crops(visible.length), style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            TrText(_crops(visible.length), style: const TextStyle(fontSize: 12, color: AppColors.grey)),
           ],
         ),
         const SizedBox(height: 10),
@@ -313,7 +304,7 @@ class _OpexScreenState extends State<OpexScreen> {
                 'Totals cover the first {limit} crop listings loaded. Listings beyond that are not included.',
                 {'limit': OpexService.listingsLimit},
               ),
-              style: const TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic),
+              style: const TextStyle(fontSize: 12, color: AppColors.grey, fontStyle: FontStyle.italic),
             ),
           ),
       ]);
@@ -335,7 +326,7 @@ class _OpexScreenState extends State<OpexScreen> {
       padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
       decoration: BoxDecoration(
         color: AppColors.pale(Colors.red.shade50),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.red.shade100),
       ),
       child: Row(
@@ -367,7 +358,7 @@ class _OpexScreenState extends State<OpexScreen> {
           selected: selected,
           onSelected: (_) => setState(() => _farmFilter = farmId),
           selectedColor: _lightGreenBg,
-          side: BorderSide(color: selected ? _primaryGreen : Colors.grey.shade300),
+          side: BorderSide(color: selected ? _primaryGreen : AppColors.edge),
           labelStyle: TextStyle(
             color: selected ? _darkGreen : AppColors.text,
             fontWeight: selected ? FontWeight.bold : FontWeight.normal,
@@ -407,7 +398,7 @@ class _OpexScreenState extends State<OpexScreen> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: _primaryGreen.withValues(alpha: 0.3), width: 1.5),
         boxShadow: [
           BoxShadow(color: _primaryGreen.withValues(alpha: 0.08), blurRadius: 10, offset: const Offset(0, 4)),
@@ -427,7 +418,7 @@ class _OpexScreenState extends State<OpexScreen> {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    TrText('PROFIT ESTIMATE', style: _sectionLabel),
+                    TrText('Profit estimate', style: _sectionLabel),
                     _Tag(label: 'Estimate', color: _darkGreen, background: _lightGreenBg),
                   ],
                 ),
@@ -437,7 +428,7 @@ class _OpexScreenState extends State<OpexScreen> {
                 child: TrText(
                   _farmFilter == null ? 'All farms' : _farmLabel(_farmFilter!),
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  style: const TextStyle(fontSize: 12, color: AppColors.grey),
                 ),
               ),
             ],
@@ -447,7 +438,7 @@ class _OpexScreenState extends State<OpexScreen> {
             children: [
               Expanded(
                 child: _Metric(
-                  label: 'TOTAL EXPENSES',
+                  label: 'Total expenses',
                   value: ready && !noExpensesLoaded ? _peso.format(s.totalExpenses) : '—',
                   color: Colors.red.shade600,
                 ),
@@ -456,11 +447,11 @@ class _OpexScreenState extends State<OpexScreen> {
                 height: 36,
                 width: 1,
                 margin: const EdgeInsets.symmetric(horizontal: 12),
-                color: Colors.grey.shade200,
+                color: AppColors.line,
               ),
               Expanded(
                 child: _Metric(
-                  label: 'EXPECTED REVENUE',
+                  label: 'Expected revenue',
                   value: ready ? _peso.format(s.expectedRevenue) : '—',
                   color: Colors.blue.shade700,
                   alignEnd: true,
@@ -473,14 +464,14 @@ class _OpexScreenState extends State<OpexScreen> {
             children: [
               Expanded(
                 child: _Metric(
-                  label: 'ESTIMATED PROFIT',
+                  label: 'Estimated profit',
                   value: complete ? _peso.format(profit) : '—',
-                  color: !complete ? Colors.grey : (profit >= 0 ? _darkGreen : Colors.red),
+                  color: !complete ? AppColors.grey : (profit >= 0 ? _darkGreen : Colors.red),
                   large: true,
                 ),
               ),
               _Metric(
-                label: 'MARGIN',
+                label: 'Margin',
                 value: complete && margin != null ? '${margin.toStringAsFixed(1)}%' : '—',
                 color: complete && margin != null && margin < 0 ? Colors.red : AppColors.text,
                 alignEnd: true,
@@ -499,7 +490,7 @@ class _OpexScreenState extends State<OpexScreen> {
             const SizedBox(height: 6),
             Text(
               context.trf('Loading expenses for crop {done} of {total}…', {'done': done, 'total': s.listingCount}),
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
+              style: const TextStyle(fontSize: 12, color: AppColors.grey),
             ),
           ] else
             ..._summaryNotes(s),
@@ -555,13 +546,13 @@ class _OpexScreenState extends State<OpexScreen> {
               Icon(
                 isWarning ? Icons.warning_amber_rounded : Icons.info_outline,
                 size: 14,
-                color: isWarning ? Colors.orange.shade800 : Colors.grey,
+                color: isWarning ? Colors.orange.shade800 : AppColors.grey,
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: TrText(
                   text,
-                  style: TextStyle(fontSize: 12, color: isWarning ? Colors.orange.shade900 : AppColors.ink(Colors.grey.shade700)),
+                  style: TextStyle(fontSize: 12, color: isWarning ? Colors.orange.shade900 : AppColors.textMuted),
                 ),
               ),
             ],
@@ -580,20 +571,20 @@ class _OpexScreenState extends State<OpexScreen> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const TrText('WHERE THE MONEY GOES', style: _sectionLabel),
+          const TrText('Where the money goes', style: _sectionLabel),
           const SizedBox(height: 2),
           TrText(
             tags.isEmpty
                 ? 'Spending by tag'
                 : 'Spending by tag across {crops}',
             values: {'crops': _crops(s.expensesCountedCount)},
-            style: const TextStyle(fontSize: 12, color: Colors.grey),
+            style: const TextStyle(fontSize: 12, color: AppColors.grey),
           ),
           const SizedBox(height: 12),
           if (tags.isEmpty)
@@ -601,7 +592,7 @@ class _OpexScreenState extends State<OpexScreen> {
               s.isLoading
                   ? 'Loading expenses…'
                   : (s.expensesCountedCount == 0 ? 'Expenses couldn\'t be loaded.' : 'No expenses logged yet.'),
-              style: const TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic),
+              style: const TextStyle(fontSize: 12, color: AppColors.grey, fontStyle: FontStyle.italic),
             )
           else
             for (final tag in tags) _TagBar(total: tag),
@@ -628,25 +619,24 @@ class _OpexScreenState extends State<OpexScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: e.hasError ? Colors.red.shade100 : Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: e.hasError ? Colors.red.shade100 : AppColors.line),
       ),
       child: Column(
         children: [
           ExpansionTile(
             key: PageStorageKey<String>('opex-listing-${e.listingId}'),
             initiallyExpanded: expandByDefault,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            collapsedShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            collapsedShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             iconColor: _darkGreen,
             childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             expandedCrossAxisAlignment: CrossAxisAlignment.start,
-            leading: Container(
-              width: 40,
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: e.listing.cropIcon.color.withValues(alpha: 0.12), shape: BoxShape.circle),
-              child: TrText(e.listing.cropEmoji, style: const TextStyle(fontSize: 20)),
+            leading: CropPicture(
+              url: e.listing.imageUrl,
+              names: [e.listing.cropTypeName, e.listing.cropName, e.listing.title],
+              size: 48,
+              radius: 14,
             ),
             title: Row(
               children: [
@@ -659,7 +649,7 @@ class _OpexScreenState extends State<OpexScreen> {
                 ),
                 if (!e.listing.isActive) ...[
                   const SizedBox(width: 6),
-                  _Tag(label: 'Hidden', color: Colors.grey.shade700, background: Colors.grey.shade200),
+                  _Tag(label: 'Hidden', color: AppColors.textMuted, background: AppColors.line),
                 ],
               ],
             ),
@@ -668,7 +658,7 @@ class _OpexScreenState extends State<OpexScreen> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: total == null ? Colors.grey : _darkGreen,
+                color: total == null ? AppColors.grey : _darkGreen,
               ),
             ),
             children: [
@@ -678,7 +668,7 @@ class _OpexScreenState extends State<OpexScreen> {
               const SizedBox(height: 12),
               ..._buildListingFigures(e),
               const SizedBox(height: 14),
-              const TrText('EXPENSE LINES', style: _metricLabel),
+              const TrText('Expense lines', style: _metricLabel),
               const SizedBox(height: 4),
               ..._buildExpenseLines(e),
               const SizedBox(height: 8),
@@ -693,7 +683,7 @@ class _OpexScreenState extends State<OpexScreen> {
                   ),
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: _primaryGreen),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
               ),
@@ -762,31 +752,31 @@ class _OpexScreenState extends State<OpexScreen> {
         children: [
           Expanded(
             child: _Figure(
-              label: 'EXPECTED REVENUE',
+              label: 'Expected revenue',
               value: revenue != null
                   ? _peso.format(revenue)
                   : (e.revenueBasis == RevenueBasis.unknown ? '—' : 'Not set'),
               caption: revenueCaption,
-              color: revenue != null ? Colors.blue.shade700 : Colors.grey,
+              color: revenue != null ? Colors.blue.shade700 : AppColors.grey,
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: _Figure(
-              label: 'EST. PROFIT',
+              label: 'Est. profit',
               value: profit != null ? _peso.format(profit) : '—',
               caption: profitCaption,
-              color: profit == null ? Colors.grey : (profit >= 0 ? _darkGreen : Colors.red),
+              color: profit == null ? AppColors.grey : (profit >= 0 ? _darkGreen : Colors.red),
             ),
           ),
         ],
       ),
       const SizedBox(height: 10),
       _Figure(
-        label: 'SUGGESTED PRICE',
+        label: 'Suggested price',
         value: suggestedValue,
         caption: suggestedCaption,
-        color: pricing?.suggestedPricePerKg != null ? AppColors.text : Colors.grey,
+        color: pricing?.suggestedPricePerKg != null ? AppColors.text : AppColors.grey,
       ),
     ];
   }
@@ -797,7 +787,7 @@ class _OpexScreenState extends State<OpexScreen> {
       return [
         TrText(
           e.isLoading ? 'Loading…' : 'Couldn\'t load this crop\'s expenses.',
-          style: const TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic),
+          style: const TextStyle(fontSize: 12, color: AppColors.grey, fontStyle: FontStyle.italic),
         ),
       ];
     }
@@ -805,7 +795,7 @@ class _OpexScreenState extends State<OpexScreen> {
       return const [
         TrText(
           'No expenses logged for this crop yet.',
-          style: TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic),
+          style: TextStyle(fontSize: 12, color: AppColors.grey, fontStyle: FontStyle.italic),
         ),
       ];
     }
@@ -836,7 +826,7 @@ class _OpexScreenState extends State<OpexScreen> {
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
-          const Icon(Icons.receipt_outlined, size: 18, color: Colors.grey),
+          const Icon(Icons.receipt_outlined, size: 18, color: AppColors.grey),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -845,7 +835,7 @@ class _OpexScreenState extends State<OpexScreen> {
                 TrText(tag, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 TrText(
                   date != null ? _dateFormat.format(date) : 'No date',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  style: const TextStyle(fontSize: 12, color: AppColors.grey),
                 ),
               ],
             ),
@@ -974,7 +964,7 @@ class _Figure extends StatelessWidget {
         const SizedBox(height: 2),
         TrText(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
         const SizedBox(height: 2),
-        TrText(caption, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+        TrText(caption, style: const TextStyle(fontSize: 12, color: AppColors.grey)),
       ],
     );
   }
@@ -1027,7 +1017,7 @@ class _TagBar extends StatelessWidget {
                 child: TrText(
                   '$percentText%',
                   textAlign: TextAlign.end,
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  style: const TextStyle(fontSize: 12, color: AppColors.grey),
                 ),
               ),
             ],
@@ -1068,7 +1058,7 @@ class _ScrollableLoading extends StatelessWidget {
         SizedBox(height: 160),
         Center(child: CircularProgressIndicator(color: _primaryGreen)),
         SizedBox(height: 16),
-        Center(child: TrText('Loading your crops and expenses…', style: TextStyle(color: Colors.grey))),
+        Center(child: TrText('Loading your crops and expenses…', style: TextStyle(color: AppColors.grey))),
       ],
     );
   }
@@ -1113,7 +1103,7 @@ class _ScrollableMessage extends StatelessWidget {
                     style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
-                  TrText(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)),
+                  TrText(message, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.grey)),
                   const SizedBox(height: 20),
                   ElevatedButton.icon(
                     onPressed: onAction,
@@ -1122,7 +1112,7 @@ class _ScrollableMessage extends StatelessWidget {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: _primaryGreen,
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                   ),
                 ],

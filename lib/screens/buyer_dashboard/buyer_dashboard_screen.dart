@@ -1,4 +1,5 @@
 import 'dart:async' show Timer;
+import '../../widgets/app_header.dart';
 import '../../widgets/map_pin_banner.dart';
 import '../../services/ratings_service.dart';
 import 'package:farmm/theme/app_theme.dart';
@@ -10,7 +11,7 @@ import 'package:provider/provider.dart';
 import 'package:farmm/services/crop_service.dart';
 import 'package:farmm/providers/cart_provider.dart';
 import 'package:farmm/utils/crop_status.dart';
-import 'package:farmm/utils/delivery_estimate.dart' show SeenListings, orderAwaitsPayment;
+import 'package:farmm/utils/delivery_estimate.dart' show noHarvestDateLabel, SeenListings, orderAwaitsPayment;
 import '../../services/auth_service.dart';
 import '../../services/buyer_saved_farmers.dart';
 import '../../services/buyer_saved_listings.dart';
@@ -73,6 +74,7 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
   @override
   void initState() {
     super.initState();
+    RoleTone.current = RoleTone.buyer;
     // Ratings Due: rate or skip first (opens the rating screen when due).
     RatingsDue.check(force: true);
     // Order updates in the phone's notification bar (asks once).
@@ -304,18 +306,6 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
       BuyerProfileTab(onOpenTab: (tab) => setState(() => _selectedIndex = tab)),
     ];
 
-    final navItems = <BottomNavigationBarItem>[
-      BottomNavigationBarItem(icon: const Icon(Icons.search), label: context.tr('Browse')),
-      BottomNavigationBarItem(icon: const Icon(Icons.groups_outlined), activeIcon: const Icon(Icons.groups), label: context.tr('Farmers')),
-      BottomNavigationBarItem(
-        icon: BuyerMessagesNavIcon(),
-        activeIcon: BuyerMessagesNavIcon(selected: true),
-        label: context.tr('Messages'),
-      ),
-      BottomNavigationBarItem(icon: const Icon(Icons.shopping_bag_outlined), activeIcon: const Icon(Icons.shopping_bag), label: context.tr('Orders')),
-      BottomNavigationBarItem(icon: const Icon(Icons.person_outline), activeIcon: const Icon(Icons.person), label: context.tr('Profile')),
-    ];
-
     // Back never closes the app by accident (see _onBackPressed).
     return PopScope(
       canPop: false,
@@ -343,18 +333,24 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
             ),
           ),
         ),
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: _selectedIndex,
-          onTap: (index) => setState(() => _selectedIndex = index),
-          backgroundColor: AppColors.surface,
-          selectedItemColor: BuyerColors.orange,
-          unselectedItemColor: Colors.grey.shade500,
-          selectedFontSize: 12,
-          unselectedFontSize: 12,
-          selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700),
-          showUnselectedLabels: true,
-          type: BottomNavigationBarType.fixed,
-          items: navItems,
+        bottomNavigationBar: ListenableBuilder(
+          listenable: BuyerMessagesController.instance,
+          builder: (context, _) => RoleNavBar(
+            index: _selectedIndex,
+            onSelected: (index) => setState(() => _selectedIndex = index),
+            items: [
+              const RoleNavItem(icon: Icons.search_rounded, activeIcon: Icons.search_rounded, label: 'Browse'),
+              const RoleNavItem(icon: Icons.groups_outlined, activeIcon: Icons.groups_rounded, label: 'Farmers'),
+              RoleNavItem(
+                icon: Icons.chat_bubble_outline_rounded,
+                activeIcon: Icons.chat_bubble_rounded,
+                label: 'Messages',
+                count: BuyerMessagesController.instance.unreadTotal,
+              ),
+              const RoleNavItem(icon: Icons.shopping_bag_outlined, activeIcon: Icons.shopping_bag_rounded, label: 'Orders'),
+              const RoleNavItem(icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
+            ],
+          ),
         ),
       ),
     );
@@ -369,22 +365,22 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
       ),
       actions: const [BuyerCartButton(), BuyerNotificationBell()],
       bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(60),
+        preferredSize: const Size.fromHeight(68),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
           child: TextField(
             controller: _searchController,
             onChanged: (value) => setState(() => _searchQuery = value),
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
               hintText: 'Search crops, farmers or locations...',
-              hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 14),
-              prefixIcon: const Icon(Icons.search, color: BuyerColors.orange),
+              hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 14),
+              prefixIcon: const Icon(Icons.search, color: BuyerColors.dark),
               suffixIcon: _searchQuery.isEmpty
                   ? null
                   : IconButton(
                       tooltip: 'Clear search',
-                      icon: Icon(Icons.close, color: AppColors.ink(Colors.grey.shade600), size: 20),
+                      icon: Icon(Icons.close, color: AppColors.textMuted, size: 20),
                       onPressed: () {
                         _searchController.clear();
                         setState(() => _searchQuery = '');
@@ -392,15 +388,19 @@ class _BuyerDashboardScreenState extends State<BuyerDashboardScreen> with Widget
                     ),
               isDense: true,
               filled: true,
-              fillColor: AppColors.pale(Colors.grey.shade100),
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              fillColor: Colors.white,
+              contentPadding: const EdgeInsets.symmetric(vertical: 15),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
                 borderSide: BorderSide.none,
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: BuyerColors.orange),
+                borderRadius: BorderRadius.circular(16),
+                borderSide: const BorderSide(color: BuyerColors.onOrange, width: 2),
               ),
             ),
           ),
@@ -492,7 +492,7 @@ class _BrowseCropsTabState extends State<BrowseCropsTab> {
             ? null
             : TextButton(
                 onPressed: () => setState(() => _filters = const BrowseFilters()),
-                child: const TrText('Reset filters', style: TextStyle(color: BuyerColors.orange)),
+                child: const TrText('Reset filters', style: TextStyle(color: BuyerColors.dark)),
               ),
       );
     }
@@ -557,7 +557,7 @@ class CropCard extends StatelessWidget {
     final stage = CropStatusResolver.readableStage(crop.growthStage);
     final harvestText = crop.hasHarvestDate
         ? 'Harvest ${BuyerFormat.date(crop.harvestDate)}'
-        : (stage.isNotEmpty ? 'Stage: $stage' : 'Harvest date not set');
+        : (stage.isNotEmpty ? 'Stage: $stage' : noHarvestDateLabel(crop));
     final unavailable = CartProvider.unavailableLabel(crop);
     final stockText = !crop.hasAvailableKg
         ? 'Stock not set'
@@ -625,7 +625,7 @@ class CropCard extends StatelessWidget {
                       crop.buyerDescription!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 12),
                     ),
                   const SizedBox(height: 4),
                   _InfoLine(
@@ -659,7 +659,7 @@ class CropCard extends StatelessWidget {
                           child: TrText(
                             BuyerFormat.pricePerKg(crop.price),
                             maxLines: 1,
-                            style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.w900, fontSize: 15),
+                            style: const TextStyle(color: BuyerColors.dark, fontWeight: FontWeight.w900, fontSize: 15),
                           ),
                         ),
                       ),
@@ -743,7 +743,7 @@ class _BuyerNeedsAttention extends StatelessWidget {
             color: BuyerColors.orange,
             title: toPay.length == 1 ? 'Order #{id} arrived: please pay' : '{n} orders arrived: please pay',
             values: {'id': toPay.first.id ?? '', 'n': toPay.length},
-            subtitle: 'Pay with GCash within 24 hours of arrival to avoid a Strike.',
+            subtitle: 'Pay with GCash within 24 hours of arrival to avoid a Violation.',
             actionLabel: 'Pay',
             onAction: () async => BuyerSession.showDashboardTab(context, BuyerSession.ordersTab),
           ));

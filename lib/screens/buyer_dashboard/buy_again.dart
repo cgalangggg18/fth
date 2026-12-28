@@ -99,7 +99,7 @@ Future<List<CropData>?> reloadListingsWithProgress(
           const SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            child: CircularProgressIndicator(strokeWidth: 2, color: BuyerColors.onOrange),
           ),
           const SizedBox(width: 12),
           Expanded(child: TrText(text, maxLines: 2, overflow: TextOverflow.ellipsis)),
@@ -241,7 +241,7 @@ Future<void> _buyAgain(BuildContext context, BuyerOrder order) async {
   _showMessage(
     messenger,
     '$reason$hint',
-    actionLabel: similar.isEmpty ? null : 'SEE SIMILAR',
+    actionLabel: similar.isEmpty ? null : 'See similar',
     onAction: similar.isEmpty
         ? null
         : () {
@@ -302,10 +302,10 @@ class BuyAgainButton extends StatelessWidget {
               : const Icon(Icons.replay, size: 18),
           label: TrText(busy ? 'Checking…' : 'Buy again', textAlign: TextAlign.center),
           style: OutlinedButton.styleFrom(
-            foregroundColor: BuyerColors.orange,
+            foregroundColor: BuyerColors.dark,
             side: const BorderSide(color: BuyerColors.orange),
             minimumSize: const Size(0, 48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             textStyle: const TextStyle(fontWeight: FontWeight.bold),
           ),
         );

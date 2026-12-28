@@ -437,6 +437,12 @@ class RegistrationService {
     return m.contains('username') && (m.contains('already in use') || m.contains('already exists') || m.contains('already taken'));
   }
 
+  /// True when [message] says another account has the mobile number.
+  static bool isPhoneTaken(String? message) {
+    final m = (message ?? '').toLowerCase();
+    return m.contains('phone') && (m.contains('already used') || m.contains('already in use') || m.contains('already registered'));
+  }
+
   /// Parses backend server error messages into clean user-friendly text.
   /// [statusCode] lets a 5xx with no readable body say "try again" instead
   /// of asking the user to check their (correct) details.

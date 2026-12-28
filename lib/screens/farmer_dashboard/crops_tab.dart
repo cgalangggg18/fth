@@ -67,15 +67,7 @@ class _CropsTabState extends State<CropsTab> {
             title: 'My Crops',
             subtitle: 'Tap a crop to see its details',
             actions: [
-              OutlinedButton.icon(
-                onPressed: onAddCrop,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: FarmerThemeColors.dark,
-                  side: const BorderSide(color: FarmerThemeColors.primary),
-                ),
-                icon: const Icon(Icons.add, size: 18),
-                label: const TrText('Crop'),
-              ),
+              HeaderPill(icon: Icons.add, label: 'Crop', onPressed: onAddCrop),
             ],
           ),
           body: RefreshIndicator(
@@ -86,37 +78,40 @@ class _CropsTabState extends State<CropsTab> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
             children: [
               if (crops.isNotEmpty) ...[
-                OpexTotalBanner(
-                  title: 'TOTAL EXPENSES (OPEX) · ALL CROPS',
-                  total: controller.totalOpex,
-                  caption: controller.totalIsComplete
-                      ? '${controller.totalExpenseCount} expenses across ${crops.length} crops'
-                      : 'Still loading some crops…',
-                  trailing: IconButton.filled(
-                    tooltip: 'Log an expense',
-                    style: IconButton.styleFrom(backgroundColor: AppColors.surface, foregroundColor: FarmerThemeColors.dark),
-                    onPressed: () => _logExpense(context),
-                    icon: const Icon(Icons.receipt_long_rounded),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: _TopTile(
+                          icon: Icons.receipt_long_outlined,
+                          label: 'Total expenses',
+                          value: opexPeso.format(controller.totalOpex),
+                          note: controller.totalIsComplete
+                              ? '${controller.totalExpenseCount} expenses across ${crops.length} crops'
+                              : 'Still loading some crops…',
+                          action: 'Log an expense',
+                          onTap: () => _logExpense(context),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _TopTile(
+                          icon: Icons.calendar_month_outlined,
+                          label: 'All crops calendar',
+                          value: '${crops.length}',
+                          note: 'See all crops on one calendar',
+                          action: 'Open',
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => CropsCalendarScreen(controller: controller, onOpenListing: widget.onOpenListing),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 18),
-              ],
-              if (crops.isNotEmpty) ...[
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => CropsCalendarScreen(controller: controller, onOpenListing: widget.onOpenListing),
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: FarmerThemeColors.dark,
-                    backgroundColor: AppColors.surface,
-                    side: const BorderSide(color: FarmerThemeColors.primary),
-                    minimumSize: const Size(0, 46),
-                  ),
-                  icon: const Icon(Icons.calendar_month_outlined, size: 20),
-                  label: const TrText('See all crops on one calendar', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
                 const SizedBox(height: 14),
               ],
@@ -227,7 +222,7 @@ class _CropsTabState extends State<CropsTab> {
   Widget _errorBanner(String error) => Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: AppColors.pale(Colors.orange.shade50), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: AppColors.pale(Colors.orange.shade50), borderRadius: BorderRadius.circular(14)),
         child: Row(
           children: [
             Icon(Icons.info_outline, color: AppColors.ink(Colors.orange.shade800), size: 18),
@@ -247,18 +242,68 @@ class _CropsTabState extends State<CropsTab> {
             const SizedBox(height: 12),
             TrText(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
-            TrText(body, textAlign: TextAlign.center, style: TextStyle(color: AppColors.ink(Colors.grey.shade700))),
+            TrText(body, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted)),
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: onAction,
               style: ElevatedButton.styleFrom(
                 backgroundColor: FarmerThemeColors.primary,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               child: TrText(action),
             ),
           ],
+        ),
+      );
+}
+
+/// One of the two white boxes at the top of My Crops.
+class _TopTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final String note;
+  final String action;
+  final VoidCallback onTap;
+
+  const _TopTile({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.note,
+    required this.action,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 24, color: RoleTone.current.button),
+                const SizedBox(height: 8),
+                TrText(label, style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.text)),
+                ),
+                const SizedBox(height: 2),
+                TrText(note, style: TextStyle(fontSize: 12.5, color: AppColors.textMuted, height: 1.3)),
+                const Spacer(),
+                const SizedBox(height: 10),
+                TrText(action, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.strong)),
+              ],
+            ),
+          ),
         ),
       );
 }

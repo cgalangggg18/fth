@@ -214,7 +214,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
       hasUnsavedInput: () => _otpControllers.any((c) => c.text.trim().isNotEmpty),
       color: primaryOrange,
       child: Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.page,
       appBar: signUpAppBar(
         context,
         accent: primaryOrange,
@@ -277,7 +277,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
                       margin: const EdgeInsets.only(bottom: 20),
                       decoration: BoxDecoration(
                         color: AppColors.pale(Colors.red.shade50),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: Colors.red.shade200),
                       ),
                       child: Row(
@@ -305,7 +305,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
                           ? const SizedBox(
                               height: 20,
                               width: 20,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                              child: CircularProgressIndicator(color: Color(0xFF2B1600), strokeWidth: 2),
                             )
                           : Text(
                               l10n?.translate('verify_login') ?? 'Verify & Login',
@@ -361,7 +361,7 @@ class _BuyerMailboxVerificationScreenState extends State<BuyerMailboxVerificatio
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: hasValue ? primaryOrange : Colors.grey.shade300,
+          color: hasValue ? primaryOrange : AppColors.edge,
           width: hasValue ? 2 : 1,
         ),
       ),

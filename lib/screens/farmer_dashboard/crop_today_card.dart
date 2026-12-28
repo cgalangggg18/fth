@@ -62,7 +62,7 @@ class CropTodayCard extends StatelessWidget {
                 value: t.progress,
                 minHeight: 8,
                 color: color,
-                backgroundColor: Colors.grey.shade200,
+                backgroundColor: AppColors.line,
               ),
             ),
             const SizedBox(height: 4),

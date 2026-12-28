@@ -1,4 +1,6 @@
-/// A Strike Review: Staff look at one Strike again when its owner asks.
+import '../utils/server_words.dart';
+
+/// A Violation Review: Staff look at one Violation again when its owner asks.
 class StrikeReview {
   /// `asked` (waiting for Staff), `removed` or `kept`.
   final String state;
@@ -17,7 +19,7 @@ class StrikeReview {
   }
 }
 
-/// One Strike on a buyer's or a logistics company's account
+/// One Violation on a buyer's or a logistics company's account
 /// (`GET businesses/strikes/` and `GET movers/strikes/` send the same item).
 class AccountStrike {
   final int? id;
@@ -66,14 +68,14 @@ class AccountStrike {
       id: id,
       orderId: _int(json['order_id']),
       reason: reason,
-      reasonLabel: _text(json['reason_label']) ??
+      reasonLabel: _words(json['reason_label']) ??
           switch (reason) {
             'late_release' => 'Gave a delivery back less than 24 hours before pickup',
             'no_show' => 'Did not show up at the Farm',
-            _ => 'Strike',
+            _ => 'Violation',
           },
       note: _text(json['note']),
-      nextStep: _text(json['next_step']),
+      nextStep: _words(json['next_step']),
       createdAt: _date(json['created_at']),
       removed: json['removed'] == true,
       review: StrikeReview.tryParse(json['review']),
@@ -82,7 +84,7 @@ class AccountStrike {
     );
   }
 
-  /// Every readable Strike of a `strikes` list, as the server ordered them.
+  /// Every readable Violation of a `strikes` list, as the server ordered them.
   static List<AccountStrike> listFrom(dynamic json) =>
       json is List ? json.map(tryParse).whereType<AccountStrike>().toList() : const [];
 }
@@ -90,3 +92,4 @@ class AccountStrike {
 String? _text(dynamic v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
 int? _int(dynamic v) => v is num ? v.toInt() : (v is String ? int.tryParse(v.trim()) : null);
 DateTime? _date(dynamic v) => v is String ? DateTime.tryParse(v)?.toLocal() : null;
+String? _words(dynamic v) => switch (_text(v)) { final text? => inAppWords(text), _ => null };

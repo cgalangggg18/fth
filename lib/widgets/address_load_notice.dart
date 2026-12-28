@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:farmm/theme/app_theme.dart';
 
 /// Shown under the address dropdowns of the sign-up forms.
 ///
@@ -62,7 +63,7 @@ class AddressLoadNotice extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2, color: color),
             ),
             const SizedBox(width: 12),
-            const Expanded(child: Text(loadingMessage, style: TextStyle(color: Colors.grey))),
+            const Expanded(child: Text(loadingMessage, style: TextStyle(color: AppColors.grey))),
           ],
         ),
       );

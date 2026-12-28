@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../app_header.dart';
 import 'package:farmm/theme/app_theme.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -670,7 +671,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   @override
   Widget build(BuildContext context) {
     final page = AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark,
+      value: headerOverlay(RoleTone.current),
       child: Scaffold(
         backgroundColor: AppColors.page,
         body: LayoutBuilder(
@@ -708,20 +709,22 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   /// A custom header instead of an AppBar, so it can grow with large text.
   Widget _buildHeader() {
     final participant = _conversation.participant;
+    final tone = RoleTone.current;
     return Material(
-      color: AppColors.surface,
-      elevation: 1,
+      color: tone.head,
+      shape: headerShape,
+      clipBehavior: Clip.antiAlias,
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(
             children: [
               const BackButton(),
               Expanded(child: widget.headerBuilder(context, _conversation)),
               PopupMenuButton<_ChatAction>(
                 tooltip: context.tr('More options'),
-                icon: Icon(Icons.more_vert, color: AppColors.textMuted),
+                icon: Icon(Icons.more_vert, color: tone.onHead),
                 onSelected: _onMenu,
                 itemBuilder: (context) => [
                   if (_conversation.blockedByMe)
@@ -775,7 +778,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                 onPressed: _loadAll,
                 icon: const Icon(Icons.refresh),
                 label: const TrText('Retry'),
-                style: OutlinedButton.styleFrom(foregroundColor: _palette.accent),
+                style: OutlinedButton.styleFrom(foregroundColor: RoleTone.forAccent(_palette.accent).strong),
               ),
       );
     }
@@ -917,7 +920,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
               child: Container(
                 width: size,
                 height: size,
-                color: Colors.grey.shade200,
+                color: AppColors.line,
                 child: ChatRemoteImage(
                   key: ValueKey('photo-$_id-${imageIds[i]}'),
                   service: _service,
@@ -965,7 +968,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                   child: CircularProgressIndicator(strokeWidth: 1.5, color: _palette.accent),
                 ),
                 const SizedBox(width: 6),
-                TrText('Sending…', style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600))),
+                TrText('Sending…', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
               ],
             ),
           )
@@ -985,14 +988,14 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                 Text(context.trf('Not sent: {error}', {'error': error}), style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.red.shade700))),
               TextButton(
                 onPressed: _sending || _conversation.blocked ? null : () => _deliver(outgoing),
-                child: TrText('Retry', style: TextStyle(color: _palette.accent, fontWeight: FontWeight.bold)),
+                child: TrText('Retry', style: TextStyle(color: RoleTone.forAccent(_palette.accent).strong, fontWeight: FontWeight.bold)),
               ),
               TextButton(
                 onPressed: () {
                   setState(() => _outgoing.remove(outgoing));
                   _keepFailed();
                 },
-                child: TrText('Delete', style: TextStyle(color: AppColors.ink(Colors.grey.shade700))),
+                child: TrText('Delete', style: TextStyle(color: AppColors.textMuted)),
               ),
             ],
           ),
@@ -1012,16 +1015,16 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         note = 'You can\'t send messages in this chat right now.';
       }
       return Material(
-        color: AppColors.pale(Colors.grey.shade100),
+        color: AppColors.soft,
         child: SafeArea(
           top: false,
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                Icon(Icons.lock_outline, color: AppColors.ink(Colors.grey.shade700)),
+                Icon(Icons.lock_outline, color: AppColors.textMuted),
                 const SizedBox(width: 10),
-                Expanded(child: TrText(note, style: TextStyle(fontSize: 13, color: AppColors.ink(Colors.grey.shade800)))),
+                Expanded(child: TrText(note, style: TextStyle(fontSize: 13, color: AppColors.text))),
               ],
             ),
           ),
@@ -1110,7 +1113,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                         onPressed: canSend ? _send : null,
                         style: IconButton.styleFrom(
                           backgroundColor: _palette.accent,
-                          foregroundColor: Colors.white,
+                          foregroundColor: RoleTone.forAccent(_palette.accent).onButton,
                         ),
                         icon: const Icon(Icons.send_rounded),
                       );
@@ -1199,7 +1202,7 @@ class _Bubble extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 3),
                   child: TrText(
                     time!,
-                    style: TextStyle(fontSize: 12, color: mine ? Colors.white70 : AppColors.ink(Colors.grey.shade600)),
+                    style: TextStyle(fontSize: 12, color: mine ? Colors.white70 : AppColors.textMuted),
                   ),
                 ),
             ],
@@ -1277,7 +1280,7 @@ class _CenteredNote extends StatelessWidget {
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.text),
                   ),
                   const SizedBox(height: 6),
-                  TrText(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.ink(Colors.grey.shade600), height: 1.4)),
+                  TrText(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted, height: 1.4)),
                   if (action != null) ...[const SizedBox(height: 16), action!],
                 ],
               ),

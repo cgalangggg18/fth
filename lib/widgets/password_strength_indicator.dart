@@ -70,7 +70,7 @@ class PasswordStrengthIndicator extends StatelessWidget {
           borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
             value: progress,
-            backgroundColor: Colors.grey.shade200,
+            backgroundColor: AppColors.line,
             valueColor: AlwaysStoppedAnimation<Color>(strengthColor),
             minHeight: 6,
           ),
@@ -80,8 +80,8 @@ class PasswordStrengthIndicator extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: AppColors.pale(Colors.grey.shade50),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.grey.shade200),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.line),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -118,7 +118,7 @@ class PasswordStrengthIndicator extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: isMet ? FontWeight.bold : FontWeight.normal,
-                color: isMet ? Colors.green.shade800 : AppColors.ink(Colors.grey.shade600),
+                color: isMet ? Colors.green.shade800 : AppColors.textMuted,
               ),
             ),
           ),

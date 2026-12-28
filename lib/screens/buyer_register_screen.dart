@@ -1,4 +1,6 @@
 import 'dart:io';
+import '../widgets/phone_taken_notice.dart';
+import '../services/phone_check.dart';
 import 'package:flutter/services.dart';
 import '../localization/app_phrases.dart';
 import 'package:farmm/theme/app_theme.dart';
@@ -201,6 +203,27 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
     return true;
   }
 
+  bool _checkingPhone = false;
+
+  /// Step 2 also asks the server whether the number already has an account.
+  /// When that can't be checked, the sign-up goes on.
+  Future<void> _continue() async {
+    final step = _currentStep;
+    if (!_validateStep(step)) return;
+    if (step == 2) {
+      FocusScope.of(context).unfocus();
+      final phone = _phoneController.text;
+      setState(() => _checkingPhone = true);
+      final used = await PhoneCheck.isUsed('Bulk_Buyer', phone);
+      if (!mounted) return;
+      setState(() => _checkingPhone = false);
+      // Back was pressed, or a box was changed, while checking.
+      if (_currentStep != step) return;
+      if (!_validateStep(step) || used == true || _phoneController.text != phone) return;
+    }
+    setState(() => _currentStep++);
+  }
+
   Future<void> _submitBuyerRegistration() async {
     if (!_validateStep(1) || !_validateStep(2) || !_validateStep(3)) return;
 
@@ -338,7 +361,8 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       }
       if (RegistrationService.lastRegisterTimedOut) _registerMayHaveSucceeded = true;
       final error = RegistrationService.lastError;
-      if (_registerMayHaveSucceeded && RegistrationService.isUsernameTaken(error)) {
+      final phoneTaken = RegistrationService.isPhoneTaken(error);
+      if (_registerMayHaveSucceeded && (phoneTaken || RegistrationService.isUsernameTaken(error))) {
         // The earlier attempt timed out after it reached the server, and
         // now the username is taken: most likely by that same attempt.
         final goOn = await showDialog<bool>(
@@ -357,7 +381,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               ),
               ElevatedButton(
                 onPressed: () => Navigator.pop(dialogContext, true),
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF57C00), foregroundColor: const Color(0xFF2B1600)),
                 child: const Text('Continue to verification'),
               ),
             ],
@@ -368,6 +392,12 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
           openVerification();
           return;
         }
+      }
+      if (phoneTaken) {
+        // Straight to the number, with the reason under it.
+        PhoneCheck.markUsed(_phoneController.text);
+        setState(() => _currentStep = 2);
+        return;
       }
       setState(() {
         _errorMessage = error ?? 'Registration failed. Please check your information and try again.';
@@ -446,7 +476,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
       leaveLabel: 'Leave',
       color: primaryOrange,
       child: Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.page,
       appBar: signUpAppBar(
         context,
         accent: primaryOrange,
@@ -488,6 +518,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                 _buildTextField(l10n.translate('username_caps'), _usernameController, Icons.alternate_email, hint: 'e.g. metro_fresh_buyer'),
                 _buildTextField(l10n.translate('email_address'), _emailController, Icons.email_outlined, hint: 'e.g. procurement@metrofresh.ph', keyboardType: TextInputType.emailAddress),
                 _buildTextField(l10n.translate('phone_caps'), _phoneController, Icons.phone_android_outlined, hint: 'e.g. 09171234567', keyboardType: TextInputType.phone, inputFormatters: SignUpStyle.mobileDigits),
+                PhoneTakenNotice(controller: _phoneController),
                 _buildTextField(
                   l10n.translate('password_caps'),
                   _passwordController,
@@ -496,7 +527,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   obscureText: _obscurePassword,
                   onChanged: (_) => setState(() {}),
                   suffixIcon: IconButton(
-                    icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
+                    icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, color: AppColors.grey),
                     tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                     onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                   ),
@@ -510,7 +541,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   hint: 'Type the password again',
                   obscureText: _obscureConfirmPassword,
                   suffixIcon: IconButton(
-                    icon: Icon(_obscureConfirmPassword ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
+                    icon: Icon(_obscureConfirmPassword ? Icons.visibility_off : Icons.visibility, color: AppColors.grey),
                     tooltip: _obscureConfirmPassword ? 'Show password' : 'Hide password',
                     onPressed: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
                   ),
@@ -539,7 +570,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                 ),
                 if (!_sameAsPersonalAddress && _catalogue != null) ...[
                   const SizedBox(height: 16),
-                  const Text('SEPARATE BUSINESS ADDRESS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: primaryOrange)),
+                  const Text('Separate business address', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: primaryOrange)),
                   const SizedBox(height: 12),
                   ..._buildAddressFields(_business, l10n, labelPrefix: 'Business '),
                 ],
@@ -559,7 +590,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                       docInfo['label']!,
                       filePath,
                       () => _pickDocumentImage(index),
-                      'TAP TO CAPTURE',
+                      'Tap to capture',
                     );
                   }),
                 ),
@@ -574,7 +605,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                   margin: const EdgeInsets.only(bottom: 20),
                   decoration: BoxDecoration(
                     color: AppColors.pale(Colors.red.shade50),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: Colors.red.shade200),
                   ),
                   child: Row(
@@ -593,30 +624,24 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               ],
 
               ElevatedButton(
-                onPressed: _isSubmitting
+                onPressed: _isSubmitting || _checkingPhone
                     ? null
-                    : () {
-                        if (_currentStep < 4) {
-                          if (_validateStep(_currentStep)) {
-                            setState(() => _currentStep++);
-                          }
-                        } else {
-                          _submitBuyerRegistration();
-                        }
-                      },
+                    : (_currentStep < 4 ? _continue : _submitBuyerRegistration),
                 style: SignUpStyle.button(primaryOrange),
                 child: _isSubmitting
-                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Color(0xFF2B1600), strokeWidth: 2))
+                    : _checkingPhone
+                    ? const CheckingNumber(color: Color(0xFF8A3400))
                     : Text(
                         _currentStep < 4 ? 'Continue' : 'Submit application',
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF2B1600)),
                       ),
               ),
               const SizedBox(height: 16),
               Center(
                 child: TextButton(
                   onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
-                  child: Text(_currentStep > 1 ? 'Back' : 'Cancel', style: const TextStyle(color: Colors.grey)),
+                  child: Text(_currentStep > 1 ? 'Back' : 'Cancel', style: const TextStyle(color: AppColors.grey)),
                 ),
               ),
             ],
@@ -651,12 +676,17 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
           Text(signUpLabel(label), style: SignUpStyle.labelStyle),
           const SizedBox(height: 8),
           TextFormField(
+            // Each box is its own, so step 2 never starts with step 1's errors.
+            key: ObjectKey(controller),
             controller: controller,
             readOnly: readOnly,
             obscureText: obscureText,
             keyboardType: keyboardType,
             onChanged: onChanged,
             maxLength: maxLength,
+            // The number says what's wrong while typing.
+            autovalidateMode:
+                controller == _phoneController ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
             textCapitalization: capitalize ? TextCapitalization.words : TextCapitalization.none,
             inputFormatters: capitalize ? [CapitalizeInput.words] : inputFormatters,
             decoration: SignUpStyle.decoration(accent: primaryOrange, hint: hint == null ? null : context.tr(hint), suffix: suffixIcon, enabled: !readOnly),
@@ -671,6 +701,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               if (controller == _phoneController) {
                 final problem = SignUpStyle.checkMobile(value);
                 if (problem != null) return context.tr(problem);
+                if (PhoneCheck.isKnownUsed(value)) return context.tr(PhoneCheck.takenMessage);
               }
 
               if (controller == _passwordController) {
@@ -764,7 +795,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
           children: [
             SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: primaryOrange)),
             SizedBox(width: 12),
-            Expanded(child: Text('Loading Region III addresses...', style: TextStyle(color: Colors.grey))),
+            Expanded(child: Text('Loading Region III addresses...', style: TextStyle(color: AppColors.grey))),
           ],
         ),
       );
@@ -868,7 +899,7 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
                     );
                   }
                 : null,
-            decoration: SignUpStyle.decoration(accent: primaryOrange, hint: hint, suffix: const Icon(Icons.keyboard_arrow_down, color: Colors.grey), enabled: enabled),
+            decoration: SignUpStyle.decoration(accent: primaryOrange, hint: hint, suffix: const Icon(Icons.keyboard_arrow_down, color: AppColors.grey), enabled: enabled),
             validator: (value) => value == null || value.trim().isEmpty ? l10n.translate('required') : null,
           ),
         ],
@@ -890,13 +921,13 @@ class _BuyerRegisterScreenState extends State<BuyerRegisterScreen> {
               width: double.infinity,
               decoration: BoxDecoration(
                 color: AppColors.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: isUploaded ? primaryOrange : Colors.grey.shade300, width: isUploaded ? 2 : 1),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: isUploaded ? primaryOrange : AppColors.edge, width: isUploaded ? 2 : 1),
               ),
               child: Center(
                 child: isUploaded
                     ? ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                         child: kIsWeb
                             ? Image.network(filePath, fit: BoxFit.cover, width: double.infinity, height: double.infinity)
                             : Image.file(File(filePath), fit: BoxFit.cover, width: double.infinity, height: double.infinity),

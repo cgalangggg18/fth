@@ -12,7 +12,7 @@ import '../../widgets/drop_section.dart';
 import 'farmer_crop_detail_sheet.dart' show CropSection;
 import 'farmer_orders_tab.dart';
 
-const Color _green = Color(0xFF4CAF50);
+const Color _green = Color(0xFF2E7D32);
 const Color _darkGreen = Color(0xFF2E7D32);
 final NumberFormat _kg = NumberFormat('#,##0.##');
 final NumberFormat _peso = NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 2);
@@ -56,7 +56,7 @@ class CropDetailLine extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 16, color: color ?? AppColors.ink(Colors.grey.shade600)),
+            Icon(icon, size: 16, color: color ?? AppColors.textMuted),
             const SizedBox(width: 8),
             Expanded(
               child: TrText(
@@ -140,9 +140,9 @@ class CropDetails extends StatelessWidget {
     final c = calendar;
     final preorder = listing.isSoldOut && (c?.setsUpPreorders ?? false);
     final (IconData icon, String status, Color color) = !listing.isActive
-        ? (Icons.visibility_off, 'Hidden from buyers', Colors.grey.shade700)
+        ? (Icons.visibility_off, 'Hidden from buyers', AppColors.textMuted)
         : preorder
-            ? (Icons.schedule_rounded, 'Pre-order', const Color(0xFFE65100))
+            ? (Icons.schedule_rounded, 'Pre-order', const Color(0xFFA33B00))
             : listing.isSoldOut
                 ? (Icons.remove_shopping_cart_outlined, 'Sold out', Colors.red)
                 : (Icons.visibility, 'On sale', _darkGreen);
@@ -237,7 +237,7 @@ class CropOrders extends StatelessWidget {
                 ),
               ),
             ),
-            const Icon(Icons.chevron_right, color: Colors.grey, size: 20),
+            const Icon(Icons.chevron_right, color: AppColors.grey, size: 20),
           ],
         ),
       ),

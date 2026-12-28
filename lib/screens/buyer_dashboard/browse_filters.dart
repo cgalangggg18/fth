@@ -387,12 +387,8 @@ class BrowseControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
       child: Row(
         children: [
           Expanded(
@@ -462,11 +458,11 @@ class _FiltersButton extends StatelessWidget {
       child: OutlinedButton(
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
-          foregroundColor: BuyerColors.orange,
-          backgroundColor: active ? BuyerColors.cream : null,
-          side: BorderSide(color: active ? BuyerColors.orange : Colors.grey[300]!),
+          foregroundColor: BuyerColors.dark,
+          backgroundColor: AppColors.surface,
+          side: BorderSide(color: active ? BuyerColors.orange : AppColors.edge, width: 1.5),
           padding: EdgeInsets.symmetric(horizontal: largeText ? 8 : 12, vertical: 8),
-          minimumSize: const Size(0, 36),
+          minimumSize: const Size(0, 44),
           shape: const StadiumBorder(),
         ),
         child: _content(active, largeText),
@@ -493,7 +489,7 @@ class _FiltersButton extends StatelessWidget {
             ),
             child: TrText(
               '$activeCount',
-              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+              style: const TextStyle(color: BuyerColors.onOrange, fontSize: 12, fontWeight: FontWeight.bold),
             ),
           ),
         ],
@@ -689,7 +685,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
                     : '${MaterialLocalizations.of(context).formatMediumDate(_draft.harvestFrom!)} – '
                         '${MaterialLocalizations.of(context).formatMediumDate(_draft.harvestTo ?? _draft.harvestFrom!)}'),
                 trailing: _draft.harvestFrom == null
-                    ? const Icon(Icons.date_range, color: BuyerColors.orange)
+                    ? const Icon(Icons.date_range, color: BuyerColors.dark)
                     : IconButton(
                         tooltip: context.tr('Any date'),
                         icon: const Icon(Icons.close),
@@ -807,12 +803,12 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.info_outline, size: 16, color: AppColors.ink(Colors.grey.shade600)),
+                Icon(Icons.info_outline, size: 16, color: AppColors.textMuted),
                 const SizedBox(width: 6),
                 Expanded(
                   child: TrText(
                     'Farm locations will show here once farmers share them.',
-                    style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5),
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
                   ),
                 ),
               ],
@@ -880,7 +876,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
       disabledHint: TrText(anyLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
       decoration: InputDecoration(
         labelText: label,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       ),
       items: [
@@ -957,9 +953,9 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
         prefixText: prefixText,
         suffixText: suffixText,
         isDense: true,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: BuyerColors.orange, width: 2),
         ),
       ),
@@ -983,7 +979,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
             child: OutlinedButton(
               onPressed: _reset,
               style: OutlinedButton.styleFrom(
-                foregroundColor: BuyerColors.orange,
+                foregroundColor: BuyerColors.dark,
                 side: const BorderSide(color: BuyerColors.orange),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
               ),
@@ -997,7 +993,7 @@ class _BrowseFilterSheetState extends State<_BrowseFilterSheet> {
               onPressed: valid ? () => Navigator.pop(context, _draft) : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: BuyerColors.orange,
-                foregroundColor: Colors.white,
+                foregroundColor: BuyerColors.onOrange,
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
               ),
               child: TrText(

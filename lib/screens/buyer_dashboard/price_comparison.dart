@@ -68,7 +68,7 @@ class _ComparisonCardState extends State<_ComparisonCard> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.pale(BuyerColors.cream),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: BuyerColors.creamBorder),
       ),
       child: Column(
@@ -76,7 +76,7 @@ class _ComparisonCardState extends State<_ComparisonCard> {
         children: [
           Row(
             children: [
-              Icon(Icons.compare_arrows, color: BuyerColors.orange, size: 22),
+              Icon(Icons.compare_arrows, color: BuyerColors.dark, size: 22),
               SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -89,7 +89,7 @@ class _ComparisonCardState extends State<_ComparisonCard> {
           const SizedBox(height: 6),
           Text(
             comparisonSummary(context.cropName(widget.crop.buyerTitle), rows),
-            style: TextStyle(color: AppColors.ink(Colors.grey.shade800), fontSize: 13, height: 1.3),
+            style: TextStyle(color: AppColors.text, fontSize: 13, height: 1.3),
           ),
           const SizedBox(height: 12),
           for (final CropData row in visible)
@@ -107,7 +107,7 @@ class _ComparisonCardState extends State<_ComparisonCard> {
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 onPressed: () => setState(() => _showAll = !_showAll),
-                style: TextButton.styleFrom(foregroundColor: BuyerColors.orange),
+                style: TextButton.styleFrom(foregroundColor: BuyerColors.dark),
                 icon: Icon(_showAll ? Icons.expand_less : Icons.expand_more),
                 label: Text(_showAll ? 'Show fewer' : 'Show all ${rows.length}'),
               ),
@@ -214,14 +214,14 @@ class _ComparisonRow extends StatelessWidget {
 
     return Material(
       color: AppColors.surface,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: isCurrent ? BuyerColors.orange : BuyerColors.creamBorder,
               width: isCurrent ? 1.5 : 1,
@@ -257,7 +257,7 @@ class _ComparisonRow extends StatelessWidget {
                         description,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 12.5),
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
                       ),
                     const SizedBox(height: 4),
                     // Wrap, so price, stock and badges move to a new line
@@ -270,7 +270,7 @@ class _ComparisonRow extends StatelessWidget {
                         Text(
                           price,
                           style: const TextStyle(
-                            color: BuyerColors.orange,
+                            color: BuyerColors.dark,
                             fontWeight: FontWeight.bold,
                             fontSize: 14,
                           ),
@@ -278,7 +278,7 @@ class _ComparisonRow extends StatelessWidget {
                         Text(
                           stock,
                           style: TextStyle(
-                            color: unavailable != null ? Colors.red[700] : AppColors.ink(Colors.grey.shade700),
+                            color: unavailable != null ? Colors.red[700] : AppColors.textMuted,
                             fontSize: 12,
                           ),
                         ),
@@ -319,7 +319,7 @@ class _ThisListingBadge extends StatelessWidget {
       ),
       child: const Text(
         'This listing',
-        style: TextStyle(color: BuyerColors.orange, fontSize: 12, fontWeight: FontWeight.bold),
+        style: TextStyle(color: BuyerColors.dark, fontSize: 12, fontWeight: FontWeight.bold),
       ),
     );
   }

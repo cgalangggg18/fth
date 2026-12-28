@@ -93,7 +93,7 @@ class _DocumentRequestsScreenState extends State<DocumentRequestsScreen> {
   Widget build(BuildContext context) {
     final requests = _requests;
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.page,
       appBar: signUpAppBar(context, accent: _green, role: 'Farmer', stepText: 'Requested documents'),
       body: SafeArea(
         child: ListView(
@@ -163,7 +163,7 @@ class _DocumentRequestsScreenState extends State<DocumentRequestsScreen> {
 
   Widget _note(IconData icon, String text) => Container(
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: AppColors.pale(const Color(0xFFE8F5E9)), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: AppColors.pale(const Color(0xFFE8F5E9)), borderRadius: BorderRadius.circular(14)),
         child: Row(children: [
           Icon(icon, color: _green),
           const SizedBox(width: 12),
@@ -179,8 +179,8 @@ class _DocumentRequestsScreenState extends State<DocumentRequestsScreen> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: sent ? _green : Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: sent ? _green : AppColors.edge),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

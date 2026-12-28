@@ -30,14 +30,14 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
     showDialog(
       context: context,
       builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         clipBehavior: Clip.antiAlias,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              color: const Color(0xFF4CAF50),
+              color: const Color(0xFF2E7D32),
               child: Row(
                 children: [
                   IconButton(
@@ -73,11 +73,11 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                       const Text(
                         'In-app PDF viewing is not supported. This document is ready for upload.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.grey, fontSize: 12),
+                        style: TextStyle(color: AppColors.grey, fontSize: 12),
                       ),
                     ] else ...[
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                         child: kIsWeb
                             ? Image.network(
                                 path,
@@ -101,10 +101,10 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 icon: const Icon(Icons.check),
                 label: const Text('Back to Documents'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF4CAF50),
+                  backgroundColor: const Color(0xFF2E7D32),
                   foregroundColor: Colors.white,
                   minimumSize: const Size(double.infinity, 48),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
               ),
             ),
@@ -118,17 +118,17 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
   Widget _buildErrorWidget(String fileName) {
     return Column(
       children: [
-        const Icon(Icons.broken_image, size: 80, color: Colors.grey),
+        const Icon(Icons.broken_image, size: 80, color: AppColors.grey),
         const SizedBox(height: 8),
-        const Text('Could not load image preview', style: TextStyle(color: Colors.grey)),
+        const Text('Could not load image preview', style: TextStyle(color: AppColors.grey)),
         const SizedBox(height: 8),
-        Text(fileName, style: const TextStyle(fontSize: 10, color: Colors.grey), textAlign: TextAlign.center),
+        Text(fileName, style: const TextStyle(fontSize: 10, color: AppColors.grey), textAlign: TextAlign.center),
       ],
     );
   }
 
   Future<void> _pickFile(BuildContext context, bool isPdf, Function(String?) onFilePicked, {bool selfie = false}) async {
-    final picked = await DocumentSourcePicker.pick(context, title: 'Add document', accentColor: const Color(0xFF4CAF50), selfie: selfie);
+    final picked = await DocumentSourcePicker.pick(context, title: 'Add document', accentColor: const Color(0xFF2E7D32), selfie: selfie);
     if (picked != null) {
       onFilePicked(picked.path);
     }
@@ -142,7 +142,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
     return Scaffold(
       appBar: signUpAppBar(
         context,
-        accent: const Color(0xFF4CAF50),
+        accent: const Color(0xFF2E7D32),
         role: 'Farmer',
         step: provider.model.isVerified ? null : 4,
         total: provider.model.isVerified ? null : 5,
@@ -150,7 +150,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
         extraActions: [
           if (provider.model.isVerified)
             IconButton(
-              icon: Icon(_isManualEditMode ? Icons.close : Icons.edit, color: const Color(0xFF4CAF50)),
+              icon: Icon(_isManualEditMode ? Icons.close : Icons.edit, color: const Color(0xFF2E7D32)),
               tooltip: _isManualEditMode ? 'Stop editing' : 'Edit documents',
               onPressed: () => setState(() => _isManualEditMode = !_isManualEditMode),
             ),
@@ -184,7 +184,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 ),
               ),
             if (!provider.model.isVerified)
-              const SignUpStepBar(step: 4, total: 5, accent: Color(0xFF4CAF50)),
+              const SignUpStepBar(step: 4, total: 5, accent: Color(0xFF2E7D32)),
             SignUpTitle(
               l10n.translate('upload_documents'),
               provider.model.isVerified && !_isManualEditMode
@@ -212,7 +212,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: provider.model.isVerified ? Colors.green.shade50 : AppColors.pale(Colors.blue.shade50),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
               ),
               child: Row(
                 children: [
@@ -260,9 +260,9 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                   }
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF4CAF50),
+                  backgroundColor: const Color(0xFF2E7D32),
                   minimumSize: const Size(double.infinity, 56),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 child: Text(
                   _isManualEditMode ? l10n.translate('save_changes') : l10n.translate('continue'),
@@ -276,7 +276,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                 // During sign-up there is no profile yet: this goes back a step.
                 child: Text(
                   provider.model.isVerified ? l10n.translate('back_to_profile') : l10n.translate('cancel'),
-                  style: const TextStyle(color: Colors.grey),
+                  style: const TextStyle(color: AppColors.grey),
                 ),
               ),
             ),
@@ -302,13 +302,13 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                   width: double.infinity,
                   decoration: BoxDecoration(
                     color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: isUploaded ? const Color(0xFF4CAF50) : Colors.grey.shade300, width: isUploaded ? 2 : 1),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: isUploaded ? const Color(0xFF2E7D32) : AppColors.edge, width: isUploaded ? 2 : 1),
                   ),
                   child: Center(
                     child: isUploaded && !isPdf
                         ? ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(14),
                             child: kIsWeb
                                 ? Image.network(filePath, fit: BoxFit.cover, width: double.infinity, height: double.infinity)
                                 : Image.file(File(filePath), fit: BoxFit.cover, width: double.infinity, height: double.infinity),
@@ -318,14 +318,14 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                             children: [
                               Icon(
                                 isPdf ? Icons.insert_drive_file : Icons.camera_alt,
-                                color: isUploaded ? const Color(0xFF4CAF50) : Colors.grey.shade400,
+                                color: isUploaded ? const Color(0xFF2E7D32) : Colors.grey.shade400,
                                 size: 30,
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                isUploaded ? 'TAP TO VIEW' : hint,
+                                isUploaded ? 'Tap to view' : hint,
                                 textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 9, color: isUploaded ? const Color(0xFF4CAF50) : Colors.grey, fontWeight: FontWeight.bold),
+                                style: TextStyle(fontSize: 9, color: isUploaded ? const Color(0xFF2E7D32) : AppColors.grey, fontWeight: FontWeight.bold),
                               ),
                             ],
                           ),
@@ -342,7 +342,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                       onTap: onPick,
                       child: CircleAvatar(
                         radius: 16,
-                        backgroundColor: const Color(0xFF4CAF50).withValues(alpha: 0.9),
+                        backgroundColor: const Color(0xFF2E7D32).withValues(alpha: 0.9),
                         child: const Icon(Icons.sync, size: 18, color: Colors.white),
                       ),
                     ),
@@ -355,7 +355,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                   child: Container(
                     padding: const EdgeInsets.all(2),
                     decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
-                    child: const Icon(Icons.verified, size: 18, color: Color(0xFF4CAF50)),
+                    child: const Icon(Icons.verified, size: 18, color: Color(0xFF2E7D32)),
                   ),
                 ),
             ],

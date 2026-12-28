@@ -95,9 +95,9 @@ class KgQuantityField extends StatelessWidget {
               errorText: errorText,
               errorMaxLines: 3,
               contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: compact ? 8 : 12),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide(color: Colors.orange[700]!, width: 1.5),
               ),
             ),
@@ -152,7 +152,7 @@ Future<void> showAddToCartSheet(BuildContext context, CropData listing, {double?
         persist: false,
         action: result.added
             ? SnackBarAction(
-                label: 'VIEW CART',
+                label: 'View cart',
                 textColor: Colors.orange[200],
                 onPressed: () {
                   if (!context.mounted) return;
@@ -241,9 +241,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
     final crop = widget.crop;
     final isPreOrder = SaleStatusResolver.of(crop) == SaleStatus.preOrder;
     final harvest = harvestStartOf(crop);
-    // The date already picked in the cart counts; else the usual window.
-    final picked = Provider.of<CartProvider>(context, listen: false).itemFor(crop.listingId)?.deliveryDate;
-    final estimate = estimateForCrop(crop, chosenDate: picked);
+    final estimate = estimateForCrop(crop);
     final value = _value;
     final subtotal = (_isValid && value != null) ? crop.price * value : null;
     final quick = <double>[10, 50, 100].where((q) => q < _max).toList();
@@ -253,9 +251,9 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
 
     final String buttonLabel;
     if (_inCart > 0) {
-      buttonLabel = 'UPDATE CART';
+      buttonLabel = 'Update cart';
     } else {
-      buttonLabel = isPreOrder ? 'PRE-ORDER' : 'ADD TO CART';
+      buttonLabel = isPreOrder ? 'Pre-order' : 'Add to cart';
     }
 
     return Padding(
@@ -297,18 +295,18 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                           description,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: AppColors.ink(Colors.grey.shade800), fontSize: 13.5),
+                          style: TextStyle(color: AppColors.text, fontSize: 13.5),
                         ),
                       if (seller != null)
                         TrText(
                           seller,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5),
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
                         ),
                       TrText(
                         BuyerFormat.pricePerKg(crop.price),
-                        style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold),
+                        style: const TextStyle(color: BuyerColors.dark, fontWeight: FontWeight.bold),
                       ),
                     ],
                   ),
@@ -346,44 +344,21 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.local_shipping_outlined, size: 18, color: BuyerColors.orange),
+                  const Icon(Icons.local_shipping_outlined, size: 18, color: BuyerColors.dark),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: TrText(
-                      estimate == null
-                          ? 'Estimated delivery: after the harvest (no date yet)'
-                          : 'Estimated delivery: ${estimate.label}',
+                    child: Text(
+                      '${context.tr('Estimated delivery')}: ${context.tr(estimate?.label ?? 'After the harvest')}',
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
               ),
             ),
-            // The date picked in the cart falls outside the harvest/estimated
-            // window (the crop page says the same).
-            if (picked != null && isOutsideDeliveryWindow(crop, picked))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.warning_amber_rounded, size: 18, color: Colors.red[700]),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: TrText(
-                        'Your delivery date ${BuyerFormat.date(picked)} is outside the harvest window. '
-                        'Pick between ${BuyerFormat.date(earliestDeliveryDate(crop))} and '
-                        '${BuyerFormat.date(latestDeliveryDate(crop))} in your cart.',
-                        style: TextStyle(color: Colors.red[800], fontSize: 12.5),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             TrText(
               'Available: ${BuyerFormat.kg(_max)}'
               '${_inCart > 0 ? '   •   In your cart: ${BuyerFormat.kg(_inCart)}' : ''}',
-              style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 13),
+              style: TextStyle(color: AppColors.textMuted, fontSize: 13),
             ),
             if (_cappedFromKg != null)
               Container(
@@ -443,7 +418,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                   child: TrText(
                     subtotal == null ? '—' : BuyerFormat.peso(subtotal),
                     textAlign: TextAlign.right,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: BuyerColors.orange),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: BuyerColors.dark),
                   ),
                 ),
               ],
@@ -451,7 +426,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
             const SizedBox(height: 4),
             TrText(
               'Based on the farmer\'s listed price. The server confirms the final amount when you place the order.',
-              style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12),
+              style: TextStyle(color: AppColors.textMuted, fontSize: 12),
             ),
             const SizedBox(height: 16),
             // A minimum (not fixed) height, so large text can wrap to two lines.
@@ -459,14 +434,14 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
               onPressed: _isValid ? _submit : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: BuyerColors.orange,
-                foregroundColor: Colors.white,
+                foregroundColor: BuyerColors.onOrange,
                 disabledBackgroundColor: Colors.grey[300],
                 minimumSize: const Size(double.infinity, 50),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               child: TrText(
-                _isValid ? '$buttonLabel • ${BuyerFormat.kg(value!)}' : 'ENTER KG TO CONTINUE',
+                _isValid ? '$buttonLabel • ${BuyerFormat.kg(value!)}' : 'Enter kg to continue',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
               ),

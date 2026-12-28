@@ -1,10 +1,15 @@
+import 'dart:io' show File;
 import 'package:flutter/material.dart';
+import '../../utils/crop_photos.dart';
+import '../../widgets/app_header.dart';
+import '../../widgets/profile_card.dart';
 import '../../widgets/freshness_chip.dart';
 import '../../widgets/map_pin_banner.dart';
 import '../ratings/rate_orders_screen.dart' show RatingSummaryLine;
 import 'package:farmm/theme/app_theme.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/auth_service.dart';
+import '../../services/delivery_proof.dart';
 import '../../services/logistics_service.dart';
 import 'logistics_common.dart';
 import '../../widgets/order_action_note.dart';
@@ -286,15 +291,24 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
 
   /// Runs [request] for order [orderId], then reloads everything. [done]
   /// may use {id} for the order number.
-  Future<void> _run(int orderId, Future<LogisticsResult<Object?>> Function() request, String done) async {
-    if (_busy.contains(orderId)) return;
+  /// [noSignal] replaces the error when the phone had no signal. Returns the
+  /// server's answer (null when this order was already busy).
+  Future<LogisticsResult<Object?>?> _run(
+    int orderId,
+    Future<LogisticsResult<Object?>> Function() request,
+    String done, {
+    String? noSignal,
+  }) async {
+    if (_busy.contains(orderId)) return null;
     setState(() => _busy.add(orderId));
     final result = await request();
-    if (!mounted) return;
+    if (!mounted) return result;
     setState(() => _busy.remove(orderId));
     if (result.authExpired) AuthService.sessionExpired.value = true;
-    _snack(result.success ? done : result.message, error: !result.success, values: {'id': orderId});
+    final problem = result.unreachable && noSignal != null ? noSignal : result.message;
+    _snack(result.success ? done : problem, error: !result.success, values: {'id': orderId});
     await _data.refresh();
+    return result;
   }
 
   Future<void> _choose(OpenDelivery d) async {
@@ -335,7 +349,7 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
         title: TrText('Give back order #{id}?', values: {'id': d.orderId}),
         content: TrText(
           strike
-              ? 'It is less than 24 hours before the pickup date, so giving it back now adds a Strike to your company. '
+              ? 'It is less than 24 hours before the pickup date, so giving it back now adds a Violation to your company. '
                   'Other companies can then choose it.'
               : 'It goes back to the open deliveries for other companies. This is free until the day before the pickup date.',
         ),
@@ -369,21 +383,38 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
 
   Future<void> _pickedUp(LogisticsDelivery d) async {
     // The farmer's pickup QR first: the right order from the right farm.
-    final check = await scanPickupQr(context, orderId: d.orderId, accent: LogisticsColors.dark);
-    if (check == null || !mounted) return;
-    if (check == DeliveryQrCheck.matched) _snack('QR matches Order #{id}.', values: {'id': d.orderId});
-    await _run(
+    // A scan that couldn't be sent (no signal at the farm) still counts.
+    if (await DeliveryProof.load(d.orderId, atFarm: true) == null) {
+      if (!mounted) return;
+      final matched = await scanPickupQr(context, orderId: d.orderId, accent: LogisticsColors.dark);
+      if (!matched) return;
+      await DeliveryProof.save(d.orderId, atFarm: true);
+      if (mounted) _snack('QR matches Order #{id}.', values: {'id': d.orderId});
+    }
+    if (!mounted) return;
+    final result = await _run(
       d.orderId,
       () => LogisticsService.instance.markPickedUp(d.orderId),
       'Order #{id} picked up. The buyer was told it is on its way.',
+      noSignal: 'No signal. The QR scan is saved. Tap "Picked up at the farm" again when you have signal, no need to scan again.',
     );
+    if (result != null && result.success) await DeliveryProof.forget(d.orderId, atFarm: true);
   }
 
   Future<void> _arrived(LogisticsDelivery d) async {
     // Order receipt QR first: the right order at the right buyer.
-    final check = await scanDeliveryQr(context, orderId: d.orderId, accent: LogisticsColors.dark);
-    if (check == null || !mounted) return;
-    if (check == DeliveryQrCheck.matched) _snack('QR matches Order #{id}.', values: {'id': d.orderId});
+    // A scan and photo that couldn't be sent (no signal) still count.
+    final saved = await DeliveryProof.load(d.orderId, atFarm: false);
+    final savedPhoto = saved?.photoPath;
+    if (savedPhoto != null && File(savedPhoto).existsSync()) return _sendArrived(d, savedPhoto);
+    if (saved == null) {
+      if (!mounted) return;
+      final matched = await scanDeliveryQr(context, orderId: d.orderId, accent: LogisticsColors.dark);
+      if (!matched) return;
+      await DeliveryProof.save(d.orderId, atFarm: false);
+      if (mounted) _snack('QR matches Order #{id}.', values: {'id': d.orderId});
+    }
+    if (!mounted) return;
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       showDragHandle: true,
@@ -422,12 +453,25 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
       return;
     }
     if (photo == null || !mounted) return;
-    final path = photo.path;
-    await _run(
+    await _sendArrived(d, photo.path);
+  }
+
+  Future<void> _sendArrived(LogisticsDelivery d, String photoPath) async {
+    await DeliveryProof.save(d.orderId, atFarm: false, photoPath: photoPath);
+    if (!mounted) return;
+    final result = await _run(
       d.orderId,
-      () => LogisticsService.instance.markArrived(d.orderId, path),
+      () => LogisticsService.instance.markArrived(d.orderId, photoPath),
       'Order #{id} arrived. The buyer was asked to pay.',
+      noSignal: 'No signal. The QR scan and photo are saved. Tap "Arrived at the buyer" again when you have signal.',
     );
+    if (result == null || result.unreachable) return;
+    if (result.success) {
+      await DeliveryProof.forget(d.orderId, atFarm: false);
+    } else {
+      // The server refused it (e.g. the photo): keep the scan, take a new photo.
+      await DeliveryProof.save(d.orderId, atFarm: false);
+    }
   }
 
   /// Plans the route of the ticked orders first (when they have map pins),
@@ -509,6 +553,7 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
           backgroundColor: AppColors.page,
           appBar: logisticsAppBar(
             title: 'Deliveries',
+            flat: true,
             subtitle: logisticsCompanyName() ?? 'Orders for your company',
             actions: [
               LogisticsHeaderButton(
@@ -523,10 +568,17 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
             onRefresh: _data.refresh,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+              padding: const EdgeInsets.only(bottom: 120),
               // Keeps the sections built, so "Needs attention" can scroll to them.
               cacheExtent: 6000,
               children: [
+                _CountsRow(waiting: waiting.length, onTrip: onTrip.length, delivered: delivered.length),
+                const SizedBox(height: 20),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                 if (!_data.hasLoaded && _data.loading)
                   const Padding(
                     padding: EdgeInsets.only(top: 80),
@@ -547,8 +599,6 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                       );
                     },
                   ),
-                  _CountsRow(waiting: waiting.length, onTrip: onTrip.length, delivered: delivered.length),
-                  const SizedBox(height: 16),
                   if (_data.deliveries.length + _data.openDeliveries.length > 1) ...[
                     OrderSearchBar(
                       controller: _search,
@@ -681,6 +731,9 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                       )),
                   ],
                 ],
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -700,7 +753,7 @@ class _LogisticsDeliveriesTabState extends State<LogisticsDeliveriesTab> {
                         backgroundColor: LogisticsColors.dark,
                         foregroundColor: Colors.white,
                         minimumSize: const Size(48, 52),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
                     ),
                   ),
@@ -762,7 +815,7 @@ class _ReadyLoads extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: g.ready ? LogisticsColors.dark : const Color(0xFFE65100),
+                          color: g.ready ? LogisticsColors.dark : const Color(0xFFA33B00),
                         ),
                       ),
                     ),
@@ -784,7 +837,7 @@ class _ReadyLoads extends StatelessWidget {
                     child: LinearProgressIndicator(
                       value: (g.totalKg / g.thresholdKg!).clamp(0.0, 1.0),
                       minHeight: 6,
-                      backgroundColor: Colors.grey.shade200,
+                      backgroundColor: AppColors.line,
                       color: g.ready ? LogisticsColors.dark : const Color(0xFFF9A825),
                     ),
                   ),
@@ -867,33 +920,15 @@ class _CountsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget tile(String value, String label, IconData icon) => Expanded(
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.grey.shade200),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, size: 18, color: LogisticsColors.dark),
-                const SizedBox(height: 6),
-                TrText(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                TrText(label, style: TextStyle(fontSize: 11.5, color: AppColors.ink(Colors.grey.shade600))),
-              ],
-            ),
-          ),
-        );
-    return Row(
-      children: [
-        tile('$waiting', 'Waiting', Icons.hourglass_empty_rounded),
-        const SizedBox(width: 10),
-        tile('$onTrip', 'On a trip', Icons.local_shipping_outlined),
-        const SizedBox(width: 10),
-        tile('$delivered', 'Delivered', Icons.check_circle_outline),
-      ],
+    return HeaderOverlap(
+      child: StatStrip(
+        boxed: false,
+        items: [
+          (value: '$waiting', label: 'Waiting', onTap: null),
+          (value: '$onTrip', label: 'On a trip', onTap: null),
+          (value: '$delivered', label: 'Delivered', onTap: null),
+        ],
+      ),
     );
   }
 }
@@ -907,17 +942,8 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TrText(
-            context.tr(text).toUpperCase(),
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(Colors.grey.shade600), letterSpacing: 1),
-          ),
-          if (hint != null) TrText(hint!, style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
-        ],
-      ),
+      padding: const EdgeInsets.fromLTRB(0, 8, 0, 10),
+      child: SectionTitle(text, subtitle: hint),
     );
   }
 }
@@ -935,7 +961,7 @@ class _ErrorBanner extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
       decoration: BoxDecoration(
         color: AppColors.pale(Colors.red.shade50),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.red.shade100),
       ),
       child: Row(
@@ -990,7 +1016,7 @@ class _DeliveryCard extends StatelessWidget {
             ? ('Picked up', LogisticsColors.dark, LogisticsColors.light)
             : d.tripId != null
                 ? ('Trip #${d.tripId}', LogisticsColors.dark, LogisticsColors.light)
-                : ('Waiting', const Color(0xFFE65100), const Color(0xFFFFF3E0));
+                : ('Waiting', const Color(0xFFA33B00), const Color(0xFFFFF3E0));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1016,25 +1042,39 @@ class _DeliveryCard extends StatelessWidget {
                                 child: Text('$stopNumber',
                                     style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
                               )
-                            : Icon(Icons.radio_button_unchecked, size: 28, color: Colors.grey.shade500),
+                            : Icon(Icons.radio_button_unchecked, size: 28, color: AppColors.textMuted),
                       ),
                     ),
                   ],
                   Expanded(
+                    flex: 2,
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: OrderNumberBadge(label: 'Order #${d.orderId}', color: LogisticsColors.dark),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  OrderStatusTag(label: chip, color: chipColor, background: chipBg),
+                  Flexible(
+                    flex: 3,
+                    child: Align(alignment: Alignment.centerRight, child: OrderStatusTag(label: chip, color: chipColor, background: chipBg)),
+                  ),
                   DropArrow(open: open, color: LogisticsColors.dark),
                 ],
               ),
               const SizedBox(height: 6),
-              TrText(
-                [if (d.cropName != null) context.cropName(d.cropName), formatKg(d.quantityKg)].join(' • '),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              Row(
+                children: [
+                  if (d.cropName != null) ...[
+                    CropPicture(names: [d.cropName], size: 44, radius: 13),
+                    const SizedBox(width: 11),
+                  ],
+                  Expanded(
+                    child: TrText(
+                      [if (d.cropName != null) context.cropName(d.cropName), formatKg(d.quantityKg)].join(' • '),
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.text),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 4),
               IconLine(
@@ -1108,7 +1148,7 @@ class _DeliveryCard extends StatelessWidget {
                         backgroundColor: LogisticsColors.dark,
                         foregroundColor: Colors.white,
                         minimumSize: const Size(48, 46),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
                     ),
                   ),
@@ -1118,7 +1158,7 @@ class _DeliveryCard extends StatelessWidget {
                 IconLine(
                   icon: Icons.undo,
                   text: d.releaseGivesStrike()
-                      ? 'Giving it back now adds a Strike.'
+                      ? 'Giving it back now adds a Violation.'
                       : context.trf('Free to give back until {time}.', {
                           'time': DateFormat('MMM d, h:mm a').format(d.giveBackFreeUntil!),
                         }),
@@ -1193,8 +1233,7 @@ class _OpenDeliveryCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: LogisticsColors.border),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1207,9 +1246,20 @@ class _OpenDeliveryCard extends StatelessWidget {
                   children: [
                     OrderNumberBadge(label: 'Order #${d.orderId}', color: LogisticsColors.dark),
                     const SizedBox(height: 4),
-                    TrText(
-                      [if (d.cropName != null) context.cropName(d.cropName), formatKg(d.weightKg)].join(' • '),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        if (d.cropName != null) ...[
+                          CropPicture(names: [d.cropName], size: 44, radius: 13),
+                          const SizedBox(width: 11),
+                        ],
+                        Expanded(
+                          child: TrText(
+                            [if (d.cropName != null) context.cropName(d.cropName), formatKg(d.weightKg)].join(' • '),
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.text),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1235,7 +1285,7 @@ class _OpenDeliveryCard extends StatelessWidget {
           if (d.buyerStrikes != null || d.buyerCompletedOrders != null)
             IconLine(
               icon: warn ? Icons.warning_amber_rounded : Icons.person_outline,
-              text: 'Buyer record: ${d.buyerCompletedOrders ?? 0} completed orders • ${d.buyerStrikes ?? 0} strikes',
+              text: 'Buyer record: ${d.buyerCompletedOrders ?? 0} completed orders • ${d.buyerStrikes ?? 0} violations',
             ),
           _FitsLine(fits: d.fitsVehicles),
           if (d.eta != null) EtaLine(eta: d.eta),
@@ -1269,7 +1319,7 @@ class _OpenDeliveryCard extends StatelessWidget {
                 backgroundColor: LogisticsColors.dark,
                 foregroundColor: Colors.white,
                 minimumSize: const Size(48, 46),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
             ),
           ),
@@ -1409,7 +1459,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                 '${widget.orderIds.length} order${widget.orderIds.length == 1 ? '' : 's'} • ${formatKg(widget.totalKg)}. '
                 'Drop-offs follow the numbers you ticked: '
                 '${widget.orderIds.map((id) => '#$id').join(' → ')}.',
-                style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 13),
+                style: TextStyle(color: AppColors.textMuted, fontSize: 13),
               ),
               const SizedBox(height: 16),
               const TrText('Driver', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -1434,8 +1484,8 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                       child: Material(
                         color: picked ? LogisticsColors.light : AppColors.surface,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: picked ? LogisticsColors.primary : Colors.grey.shade300),
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(color: picked ? LogisticsColors.primary : AppColors.edge),
                         ),
                         child: ListTile(
                           enabled: busyTrip == null && !_saving,
@@ -1445,12 +1495,12 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                           }),
                           leading: Icon(
                             picked ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                            color: busyTrip != null ? Colors.grey.shade300 : LogisticsColors.dark,
+                            color: busyTrip != null ? AppColors.edge : LogisticsColors.dark,
                           ),
                           title: Text(dr.fullName),
                           subtitle: TrText(
                             busyTrip != null ? 'On trip #${busyTrip.tripId}' : 'License ${dr.licenceNumber}',
-                            style: TextStyle(color: busyTrip != null ? Colors.red.shade400 : AppColors.ink(Colors.grey.shade700)),
+                            style: TextStyle(color: busyTrip != null ? Colors.red.shade400 : AppColors.textMuted),
                           ),
                         ),
                       ),
@@ -1479,8 +1529,8 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                       child: Material(
                         color: picked ? LogisticsColors.light : AppColors.surface,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: picked ? LogisticsColors.primary : Colors.grey.shade300),
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(color: picked ? LogisticsColors.primary : AppColors.edge),
                         ),
                         child: ListTile(
                           enabled: problem == null && !_saving,
@@ -1490,7 +1540,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                           }),
                           leading: Icon(
                             picked ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                            color: problem != null ? Colors.grey.shade300 : LogisticsColors.dark,
+                            color: problem != null ? AppColors.edge : LogisticsColors.dark,
                           ),
                           title: TrText('${v.model} • ${v.plateNumber}'),
                           subtitle: TrText(
@@ -1498,7 +1548,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                                 'Up to ${formatKg(v.maxWeightKg)}'
                                     '${v.maxWeightKg != null && v.maxWeightKg! > 0 ? ' • ${(widget.totalKg / v.maxWeightKg! * 100).toStringAsFixed(0)}% full' : ''}'
                                     '${v.refrigerated ? ' • Refrigerated' : ''}',
-                            style: TextStyle(color: problem != null ? Colors.red.shade400 : AppColors.ink(Colors.grey.shade700)),
+                            style: TextStyle(color: problem != null ? Colors.red.shade400 : AppColors.textMuted),
                           ),
                         ),
                       ),
@@ -1528,7 +1578,7 @@ class _CreateTripSheetState extends State<_CreateTripSheet> {
                   backgroundColor: LogisticsColors.dark,
                   foregroundColor: Colors.white,
                   minimumSize: const Size(48, 50),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 child: _saving
                     ? const SizedBox(
@@ -1713,9 +1763,9 @@ class _TripCard extends StatelessWidget {
     final data = LogisticsController.instance;
     final vehicle = data.vehicleById(trip.vehicleId);
     final (color, bg) = switch (trip.status) {
-      TripStatus.planned => (const Color(0xFFE65100), const Color(0xFFFFF3E0)),
+      TripStatus.planned => (const Color(0xFFA33B00), const Color(0xFFFFF3E0)),
       TripStatus.inTransit || TripStatus.completed => (LogisticsColors.dark, LogisticsColors.light),
-      _ => (Colors.grey.shade700, Colors.grey.shade200),
+      _ => (AppColors.textMuted, AppColors.line),
     };
     double kg = 0;
     for (final id in trip.orderIds) {
@@ -1856,7 +1906,7 @@ class _TripCard extends StatelessWidget {
                   backgroundColor: LogisticsColors.dark,
                   foregroundColor: Colors.white,
                   minimumSize: const Size(48, 46),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
               ),
             ),
@@ -1892,7 +1942,7 @@ class _NavigateButton extends StatelessWidget {
           foregroundColor: LogisticsColors.dark,
           side: const BorderSide(color: LogisticsColors.primary),
           minimumSize: const Size(48, 46),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
       );
     }

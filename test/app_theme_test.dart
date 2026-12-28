@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('the app theme is light', () {
     expect(AppTheme.light.brightness, Brightness.light);
-    expect(AppTheme.light.scaffoldBackgroundColor, Colors.white);
+    expect(AppTheme.light.scaffoldBackgroundColor, RoleTone.farmer.page);
   });
 
   test('each role has its own colour, on plain white surfaces', () {

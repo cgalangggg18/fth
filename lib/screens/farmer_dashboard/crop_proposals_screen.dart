@@ -215,7 +215,7 @@ class _CropProposalsScreenState extends State<CropProposalsScreen> {
             ElevatedButton.icon(
               onPressed: _requesting ? null : _request,
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4CAF50),
+                backgroundColor: const Color(0xFF2E7D32),
                 foregroundColor: Colors.white,
                 minimumSize: const Size(0, 46),
               ),

@@ -90,7 +90,7 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
   String? _errorMessage;
 
   // Farmer Theme Colors (Green System)
-  static const Color primaryGreen = Color(0xFF4CAF50);
+  static const Color primaryGreen = Color(0xFF2E7D32);
 
   /// The code is looked up by mobile number, so when the number passed in is
   /// not a mobile number the user types it here.
@@ -222,7 +222,7 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
       hasUnsavedInput: () => _otpControllers.any((c) => c.text.trim().isNotEmpty),
       color: primaryGreen,
       child: Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.page,
       appBar: signUpAppBar(
         context,
         accent: primaryGreen,
@@ -282,7 +282,7 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
                 margin: const EdgeInsets.only(bottom: 20),
                 decoration: BoxDecoration(
                   color: AppColors.pale(Colors.red.shade50),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: Colors.red.shade200),
                 ),
                 child: Row(
@@ -350,7 +350,7 @@ class _MailboxVerificationScreenState extends State<MailboxVerificationScreen> {
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: hasValue ? primaryGreen : Colors.grey.shade300,
+          color: hasValue ? primaryGreen : AppColors.edge,
           width: hasValue ? 2 : 1,
         ),
       ),

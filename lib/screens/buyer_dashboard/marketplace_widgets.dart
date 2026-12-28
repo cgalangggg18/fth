@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../utils/crop_photos.dart';
 import 'package:farmm/theme/app_theme.dart';
 import '../../utils/stable_network_image.dart';
 import 'package:intl/intl.dart';
 import '../../services/crop_service.dart';
-import '../../utils/crop_icons.dart';
 import '../../utils/crop_status.dart';
 import 'buyer_session.dart';
 import '../../providers/cart_provider.dart';
@@ -17,7 +17,10 @@ class BuyerColors {
   static const Color orange = Color(0xFFF57C00);
 
   /// Darker orange for small text on cream, where #F57C00 is hard to read.
-  static const Color dark = Color(0xFFE65100);
+  static const Color dark = Color(0xFF8A3400);
+
+  /// Dark brown on orange: white on #F57C00 is hard to read in sunlight.
+  static const Color onOrange = Color(0xFF2B1600);
 
   /// Cream (#FFF5E6): highlighted cards and backgrounds.
   static const Color cream = Color(0xFFFFF5E6);
@@ -54,11 +57,11 @@ class FarmerAvatar extends StatelessWidget {
       color: AppColors.pale(BuyerColors.cream),
       alignment: Alignment.center,
       child: initials.isEmpty
-          ? Icon(Icons.person, size: size * 0.55, color: BuyerColors.orange)
+          ? Icon(Icons.person, size: size * 0.55, color: BuyerColors.dark)
           : TrText(
               initials,
               style: TextStyle(
-                color: BuyerColors.orange,
+                color: BuyerColors.dark,
                 fontWeight: FontWeight.bold,
                 fontSize: size * 0.36,
               ),
@@ -235,7 +238,7 @@ class CropTag extends StatelessWidget {
     super.key,
     required this.icon,
     required this.text,
-    this.color = Colors.white,
+    this.color = BuyerColors.onOrange,
     required this.background,
     this.border,
   });
@@ -276,47 +279,23 @@ class UnavailableBadge extends StatelessWidget {
   Widget build(BuildContext context) => CropTag(icon: Icons.block, text: label, background: const Color(0xFF616161));
 }
 
-/// Farmer-uploaded crop photo, or the crop's icon when there is none.
+/// The farmer's crop photo, else the ready-made one, else the crop's icon.
 class CropPhoto extends StatelessWidget {
   final CropData crop;
   final double iconSize;
-  const CropPhoto({super.key, required this.crop, this.iconSize = 40});
+
+  /// Marks a ready-made photo "Sample photo" (large pictures).
+  final bool sampleLabel;
+  const CropPhoto({super.key, required this.crop, this.iconSize = 40, this.sampleLabel = false});
 
   @override
-  Widget build(BuildContext context) {
-    final fallback = _IconFallback(crop: crop, size: iconSize);
-    final url = crop.photoUrl;
-    if (url == null) return fallback;
-
-    return Image(
-      image: StableNetworkImage(url),
-      fit: BoxFit.cover,
-      width: double.infinity,
-      height: double.infinity,
-      loadingBuilder: (context, child, progress) =>
-          progress == null ? child : Container(color: AppColors.pale(Colors.grey.shade100)),
-      errorBuilder: (context, error, stackTrace) => fallback,
-    );
-  }
-}
-
-class _IconFallback extends StatelessWidget {
-  final CropData crop;
-  final double size;
-  const _IconFallback({required this.crop, required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    // The crop type ("Peanut") first, then the farmer's own listing title.
-    final icon = CropIcons.cropIconForAny([crop.cropTypeName, crop.name]);
-    return Container(
-      width: double.infinity,
-      height: double.infinity,
-      color: icon.color.withValues(alpha: 0.10),
-      alignment: Alignment.center,
-      child: TrText(icon.emoji, style: TextStyle(fontSize: size)),
-    );
-  }
+  Widget build(BuildContext context) => CropPicture(
+        url: crop.photoUrl,
+        // The crop type ("Peanut") first, then the farmer's own listing title.
+        names: [crop.cropTypeName, crop.name],
+        radius: 0,
+        sampleLabel: sampleLabel,
+      );
 }
 
 /// "On sale" / "Pre-order" pill of a listing (rules in [SaleStatusResolver]).
@@ -332,7 +311,7 @@ class SaleStatusBadge extends StatelessWidget {
   const SaleStatusBadge({super.key, required this.crop, this.compact = false});
 
   /// Text of the Pre-order pill: a darker orange that stays readable on cream.
-  static const Color preOrderText = Color(0xFFB34700);
+  static const Color preOrderText = Color(0xFF8A3400);
 
   /// Labels from [CartProvider.unavailableLabel] that mean "no stock to sell".
   static const Set<String> _noStockLabels = {'Sold out', 'Fully reserved', 'Stock not set', 'Unavailable'};
@@ -350,7 +329,7 @@ class SaleStatusBadge extends StatelessWidget {
     final status = SaleStatusResolver.of(crop);
     final onSale = status == SaleStatus.onSale;
     final text = compact ? SaleStatusResolver.label(status) : SaleStatusResolver.labelWithDate(crop);
-    final fg = onSale ? Colors.white : preOrderText;
+    final fg = onSale ? BuyerColors.onOrange : preOrderText;
 
     return Tooltip(
       // Long-press explains the badge in a sentence.
@@ -405,7 +384,7 @@ class MarketplaceMessage extends StatelessWidget {
                   TrText(
                     message,
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.ink(Colors.grey.shade600), height: 1.4),
+                    style: TextStyle(color: AppColors.textMuted, height: 1.4),
                   ),
                   if (action != null) ...[const SizedBox(height: 20), action!],
                 ],
@@ -437,7 +416,7 @@ class MarketplaceLoading extends StatelessWidget {
                 children: [
                   const CircularProgressIndicator(color: BuyerColors.orange),
                   const SizedBox(height: 16),
-                  TrText(label, style: TextStyle(color: AppColors.ink(Colors.grey.shade600))),
+                  TrText(label, style: TextStyle(color: AppColors.textMuted)),
                 ],
               ),
             ),
@@ -478,14 +457,14 @@ class MarketplaceError extends StatelessWidget {
       action: needsLogin
           ? ElevatedButton(
               onPressed: () => BuyerSession.logout(context, openLogin: true),
-              style: ElevatedButton.styleFrom(backgroundColor: BuyerColors.orange, foregroundColor: Colors.white),
-              child: const TrText('LOG IN AGAIN'),
+              style: ElevatedButton.styleFrom(backgroundColor: BuyerColors.orange, foregroundColor: BuyerColors.onOrange),
+              child: const TrText('Log in again'),
             )
           : OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
               label: const TrText('Retry'),
-              style: OutlinedButton.styleFrom(foregroundColor: BuyerColors.orange),
+              style: OutlinedButton.styleFrom(foregroundColor: BuyerColors.dark),
             ),
     );
   }

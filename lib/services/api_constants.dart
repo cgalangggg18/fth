@@ -49,6 +49,12 @@ class ApiConstants {
   static const String moverV2RegisterEndpoint = '/api/movers/v2/register/';
   static const String moverV2ReapplyEndpoint = '/api/movers/v2/reapply/';
 
+  // Old (V1) registration, used only by PhoneCheck to ask whether a mobile
+  // number already has an account. Never used to register.
+  static const String farmerV1RegisterEndpoint = '/api/farmers/register/';
+  static const String businessV1RegisterEndpoint = '/api/businesses/register/';
+  static const String moverV1RegisterEndpoint = '/api/movers/register/';
+
   // Farmers Crops & Listings routes from backend resolver
   static const String cropTypesEndpoint = '/api/farmers/crop-types/';
   static const String cropsEndpoint = '/api/farmers/crops/';

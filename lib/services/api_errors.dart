@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../utils/server_words.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
@@ -63,8 +64,9 @@ class ApiErrors {
     } catch (_) {
       return null; // not JSON, e.g. an HTML "Server Error (500)" page
     }
-    final text = _firstMessage(decoded, 0);
-    if (text == null) return null;
+    final found = _firstMessage(decoded, 0);
+    if (found == null) return null;
+    final text = inAppWords(found);
     return text.length > 200 ? '${text.substring(0, 200)}...' : text;
   }
 

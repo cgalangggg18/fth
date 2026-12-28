@@ -69,8 +69,8 @@ class OrderSearchBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: Colors.grey.shade300),
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: AppColors.edge),
     );
     final range = dates;
     final format = DateFormat('MMM d');
@@ -120,8 +120,8 @@ class OrderSearchBar extends StatelessWidget {
                 onPressed: () => _pickDates(context),
                 style: IconButton.styleFrom(
                   backgroundColor: range == null ? AppColors.surface : accent.withValues(alpha: 0.12),
-                  side: BorderSide(color: range == null ? Colors.grey.shade300 : accent),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  side: BorderSide(color: range == null ? AppColors.edge : accent),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 icon: Icon(Icons.calendar_month_outlined, color: accent),
               ),

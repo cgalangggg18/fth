@@ -147,8 +147,8 @@ class _DropSectionState extends State<DropSection> with AutomaticKeepAliveClient
       margin: widget.margin,
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: open ? widget.color.withValues(alpha: 0.4) : Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: open ? widget.color.withValues(alpha: 0.4) : AppColors.line),
       ),
       child: Material(
         color: Colors.transparent,
@@ -159,7 +159,7 @@ class _DropSectionState extends State<DropSection> with AutomaticKeepAliveClient
               button: true,
               expanded: open,
               child: InkWell(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(20),
                 onTap: () {
                   if (group == null) {
                     setState(() => _openAlone = !_openAlone);

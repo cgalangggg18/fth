@@ -7,7 +7,6 @@ import '../../providers/cart_provider.dart';
 import '../../services/auth_service.dart';
 import 'buyer_session.dart';
 import 'cart_screen.dart';
-import 'marketplace_widgets.dart' show BuyerColors;
 import '../../localization/app_phrases.dart';
 import '../../widgets/app_header.dart';
 
@@ -29,6 +28,7 @@ PreferredSizeWidget buyerAppBar({
   List<Widget> actions = const [],
   PreferredSizeWidget? bottom,
   bool showBack = false,
+  bool flat = false,
 }) =>
     tabAppBar(
       title: title,
@@ -36,6 +36,7 @@ PreferredSizeWidget buyerAppBar({
       titleWidget: titleWidget,
       bottom: bottom,
       showBack: showBack,
+      flat: flat,
       actions: [
         for (var i = 0; i < actions.length; i++) ...[
           if (i > 0) const SizedBox(width: 8),
@@ -44,87 +45,8 @@ PreferredSizeWidget buyerAppBar({
       ],
     );
 
-/// A round cream button with an orange icon and an optional red count, for
-/// the buyer header.
-class BuyerHeaderButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onPressed;
-
-  /// Shown as a small red count on the button when above 0.
-  final int count;
-
-  const BuyerHeaderButton({
-    super.key,
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-    this.count = 0,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onPressed != null;
-    final label = count > 0 ? '$tooltip ($count)' : tooltip;
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: label,
-      excludeSemantics: true,
-      child: Tooltip(
-        message: label,
-        // 48 px: the size a thumb hits easily.
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Material(
-                color: AppColors.pale(BuyerColors.cream),
-                shape: const CircleBorder(side: BorderSide(color: BuyerColors.creamBorder)),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: onPressed,
-                  child: Center(
-                    child: Icon(
-                      icon,
-                      size: 21,
-                      color: enabled ? BuyerColors.orange : BuyerColors.orange.withValues(alpha: 0.4),
-                    ),
-                  ),
-                ),
-              ),
-              if (count > 0)
-                Positioned(
-                  top: -3,
-                  right: -3,
-                  child: IgnorePointer(
-                    child: Container(
-                      constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.red,
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(color: Colors.white, width: 1.5),
-                      ),
-                      alignment: Alignment.center,
-                      child: TrText(
-                        count > 99 ? '99+' : '$count',
-                        // Never scaled, so it always fits on the button.
-                        textScaler: TextScaler.noScaling,
-                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
+/// A round button of the buyer header.
+typedef BuyerHeaderButton = HeaderButton;
 
 /// The cart button of the buyer header, with the number of cart lines.
 class BuyerCartButton extends StatelessWidget {
@@ -207,63 +129,12 @@ class _BuyerGreetingState extends State<BuyerGreeting> {
   @override
   Widget build(BuildContext context) {
     final name = _name();
-    final initial = name.isEmpty ? '?' : name.characters.first.toUpperCase();
-
-    return Row(
-      children: [
-        Semantics(
-          button: widget.onAvatarTap != null,
-          label: 'Profile',
-          excludeSemantics: true,
-          child: GestureDetector(
-            onTap: widget.onAvatarTap,
-            child: Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: AppColors.pale(BuyerColors.cream),
-                shape: BoxShape.circle,
-                border: Border.all(color: BuyerColors.orange, width: 2),
-              ),
-              alignment: Alignment.center,
-              child: TrText(
-                initial,
-                // Never scaled: the letter must stay inside the circle.
-                textScaler: TextScaler.noScaling,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFFE65100)),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Greeting and date on a small line, the name on its own line,
-              // so the name always shows (Filipino greetings are longer).
-              Text(
-                '${context.tr(_greetingFor(_now))} · ${DateFormat('EEE, MMM d').format(_now)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12.5, color: AppColors.ink(Colors.grey.shade700), fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 1),
-              // A very long name shrinks to fit instead of being cut off.
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  '$name!',
-                  maxLines: 1,
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.text),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+    final tone = RoleTone.current;
+    return HeaderGreeting(
+      line: '${context.tr(_greetingFor(_now))} · ${DateFormat('EEE, MMM d').format(_now)}',
+      name: name,
+      tone: tone,
+      onTap: widget.onAvatarTap,
     );
   }
 }

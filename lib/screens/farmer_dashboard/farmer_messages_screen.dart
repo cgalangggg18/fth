@@ -14,7 +14,7 @@ import '../../widgets/app_header.dart';
 // buyer's message without having to open that buyer's order first.
 
 /// The farmer dashboard's greens (same as farmer_dashboard_screen.dart).
-const Color _primaryGreen = Color(0xFF4CAF50);
+const Color _primaryGreen = Color(0xFF2E7D32);
 const Color _darkGreen = Color(0xFF2E7D32);
 
 /// Green chat colours for farmers.
@@ -131,7 +131,7 @@ class _FarmerMessagesScreenState extends State<FarmerMessagesScreen> {
             return Container(
               margin: const EdgeInsets.all(12),
               padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-              decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(color: AppColors.pale(Colors.red.shade50), borderRadius: BorderRadius.circular(14)),
               child: Row(
                 children: [
                   Icon(Icons.cloud_off_rounded, color: Colors.red[700], size: 20),
@@ -207,7 +207,7 @@ class _ScrollableNote extends StatelessWidget {
                     ),
                     if (message.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      TrText(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.ink(Colors.grey.shade600), height: 1.4)),
+                      TrText(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted, height: 1.4)),
                     ],
                     if (action != null) ...[const SizedBox(height: 20), action!],
                   ],
@@ -224,9 +224,7 @@ class _ScrollableNote extends StatelessWidget {
 /// Chat icon with a red unread count; opens the farmer's inbox. Put it in
 /// the dashboard header next to the notification bell.
 class FarmerMessagesButton extends StatefulWidget {
-  final Color iconColor;
-
-  const FarmerMessagesButton({super.key, this.iconColor = Colors.black87});
+  const FarmerMessagesButton({super.key});
 
   @override
   State<FarmerMessagesButton> createState() => _FarmerMessagesButtonState();
@@ -253,11 +251,10 @@ class _FarmerMessagesButtonState extends State<FarmerMessagesButton> {
       listenable: _inbox,
       builder: (context, _) {
         final unread = _inbox.unreadTotal;
-        return BadgeIconButton(
+        return HeaderButton(
           icon: unread > 0 ? Icons.chat_bubble : Icons.chat_bubble_outline,
           count: unread,
-          tooltip: context.tr('Messages'),
-          iconColor: unread > 0 ? _darkGreen : widget.iconColor,
+          tooltip: 'Messages',
           onPressed: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const FarmerMessagesScreen()),

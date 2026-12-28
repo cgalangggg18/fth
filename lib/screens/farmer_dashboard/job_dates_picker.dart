@@ -199,7 +199,7 @@ class _JobDatesPickerState extends State<JobDatesPicker> {
                     foregroundColor: color,
                     side: BorderSide(color: color),
                     minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   child: const TrText('Cancel'),
                 ),
@@ -212,7 +212,7 @@ class _JobDatesPickerState extends State<JobDatesPicker> {
                     backgroundColor: color,
                     foregroundColor: Colors.white,
                     minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   child: const TrText('Use these dates', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
@@ -248,13 +248,13 @@ class _JobDatesPickerState extends State<JobDatesPicker> {
       button: true,
       selected: active,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: active ? work.band.withValues(alpha: 0.45) : null,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: active ? work.color : Colors.grey.shade400, width: active ? 2 : 1),
           ),
           child: Column(

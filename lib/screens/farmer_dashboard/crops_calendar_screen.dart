@@ -114,13 +114,13 @@ class _CropsCalendarScreenState extends State<CropsCalendarScreen> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.info_outline, size: 16, color: Color(0xFFE65100)),
+                      const Icon(Icons.info_outline, size: 16, color: Color(0xFFA33B00)),
                       const SizedBox(width: 6),
                       Expanded(
                         child: TrText(
                           '{n} crops to harvest at the same time. Plan your workers and transport.',
                           values: {'n': harvests},
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFE65100)),
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFA33B00)),
                         ),
                       ),
                     ],

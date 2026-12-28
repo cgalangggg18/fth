@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'api_constants.dart';
 import 'api_errors.dart';
 import 'offline_cache.dart' show OfflineCache;
+import 'delivery_proof.dart';
 import 'unsent_messages.dart';
 import 'registration_service.dart';
 
@@ -116,6 +117,8 @@ class AuthService {
 
   /// The free server sleeps when idle and can need up to a minute to wake up.
   static const Duration loginTimeout = Duration(seconds: 60);
+  /// How long the opening screen waits for the saved login to be renewed.
+  static const Duration startupWait = Duration(seconds: 5);
   static const Duration profileTimeout = Duration(seconds: 30);
 
   static const Map<String, String> _jsonHeaders = {
@@ -236,8 +239,9 @@ class AuthService {
           .timeout(const Duration(seconds: 20));
       // A newer login or a logout happened while this was on its way.
       if (_refreshToken != refresh) return _Renewal.rejected;
-      if (response.statusCode >= 500) {
-        // The server is having a problem; the session itself may be fine.
+      if (response.statusCode >= 500 || response.statusCode == 429) {
+        // The server is having a problem, or too many phones ask at once (many
+        // share one address on mobile data); the session itself may be fine.
         _lastRenewalError = http.ClientException('Server error (${response.statusCode}).');
         return _Renewal.unreachable;
       }
@@ -360,7 +364,9 @@ class AuthService {
     isAuthenticated = true;
 
     if (_refreshToken != null) {
-      final outcome = await _renewOnce();
+      // With a weak signal the app opens with the saved information; the
+      // renewal goes on, and [sessionExpired] tells if it is refused.
+      final outcome = await _renewOnce().timeout(startupWait, onTimeout: () => _Renewal.unreachable);
       if (outcome == _Renewal.rejected) {
         _clearSession();
         return null;
@@ -396,6 +402,7 @@ class AuthService {
       // The saved lists belong to this account.
       unawaited(OfflineCache.clear());
       unawaited(UnsentMessages.clear());
+      unawaited(DeliveryProof.clear());
     }
     authenticatedHeaders.remove('Authorization');
     _refreshToken = null;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/delivery_estimate.dart';
 import 'package:farmm/theme/app_theme.dart';
 import '../../utils/stable_network_image.dart';
 import 'package:provider/provider.dart';
@@ -278,7 +279,7 @@ class _ProfileBody extends StatelessWidget {
                   decoration: BoxDecoration(color: AppColors.pale(BuyerColors.cream), borderRadius: BorderRadius.circular(20)),
                   child: TrText(
                     '${listings.length}',
-                    style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold),
+                    style: const TextStyle(color: BuyerColors.dark, fontWeight: FontWeight.bold),
                   ),
                 ),
             ],
@@ -430,7 +431,7 @@ class _CoverFallback extends StatelessWidget {
       ),
       alignment: Alignment.centerRight,
       padding: const EdgeInsets.only(right: 24),
-      child: Icon(Icons.agriculture, size: 84, color: BuyerColors.orange.withValues(alpha: 0.18)),
+      child: Icon(Icons.agriculture, size: 84, color: BuyerColors.dark.withValues(alpha: 0.18)),
     );
   }
 }
@@ -446,13 +447,13 @@ class _Line extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 16, color: AppColors.ink(Colors.grey.shade600))),
+        Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 16, color: AppColors.textMuted)),
         const SizedBox(width: 6),
         Expanded(
           child: TrText(
             text,
             style: TextStyle(
-              color: muted ? Colors.grey[500] : AppColors.ink(Colors.grey.shade800),
+              color: muted ? Colors.grey[500] : AppColors.text,
               fontStyle: muted ? FontStyle.italic : FontStyle.normal,
               fontSize: 13.5,
             ),
@@ -513,7 +514,7 @@ class _Stat extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Icon(icon, size: 20, color: BuyerColors.orange),
+          Icon(icon, size: 20, color: BuyerColors.dark),
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -522,7 +523,7 @@ class _Stat extends StatelessWidget {
           // One line that shrinks, instead of breaking a word at large text.
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: TrText(label, maxLines: 1, style: TextStyle(color: AppColors.ink(Colors.grey.shade700), fontSize: 12)),
+            child: TrText(label, maxLines: 1, style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
           ),
         ],
       ),
@@ -542,15 +543,15 @@ class _FarmsCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.agriculture_outlined, size: 19, color: BuyerColors.orange),
+              const Icon(Icons.agriculture_outlined, size: 19, color: BuyerColors.dark),
               const SizedBox(width: 8),
               TrText(farms.length > 1 ? 'Farms' : 'Farm', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ],
@@ -597,7 +598,7 @@ class _TrustNote extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: BuyerColors.verified.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -625,7 +626,7 @@ class _RefreshErrorBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-      decoration: BoxDecoration(color: Colors.red[50], borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: Colors.red[50], borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
           Icon(Icons.cloud_off, size: 18, color: Colors.red[700]),
@@ -633,7 +634,7 @@ class _RefreshErrorBanner extends StatelessWidget {
           Expanded(child: TrText(message, style: TextStyle(color: Colors.red[800], fontSize: 12.5))),
           TextButton(
             onPressed: onRetry,
-            style: TextButton.styleFrom(foregroundColor: BuyerColors.orange),
+            style: TextButton.styleFrom(foregroundColor: BuyerColors.dark),
             child: const TrText('Retry'),
           ),
         ],
@@ -650,7 +651,7 @@ class _EmptyCrops extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
       child: Column(
         children: [
           Icon(Icons.eco_outlined, size: 44, color: Colors.grey[350]),
@@ -664,7 +665,7 @@ class _EmptyCrops extends StatelessWidget {
             TrText(
               'Check back later: new harvests show up here when this farmer lists them.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5),
+              style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
             ),
           ],
         ],
@@ -700,7 +701,7 @@ class _CropTile extends StatelessWidget {
     } else if (stage.isNotEmpty) {
       when = 'Stage: $stage';
     } else {
-      when = 'Harvest date not set';
+      when = noHarvestDateLabel(crop);
     }
     final stock = !crop.hasAvailableKg
         ? 'Stock not set'
@@ -708,23 +709,23 @@ class _CropTile extends StatelessWidget {
 
     return Material(
       color: AppColors.surface,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: highlighted ? BuyerColors.orange : Colors.grey.shade200,
+              color: highlighted ? BuyerColors.orange : AppColors.line,
               width: highlighted ? 1.5 : 1,
             ),
           ),
           child: Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 child: SizedBox(width: 84, height: 84, child: CropPhoto(crop: crop, iconSize: 34)),
               ),
               const SizedBox(width: 12),
@@ -761,7 +762,7 @@ class _CropTile extends StatelessWidget {
                         crop.buyerDescription!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: AppColors.ink(Colors.grey.shade600), fontSize: 12.5),
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
                       ),
                     const SizedBox(height: 4),
                     // On sale / Pre-order; shrinks to fit at large text sizes.
@@ -772,14 +773,14 @@ class _CropTile extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: unavailable != null ? Colors.red[700] : AppColors.ink(Colors.grey.shade700),
+                        color: unavailable != null ? Colors.red[700] : AppColors.textMuted,
                         fontSize: 12,
                       ),
                     ),
                     const SizedBox(height: 4),
                     TrText(
                       BuyerFormat.pricePerKg(crop.price),
-                      style: const TextStyle(color: BuyerColors.orange, fontWeight: FontWeight.bold, fontSize: 14.5),
+                      style: const TextStyle(color: BuyerColors.dark, fontWeight: FontWeight.bold, fontSize: 14.5),
                     ),
                   ],
                 ),
@@ -826,7 +827,7 @@ class _AddButton extends StatelessWidget {
                   ),
                   child: Icon(
                     blocked ? Icons.block : (inCart ? Icons.shopping_cart : Icons.add_shopping_cart),
-                    color: blocked ? Colors.grey : (inCart ? Colors.white : BuyerColors.orange),
+                    color: blocked ? AppColors.grey : (inCart ? BuyerColors.onOrange : BuyerColors.dark),
                     size: 21,
                   ),
                 ),
@@ -836,7 +837,7 @@ class _AddButton extends StatelessWidget {
           if (inCart) ...[
             TrText(
               BuyerFormat.kg(inCartKg),
-              style: const TextStyle(color: BuyerColors.orange, fontSize: 12, fontWeight: FontWeight.bold),
+              style: const TextStyle(color: BuyerColors.dark, fontSize: 12, fontWeight: FontWeight.bold),
             ),
           ],
         ],

@@ -65,7 +65,7 @@ class UnreadCountBadge extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(minWidth: 22),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(14)),
       child: TrText(
         count > 99 ? '99+' : '$count',
         textAlign: TextAlign.center,
@@ -122,11 +122,11 @@ class ChatDaySeparator extends StatelessWidget {
       child: Center(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(color: AppColors.line, borderRadius: BorderRadius.circular(14)),
           child: TrText(
             chatDayLabel(day),
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade700), fontWeight: FontWeight.w600),
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted, fontWeight: FontWeight.w600),
           ),
         ),
       ),
@@ -196,7 +196,7 @@ class _ChatRemoteImageState extends State<ChatRemoteImage> {
 
   @override
   Widget build(BuildContext context) {
-    final iconColor = widget.onDark ? Colors.white70 : Colors.grey.shade500;
+    final iconColor = widget.onDark ? Colors.white70 : AppColors.textMuted;
     final url = _url;
     if (_failed) {
       return Center(
@@ -371,7 +371,7 @@ class ChatRoleStyle {
   const ChatRoleStyle(this.color, this.light, this.label, this.icon);
 
   static const ChatRoleStyle farmer = ChatRoleStyle(Color(0xFF2E7D32), Color(0xFFE8F5E9), 'Farmer', Icons.agriculture);
-  static const ChatRoleStyle buyer = ChatRoleStyle(Color(0xFFF57C00), Color(0xFFFFF5E6), 'Buyer', Icons.storefront);
+  static const ChatRoleStyle buyer = ChatRoleStyle(Color(0xFF8A3400), Color(0xFFFFF0DD), 'Buyer', Icons.storefront);
   static const ChatRoleStyle logistics = ChatRoleStyle(Color(0xFF0277BD), Color(0xFFE1F5FE), 'Logistics', Icons.local_shipping);
   static const ChatRoleStyle testBuyer = ChatRoleStyle(Color(0xFF6D4C41), Color(0xFFEFEBE9), 'Test buyer', Icons.science_outlined);
   static const ChatRoleStyle unknown = ChatRoleStyle(Color(0xFF757575), Color(0xFFEEEEEE), 'Unavailable', Icons.person_off_outlined);
@@ -539,15 +539,11 @@ class ChatParticipantTitle extends StatelessWidget {
   /// Shows "View profile" under the badge when set.
   final VoidCallback? onViewProfile;
 
-  /// The colour of "View profile" (the viewer's theme).
-  final Color? linkColor;
-
   const ChatParticipantTitle({
     super.key,
     required this.participant,
     this.badges = const [],
     this.onViewProfile,
-    this.linkColor,
   });
 
   @override
@@ -564,7 +560,7 @@ class ChatParticipantTitle extends StatelessWidget {
                 ChatDirectory.displayName(participant),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.text),
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: RoleTone.current.onHead),
               ),
             ),
             for (final b in badges) ...[const SizedBox(width: 4), b],
@@ -581,7 +577,7 @@ class ChatParticipantTitle extends StatelessWidget {
                   participant.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+                  style: TextStyle(fontSize: 12, color: RoleTone.current.onHead),
                 ),
               ),
             ],
@@ -591,7 +587,7 @@ class ChatParticipantTitle extends StatelessWidget {
           TextButton(
             onPressed: onViewProfile,
             style: TextButton.styleFrom(
-              foregroundColor: linkColor ?? ChatRoleStyle.of(participant).color,
+              foregroundColor: RoleTone.current.onHead,
               padding: EdgeInsets.zero,
               // At least 44 px tall, so it is easy to hit with a thumb.
               minimumSize: const Size(48, 44),
@@ -660,12 +656,12 @@ Future<void> showChatProfileSheet(
             for (final f in facts) _ProfileLine(icon: Icons.insights_outlined, text: f),
             const SizedBox(height: 10),
             TrText(
-              'ORDERS TOGETHER',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.ink(Colors.grey.shade600), letterSpacing: 0.8),
+              'Orders together',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted, letterSpacing: 0.8),
             ),
             const SizedBox(height: 6),
             if (orders.isEmpty)
-              TrText('No orders together yet.', style: TextStyle(color: AppColors.ink(Colors.grey.shade600)))
+              TrText('No orders together yet.', style: TextStyle(color: AppColors.textMuted))
             else
               for (final o in orders.take(20))
                 Container(
@@ -707,7 +703,7 @@ class _ProfileLine extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: [
-            Icon(icon, size: 18, color: color ?? AppColors.ink(Colors.grey.shade600)),
+            Icon(icon, size: 18, color: color ?? AppColors.textMuted),
             const SizedBox(width: 8),
             Expanded(child: Text(text, style: TextStyle(fontSize: 13.5, color: color ?? AppColors.text))),
           ],
@@ -784,7 +780,7 @@ class ConversationTile extends StatelessWidget {
                               conversation.participant.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+                              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                             ),
                           ),
                         ],
@@ -797,7 +793,7 @@ class ConversationTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13,
-                        color: conversation.blocked ? Colors.red.shade700 : AppColors.ink(Colors.grey.shade700),
+                        color: conversation.blocked ? Colors.red.shade700 : AppColors.textMuted,
                         fontWeight: hasUnread ? FontWeight.w600 : FontWeight.normal,
                       ),
                     ),

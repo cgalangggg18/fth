@@ -132,7 +132,7 @@ class _BirthdateSheetState extends State<_BirthdateSheet> {
               child: Container(
                 width: 40,
                 height: 4,
-                decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
+                decoration: BoxDecoration(color: AppColors.edge, borderRadius: BorderRadius.circular(2)),
               ),
             ),
             const SizedBox(height: 14),
@@ -212,7 +212,7 @@ class _BirthdateSheetState extends State<_BirthdateSheet> {
                 backgroundColor: widget.accent,
                 foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(52),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               child: const TrText('OK', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ),

@@ -2,17 +2,16 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
 /// One filter above an order list, e.g. "Waiting (2)". The same shape and
-/// size for every role: pale with an outline in the role's colour when
-/// chosen, white with a grey outline when not.
+/// size for every role: dark when chosen, white when not.
 class OrderFilterChip extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onSelected;
 
-  /// The role's colour for the chosen chip's outline and text.
+  /// The role's colour.
   final Color color;
 
-  /// The role's pale colour behind the chosen chip.
+  /// The role's pale colour.
   final Color light;
 
   /// A small dot in this colour: these orders need the user.
@@ -34,14 +33,15 @@ class OrderFilterChip extends StatelessWidget {
         label: Text(label, maxLines: 1),
         selected: selected,
         onSelected: (_) => onSelected(),
-        selectedColor: light,
+        selectedColor: AppColors.text,
         backgroundColor: AppColors.surface,
         showCheckmark: false,
-        side: BorderSide(color: selected ? color : Colors.grey.shade300),
+        side: BorderSide.none,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
         labelStyle: TextStyle(
-          fontSize: 12.5,
+          fontSize: 14,
           fontWeight: FontWeight.bold,
-          color: selected ? color : AppColors.textMuted,
+          color: selected ? Colors.white : AppColors.text,
         ),
       );
 }

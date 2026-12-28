@@ -37,7 +37,7 @@ class DocumentSourcePicker {
   static Future<PickedDocument?> pick(
     BuildContext context, {
     required String title,
-    Color accentColor = const Color(0xFF4CAF50),
+    Color accentColor = const Color(0xFF2E7D32),
     bool selfie = false,
   }) async {
     final source = await showModalBottomSheet<_Source>(
@@ -56,7 +56,7 @@ class DocumentSourcePicker {
               TrText(
                 'JPG or PNG, up to 10 MB. Make sure the whole document is clear and readable.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: AppColors.ink(Colors.grey.shade600)),
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
               ),
               const SizedBox(height: 8),
               ListTile(

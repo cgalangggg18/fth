@@ -203,9 +203,9 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
   InputDecoration _decoration(String label) {
     return InputDecoration(
       labelText: label,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: widget.color, width: 2),
       ),
       floatingLabelStyle: TextStyle(color: widget.color),
@@ -216,7 +216,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       scrollable: true,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Text(context.loc('request_new_code_title')),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -260,7 +260,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          style: TextButton.styleFrom(foregroundColor: AppColors.ink(Colors.grey.shade700), minimumSize: const Size(64, 48)),
+          style: TextButton.styleFrom(foregroundColor: AppColors.textMuted, minimumSize: const Size(64, 48)),
           child: Text(context.loc('cancel')),
         ),
         ElevatedButton(
@@ -269,7 +269,7 @@ class _NewCodeDialogState extends State<_NewCodeDialog> {
             backgroundColor: widget.color,
             foregroundColor: Colors.white,
             minimumSize: const Size(64, 48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
           child: Text(context.loc('send_request')),
         ),

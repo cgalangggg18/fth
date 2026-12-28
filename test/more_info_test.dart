@@ -6,18 +6,18 @@ void main() {
   testWidgets('details show only after tapping the short line', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Scaffold(
-        body: MoreInfo(summary: 'When is a Strike added?', details: ['Withdrawing late adds a Strike.']),
+        body: MoreInfo(summary: 'When is a Violation added?', details: ['Withdrawing late adds a Violation.']),
       ),
     ));
-    expect(find.text('When is a Strike added?'), findsOneWidget);
-    expect(find.text('Withdrawing late adds a Strike.'), findsNothing);
+    expect(find.text('When is a Violation added?'), findsOneWidget);
+    expect(find.text('Withdrawing late adds a Violation.'), findsNothing);
 
-    await tester.tap(find.text('When is a Strike added?'));
+    await tester.tap(find.text('When is a Violation added?'));
     await tester.pumpAndSettle();
-    expect(find.text('Withdrawing late adds a Strike.'), findsOneWidget);
+    expect(find.text('Withdrawing late adds a Violation.'), findsOneWidget);
 
-    await tester.tap(find.text('When is a Strike added?'));
+    await tester.tap(find.text('When is a Violation added?'));
     await tester.pumpAndSettle();
-    expect(find.text('Withdrawing late adds a Strike.'), findsNothing);
+    expect(find.text('Withdrawing late adds a Violation.'), findsNothing);
   });
 }

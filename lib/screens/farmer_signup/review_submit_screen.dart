@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../localization/app_phrases.dart';
+import '../../services/phone_check.dart';
 import '../../widgets/help_sheet.dart';
 import '../../widgets/signup_style.dart';
 import 'package:farmm/theme/app_theme.dart';
@@ -87,12 +89,17 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
           );
         } else {
           String errorMsg = RegistrationService.lastError ?? l10n.translate('registration_failed');
+          if (RegistrationService.isPhoneTaken(errorMsg)) {
+            PhoneCheck.markUsed(provider.model.phoneNumber);
+            _changeNumber(provider);
+            return;
+          }
           bool isDuplicate = errorMsg.contains('already exists') || errorMsg.contains('already registered') || errorMsg.contains('already taken');
 
           showDialog(
             context: context,
             builder: (dialogContext) => AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
               title: Text(isDuplicate ? 'Account Already Exists' : l10n.translate('registration_failed')),
               content: SingleChildScrollView(
                 child: Text(errorMsg),
@@ -101,8 +108,8 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                 if (isDuplicate)
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF4CAF50),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      backgroundColor: const Color(0xFF2E7D32),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                     onPressed: () {
                       Navigator.pop(dialogContext);
@@ -124,6 +131,23 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
     }
   }
 
+  /// Somebody took the number since the first step (or it could not be
+  /// checked then). The farmer changes it here, so nothing typed is lost.
+  Future<void> _changeNumber(FarmerRegistrationProvider provider) async {
+    final model = provider.model;
+    final number = await showDialog<String>(
+      context: context,
+      builder: (_) => _ChangeNumberDialog(current: model.phoneNumber),
+    );
+    if (number == null || !mounted) return;
+    provider.updateAccountDetails(
+      phoneNumber: number,
+      email: model.email,
+      username: model.username,
+      password: model.password,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -137,7 +161,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
       child: Scaffold(
       appBar: signUpAppBar(
         context,
-        accent: const Color(0xFF4CAF50),
+        accent: const Color(0xFF2E7D32),
         role: 'Farmer',
         step: 5,
         total: 5,
@@ -153,7 +177,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SignUpStepBar(step: 5, total: 5, accent: Color(0xFF4CAF50)),
+                const SignUpStepBar(step: 5, total: 5, accent: Color(0xFF2E7D32)),
                 SignUpTitle(l10n.translate('review_submit'), l10n.translate('review_submit_sub')),
                 
                 // ROLE Section
@@ -162,8 +186,8 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade200),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.line),
                   ),
                   child: Row(
                     children: [
@@ -171,7 +195,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                         width: 40,
                         height: 40,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF4CAF50),
+                          color: const Color(0xFF2E7D32),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: const Icon(Icons.agriculture, color: Colors.white),
@@ -189,8 +213,8 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade200),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.line),
                   ),
                   child: Column(
                     children: [
@@ -211,8 +235,8 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade200),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.line),
                   ),
                   child: Column(
                     children: [
@@ -229,9 +253,9 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                 ElevatedButton(
                   onPressed: _isSubmitting ? null : () => _handleSubmit(provider),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF4CAF50),
+                    backgroundColor: const Color(0xFF2E7D32),
                     minimumSize: const Size(double.infinity, 56),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   child: _isSubmitting
                       ? const SizedBox(
@@ -245,7 +269,7 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
                 Center(
                   child: TextButton(
                     onPressed: () => Navigator.maybePop(context),
-                    child: Text(l10n.translate('cancel'), style: const TextStyle(color: Colors.grey)),
+                    child: Text(l10n.translate('cancel'), style: const TextStyle(color: AppColors.grey)),
                   ),
                 ),
               ],
@@ -300,11 +324,64 @@ class _ReviewSubmitScreenState extends State<ReviewSubmitScreen> {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.bold,
-              color: isUploaded ? const Color(0xFF4CAF50) : Colors.red,
+              color: isUploaded ? const Color(0xFF2E7D32) : Colors.red,
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// "Change number" at the end of the sign-up. Returns the new number.
+class _ChangeNumberDialog extends StatefulWidget {
+  final String current;
+
+  const _ChangeNumberDialog({required this.current});
+
+  @override
+  State<_ChangeNumberDialog> createState() => _ChangeNumberDialogState();
+}
+
+class _ChangeNumberDialogState extends State<_ChangeNumberDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final _number = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    _number.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const TrText('Change number'),
+        content: Form(
+          key: _formKey,
+          child: TextFormField(
+            controller: _number,
+            keyboardType: TextInputType.phone,
+            inputFormatters: SignUpStyle.mobileDigits,
+            autovalidateMode: AutovalidateMode.always,
+            decoration: SignUpStyle.decoration(accent: const Color(0xFF2E7D32), hint: context.tr('e.g. 09171234567')),
+            validator: (value) {
+              final problem = SignUpStyle.checkMobile(value ?? '');
+              if (problem != null) return context.tr(problem);
+              return PhoneCheck.isKnownUsed(value) ? context.tr(PhoneCheck.takenMessage) : null;
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => AuthenticationScreen.backToLogin(context),
+            child: const TrText('Log in'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (_formKey.currentState!.validate()) Navigator.pop(context, _number.text);
+            },
+            child: const TrText('Save'),
+          ),
+        ],
+      );
 }

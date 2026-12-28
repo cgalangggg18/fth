@@ -9,7 +9,7 @@ import '../../widgets/more_info.dart';
 import '../../widgets/strike_card.dart';
 import '../../widgets/app_header.dart';
 
-/// The company's Strikes (GET /api/movers/strikes/), newest first: giving a
+/// The company's Violations (GET /api/movers/strikes/), newest first: giving a
 /// delivery back less than 24 hours before pickup, or not showing up at the
 /// farm.
 class LogisticsStrikesScreen extends StatefulWidget {
@@ -28,7 +28,7 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
     return result;
   }
 
-  /// The Strike whose review request is being sent.
+  /// The Violation whose review request is being sent.
   int? _sending;
 
   Future<void> _askReview(MoverStrike s) async {
@@ -37,7 +37,7 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
     final reason = await askTextDialog(
       context,
       title: 'Ask for a review',
-      hint: 'Why do you think this Strike was a mistake?',
+      hint: 'Why do you think this Violation was a mistake?',
       accent: LogisticsColors.dark,
     );
     if (reason == null || !mounted) return;
@@ -49,7 +49,7 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: TrText(result.success ? 'Sent. Staff will look at this Strike again.' : result.message),
+        content: TrText(result.success ? 'Sent. Staff will look at this Violation again.' : result.message),
         backgroundColor: result.success ? null : Colors.red.shade700,
       ));
     if (result.success) await _reload();
@@ -65,7 +65,7 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
     return Scaffold(
       backgroundColor: AppColors.page,
       appBar: pageAppBar(
-          title: 'Strikes',
+          title: 'Violations',
         ),
       body: RefreshIndicator(
         color: LogisticsColors.dark,
@@ -85,11 +85,11 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
                 const Padding(
                   padding: EdgeInsets.only(bottom: 14),
                   child: MoreInfo(
-                    summary: 'When is a Strike recorded?',
+                    summary: 'When is a Violation recorded?',
                     icon: Icons.help_outline,
                     color: LogisticsColors.dark,
                     details: [
-                      'A Strike is recorded when you give a delivery back less than 24 hours before its pickup date, '
+                      'A Violation is recorded when you give a delivery back less than 24 hours before its pickup date, '
                           'or when you don\'t show up at the farm. Buyers and farmers count on you, so keep them low.',
                     ],
                   ),
@@ -97,18 +97,18 @@ class _LogisticsStrikesScreenState extends State<LogisticsStrikesScreen> {
                 if (result == null || !result.success || strikes == null)
                   EmptyState(
                     icon: Icons.cloud_off_outlined,
-                    title: 'Couldn\'t load your Strikes',
+                    title: 'Couldn\'t load your Violations',
                     message: result?.message ?? 'Please try again.',
                   )
                 else if (strikes.isEmpty)
                   const EmptyState(
                     icon: Icons.verified_outlined,
-                    title: 'No Strikes',
+                    title: 'No Violations',
                     message: 'Your company has a clean record.',
                   )
                 else ...[
                   TrText(
-                    '{count} Strikes',
+                    '{count} Violations',
                     values: {'count': strikes.where((s) => !s.removed).length},
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                   ),

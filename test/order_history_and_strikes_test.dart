@@ -1,4 +1,6 @@
 import 'package:farmm/models/buyer_order.dart';
+import 'package:farmm/services/buyer_order_service.dart';
+import 'package:farmm/utils/server_words.dart';
 import 'package:farmm/models/farmer_order_model.dart';
 import 'package:farmm/models/order_history.dart';
 import 'package:farmm/services/logistics_service.dart';
@@ -57,5 +59,10 @@ void main() {
     expect(shown.last.note, 'Juan Haulers');
     expect(shown.last.at, isNull);
     expect(OrderHistoryStep.withMover(steps, null), steps);
+  });
+
+  test("the server's \"Strike\" is shown as \"Violation\"", () {
+    expect(inAppWords('Strike removed after review'), 'Violation removed after review');
+    expect(BuyerOrderService.serverMessage({'detail': 'Strike not found.'}, 404), 'Violation not found.');
   });
 }

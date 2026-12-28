@@ -1,3 +1,5 @@
+import '../utils/server_words.dart';
+
 /// Kinds of in-app alerts. The backend has no notifications endpoint, so
 /// every alert is derived on the phone: farmer alerts from the farmer's
 /// real listings, orders and crop calendars; bulk buyer alerts from the
@@ -100,19 +102,19 @@ class NotificationModel {
       serverId: id,
       kind: kind,
       type: kind.startsWith('strike.')
-          ? AlertType.server // opens the Strikes, not the order
+          ? AlertType.server // opens the Violations, not the order
           : (orderId != null && orderId.isNotEmpty) || kind == 'preorder.short'
           ? AlertType.order
           : (kind == 'message.received' ? AlertType.message : AlertType.server),
-      title: title is String && title.trim().isNotEmpty ? title.trim() : 'Notification',
-      message: body is String ? body.trim() : '',
+      title: title is String && title.trim().isNotEmpty ? inAppWords(title.trim()) : 'Notification',
+      message: body is String ? inAppWords(body.trim()) : '',
       orderId: orderId,
       createdAt: created is String ? DateTime.tryParse(created)?.toLocal() : null,
       isRead: json['read_at'] != null,
     );
   }
 
-  /// Opens the Strikes page (buyers and logistics companies).
+  /// Opens the Violations page (buyers and logistics companies).
   bool get opensStrikes => (kind ?? '').startsWith('strike.');
 
   /// Opens the farmer's requested crops.
